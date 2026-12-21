@@ -21,7 +21,7 @@ struct MergedSeriesRow: View {
             HStack(alignment: .top, spacing: Theme.Space.sm) {
                 Button(action: onToggle) {
                     Image(systemName: tickIcon)
-                        .font(Theme.Glyph.md())
+                        .font(.system(size: 14))
                         .foregroundStyle(
                             isDone || isSelected ? Theme.Palette.accent : Theme.Palette.textMuted
                         )
@@ -42,7 +42,7 @@ struct MergedSeriesRow: View {
 
                 Button(action: onExpand) {
                     Image(systemName: isExpanded ? "chevron.up" : "chevron.down")
-                        .font(Theme.Glyph.sm())
+                        .font(.system(size: 11))
                         .foregroundStyle(Theme.Palette.textMuted)
                 }
                 .buttonStyle(.plain)

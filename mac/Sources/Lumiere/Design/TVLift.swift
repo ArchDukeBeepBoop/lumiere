@@ -37,7 +37,7 @@ struct TVLift: ViewModifier {
                 case .ended: point = nil
                 }
             }
-            .animation(Theme.Motion.transition, value: point)
+            .animation(.easeOut(duration: 0.18), value: point)
     }
 
     /// Up to 3.5° toward the pointer.

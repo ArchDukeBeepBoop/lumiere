@@ -42,7 +42,7 @@ struct AddToCollectionSheet: View {
         }
         .padding(Theme.Space.lg)
         .frame(width: 420, height: 480)
-        .glassSheet()
+        .background(Theme.Palette.canvas)
         .task {
             collections = (try? await repository.allCollections()) ?? []
             isLoading = false
@@ -94,7 +94,7 @@ struct AddToCollectionSheet: View {
                             Spacer()
                         }
                         .padding(Theme.Space.sm)
-                        .background(Theme.Palette.surface, in: .rect(cornerRadius: Theme.Radius.poster))
+                        .background(Theme.Palette.surface, in: .rect(cornerRadius: 8))
                     }
                     .buttonStyle(.plain)
                     .disabled(isWorking)

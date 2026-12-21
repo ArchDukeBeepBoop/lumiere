@@ -12,12 +12,12 @@ struct PlayerGlance: View {
             Spacer()
             Text(model.remainingText)
                 .font(Theme.Font.playerTimecode)
-                .foregroundStyle(Theme.Palette.onArtworkTextMuted)
+                .foregroundStyle(.white.opacity(0.85))
                 .shadow(color: .black.opacity(0.6), radius: 4)
             GeometryReader { geometry in
                 ZStack(alignment: .leading) {
-                    Capsule().fill(Theme.PlayerPalette.scrubTrack)
-                    Capsule().fill(Theme.PlayerPalette.segmentThumb)
+                    Capsule().fill(.white.opacity(0.25))
+                    Capsule().fill(.white.opacity(0.9))
                         .frame(width: geometry.size.width * model.progressFraction)
                 }
             }
@@ -26,7 +26,7 @@ struct PlayerGlance: View {
         .padding(.horizontal, Theme.Space.xxl)
         .padding(.bottom, Theme.Space.xl)
         .opacity(isShown ? 1 : 0)
-        .animation(Theme.Motion.ambient, value: isShown)
+        .animation(.easeInOut(duration: 0.6), value: isShown)
         .allowsHitTesting(false)
     }
 }

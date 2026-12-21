@@ -30,35 +30,6 @@ android {
             keyPassword = "android"
         }
     }
-    // Three apps from one codebase — the phone's, the TV's and the Quest's —
-    // each its own install, each knowing what it is rather than guessing. The
-    // TV keeps the first ID, so the projector, which updates only through the
-    // Mac, carries on in place.
-    flavorDimensions += "device"
-    productFlavors {
-        create("phone") {
-            dimension = "device"
-            applicationIdSuffix = ".phone"
-            manifestPlaceholders["appLabel"] = "Lumiere"
-            buildConfigField("String", "DEVICE", "\"phone\"")
-        }
-        create("tv") {
-            dimension = "device"
-            manifestPlaceholders["appLabel"] = "Lumiere TV"
-            buildConfigField("String", "DEVICE", "\"tv\"")
-        }
-        create("quest") {
-            dimension = "device"
-            applicationIdSuffix = ".quest"
-            manifestPlaceholders["appLabel"] = "Lumiere"
-            buildConfigField("String", "DEVICE", "\"quest\"")
-            // The room (Meta Spatial SDK) needs Horizon OS's Android 14; Quest 3 and 3S are arm64,
-            // so other processors' libraries would only add weight. The phone and TV are unchanged.
-            minSdk = 34
-            ndk { abiFilters += "arm64-v8a" }
-            proguardFile("proguard-quest.pro")
-        }
-    }
     buildTypes {
         release {
             isMinifyEnabled = true
@@ -72,13 +43,22 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
     buildFeatures { compose = true; buildConfig = true }
-    // New lint findings fail the gate (Scripts/check.sh); the ones already here are
-    // recorded in lint-baseline.xml and paid down over time, never added to.
-    lint {
-        baseline = file("lint-baseline.xml")
-        abortOnError = true
-        warningsAsErrors = false
-        checkDependencies = false
+    // Phone and TV as before, and Meta Quest: the TV layout in a Horizon OS
+    // window (docs/quest/PLAN.md, v0.5). Its own id, so it never takes, or
+    // is taken by, the phone's update from the Mac.
+    flavorDimensions += "device"
+    productFlavors {
+        create("standard") {
+            dimension = "device"
+            isDefault = true
+            buildConfigField("boolean", "QUEST", "false")
+        }
+        create("quest") {
+            dimension = "device"
+            applicationIdSuffix = ".quest"
+            versionNameSuffix = "-quest"
+            buildConfigField("boolean", "QUEST", "true")
+        }
     }
 }
 
@@ -87,6 +67,7 @@ kotlin {
 }
 
 dependencies {
+    implementation(project(":screens"))
     val composeBom = platform("androidx.compose:compose-bom:2024.09.03")
     implementation(composeBom)
     implementation("androidx.activity:activity-compose:1.9.2")
@@ -109,23 +90,6 @@ dependencies {
     implementation("io.github.peerless2012:ass-media:0.3.0-rc03")
     implementation("androidx.profileinstaller:profileinstaller:1.3.1")
 
-    // The Quest's room, window and Theater (Meta Spatial SDK), in the Quest's app alone.
-    // See docs/QUEST_PLAN.md section 0 and app/src/quest.
-    val spatial = "0.14.0"
-    "questImplementation"("com.meta.spatial:meta-spatial-sdk:$spatial")
-    "questImplementation"("com.meta.spatial:meta-spatial-sdk-toolkit:$spatial")
-    "questImplementation"("com.meta.spatial:meta-spatial-sdk-vr:$spatial")
-    "questImplementation"("com.meta.spatial:meta-spatial-sdk-compose:$spatial")
-    "questImplementation"("com.meta.spatial:meta-spatial-sdk-isdk:$spatial")
-    // Your room's walls from Space Setup, for the screen on your wall.
-    "questImplementation"("com.meta.spatial:meta-spatial-sdk-mruk:$spatial")
-
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20240303")
-}
-
-// The familiar `./gradlew assembleRelease testDebugUnitTest` still works with
-// three apps: this runs each app's unit tests.
-tasks.register("testDebugUnitTest") {
-    dependsOn("testPhoneDebugUnitTest", "testTvDebugUnitTest", "testQuestDebugUnitTest")
 }

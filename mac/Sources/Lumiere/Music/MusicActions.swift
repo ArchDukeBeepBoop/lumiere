@@ -45,7 +45,7 @@ struct AddToPlaylistSheet: View {
         }
         .padding(Theme.Space.lg)
         .frame(width: 420, height: 480)
-        .glassSheet()
+        .background(Theme.Palette.canvas)
         .task {
             playlists = (try? await repository.audioPlaylists()) ?? []
             isLoading = false
@@ -81,7 +81,7 @@ struct AddToPlaylistSheet: View {
                     Button { Task { await add(to: playlist.id) } } label: {
                         HStack {
                             Image(systemName: "music.note.list")
-                                .font(Theme.Glyph.md())
+                                .font(.system(size: 12))
                                 .foregroundStyle(Theme.Palette.accent)
                             Text(playlist.item.name)
                                 .font(Theme.Font.body)
@@ -89,7 +89,7 @@ struct AddToPlaylistSheet: View {
                             Spacer()
                         }
                         .padding(Theme.Space.sm)
-                        .background(Theme.Palette.surface, in: .rect(cornerRadius: Theme.Radius.poster))
+                        .background(Theme.Palette.surface, in: .rect(cornerRadius: 8))
                     }
                     .buttonStyle(.plain)
                     .disabled(isWorking)

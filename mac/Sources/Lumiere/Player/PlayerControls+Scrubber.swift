@@ -16,7 +16,6 @@ extension PlayerControls {
                              : model.elapsedText)
                 .font(Theme.Font.playerTimecode)
                 .foregroundStyle(Theme.Palette.onPlayerChrome)
-                .contentTransition(.numericText())
                 .frame(width: timecodeWidth, alignment: .leading)
 
             scrubber
@@ -77,7 +76,6 @@ extension PlayerControls {
                     .frame(width: width * fraction, height: height)
 
                 chapterMarkers(width: width, height: height)
-                bookmarkMarkers(width: width, height: height)
 
                 handle(width: width, fraction: fraction, active: active)
             }
@@ -91,14 +89,7 @@ extension PlayerControls {
                             isScrubbing = true
                             Task { await model.beginScrub() }
                         }
-                        let previous = scrubFraction * model.duration
                         scrubFraction = max(0, min(1, value.location.x / width))
-                        // A tap on the trackpad as the handle crosses a chapter,
-                        // as macOS gives when a dragged window snaps to an edge.
-                        let now = scrubFraction * model.duration
-                        if model.chapters.contains(where: { $0.startSeconds > min(previous, now) && $0.startSeconds <= max(previous, now) }) {
-                            NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now)
-                        }
                         // The picture follows the cursor rather than waiting for the
                         // release — which is the single thing that made scrubbing
                         // feel unresponsive. The model coalesces: one seek out at a
@@ -172,6 +163,27 @@ extension PlayerControls {
             )
             .frame(width: size, height: size)
             .offset(x: width * fraction - size / 2)
+    }
+
+    /// Chapter boundaries.
+    ///
+    /// Full-height notches rather than the old floating hairlines: at 2pt on a 4pt
+    /// bar they read as artefacts, and they were drawn in the chrome colour, so a
+    /// mark on the played gold and a mark on the empty track were two different
+    /// things. One dark notch punched through the bar reads the same everywhere.
+    @ViewBuilder
+    func chapterMarkers(width: CGFloat, height: CGFloat) -> some View {
+        if model.chapters.count > 1, model.duration > 0 {
+            ForEach(Array(model.chapters.enumerated()), id: \.offset) { _, chapter in
+                let fraction = chapter.startSeconds / model.duration
+                if fraction > 0.001 && fraction < 0.999 {
+                    Capsule()
+                        .fill(Theme.PlayerPalette.chapterMark)
+                        .frame(width: Theme.PlayerMetric.chapterMarkWidth, height: height)
+                        .offset(x: width * fraction - Theme.PlayerMetric.chapterMarkWidth / 2)
+                }
+            }
+        }
     }
 
     private var keyFraction: Double? {

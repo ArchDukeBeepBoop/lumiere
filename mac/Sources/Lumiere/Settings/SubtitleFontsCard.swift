@@ -96,7 +96,7 @@ struct SubtitleFontsCard: View {
                 reload()
             } label: {
                 Image(systemName: "trash")
-                    .font(Theme.Glyph.sm())
+                    .font(.system(size: 11))
                     .foregroundStyle(Theme.Palette.danger)
             }
             .buttonStyle(.plain)

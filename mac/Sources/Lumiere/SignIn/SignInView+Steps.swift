@@ -75,7 +75,7 @@ extension SignInView {
                         }
                         .padding(.horizontal, Theme.Space.md)
                         .padding(.vertical, Theme.Space.sm)
-                        .background(Theme.Palette.surface, in: .rect(cornerRadius: Theme.Radius.poster))
+                        .background(Theme.Palette.surface, in: .rect(cornerRadius: 8))
                     }
                     .buttonStyle(.plain)
                     .disabled(model.isBusy)

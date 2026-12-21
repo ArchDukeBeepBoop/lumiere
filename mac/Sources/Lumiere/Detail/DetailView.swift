@@ -42,8 +42,7 @@ struct DetailView: View {
     @State var isRepairingEpisodes = false
     /// The episode whose thumbnail is about to be frozen. Asked rather than done.
     @State var freezeThumbnailId: String?
-    /// The season — or a collection member, or a related title — whose
-    /// Identify sheet is open. See `seasonActions` and `relatedActions`.
+    /// The season whose Identify sheet is open. See `seasonActions`.
     @State var identifySeason: LibraryEntry?
     /// A collection's Identify sheet. See `CollectionSeriesSheet`.
     @State var identifyingCollection = false
@@ -97,8 +96,7 @@ struct DetailView: View {
                             MissingFilmsRow(repository: model.repository, collectionId: model.itemId)
                         } else {
                             CollectionNudge(repository: model.repository, itemId: model.itemId)
-                            OtherCopiesLine(repository: model.repository, entry: entry,
-                                            pipeline: pipeline, serverURL: serverURL)
+                            OtherCopiesLine(repository: model.repository, entry: entry)
                             if model.isSeries {
                                 SeasonEpisodeList(
                                     model: model,
@@ -199,7 +197,6 @@ struct DetailView: View {
             }
         }
         .polishedScrolling()
-        .background { AmbientGlow(pipeline: pipeline, request: glowRequest) }
         // Deliberately no canvas fill: the root supplies the background — glass or
         // flat — and repainting it here is what hid it.
         .safeAreaInset(edge: .bottom, spacing: 0) {
@@ -231,11 +228,5 @@ struct DetailView: View {
             // A collection's members come from the server, not the cache.
             if let model, model.isCollection, change.itemId == model.itemId { await model.loadCollectionItems() }
         }
-    }
-
-    /// The art the room's glow is taken from. See `AmbientGlow`.
-    private var glowRequest: ImageRequest? {
-        guard let entry = model?.entry else { return nil }
-        return ImageRequest.backdrop(for: entry, serverURL: serverURL, width: 300, scale: 1)
     }
 }

@@ -55,13 +55,9 @@ extension DetailHeroHeader {
     /// and "Kimi no Na Wa" are one title rather than two — otherwise every show
     /// whose provider punctuates differently would print its name twice.
     var distinctOriginalTitle: String? {
-        // The library's title order decides what the second name is — the
-        // romaji under a folder name, say. See `LibraryTitleOrder`.
-        let order = LibraryTitleOrder.order(for: hero.item.libraryId)
-        let shown = order.primary(for: hero.item) ?? hero.item.name
-        guard let original = order.secondary(for: hero.item),
+        guard let original = hero.item.originalTitle,
               !original.isEmpty,
-              SearchKey.normalize(original) != SearchKey.normalize(shown)
+              SearchKey.normalize(original) != SearchKey.normalize(hero.item.name)
         else { return nil }
         return original
     }

@@ -56,8 +56,6 @@ extension View {
 /// The defaults of the sections that carry `.resettable`, in one place.
 enum SettingsDefaults {
     static var home: [String: Any] { [
-        Preference.remembersRecentFiles.name: Preference.remembersRecentFiles.defaultValue,
-        Preference.opensComputerWhenOffline.name: Preference.opensComputerWhenOffline.defaultValue,
         "homeLayout": HomeLayout.classic.rawValue,
         "showsAllShelves": false,
         Preference.latestIncludesVideos.name: Preference.latestIncludesVideos.defaultValue,
@@ -72,15 +70,12 @@ enum SettingsDefaults {
         Preference.roomUsesOwnTheme.name: Preference.roomUsesOwnTheme.defaultValue,
         Preference.roomBlocksCapture.name: Preference.roomBlocksCapture.defaultValue,
         Preference.roomBlursCovers.name: Preference.roomBlursCovers.defaultValue,
-        Preference.roomAmbientGlow.name: Preference.roomAmbientGlow.defaultValue,
-        Preference.widgetShowsResume.name: Preference.widgetShowsResume.defaultValue,
         Preference.looksUpPrivateLibraries.name: Preference.looksUpPrivateLibraries.defaultValue,
     ] }
     static var player: [String: Any] { [
         Preference.seekStepSeconds.name: Preference.seekStepSeconds.defaultValue,
         Preference.seekLongStepSeconds.name: Preference.seekLongStepSeconds.defaultValue,
         Preference.scrollSeeks.name: Preference.scrollSeeks.defaultValue,
-        Preference.osdShowsShortcut.name: Preference.osdShowsShortcut.defaultValue,
         Preference.playsNextAutomatically.name: Preference.playsNextAutomatically.defaultValue,
         Preference.hidesSingleFilmCollections.name: Preference.hidesSingleFilmCollections.defaultValue,
         Preference.homeShowsBackdrop.name: Preference.homeShowsBackdrop.defaultValue,

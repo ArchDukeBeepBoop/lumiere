@@ -39,14 +39,14 @@ cp "$BIN" "$APP/Contents/MacOS/Lumiere"
 cp "$ROOT/Resources/Info.plist" "$APP/Contents/Info.plist"
 printf 'APPL????' > "$APP/Contents/PkgInfo"
 
-# The icon, drawn fresh every build — an app with no icon gets the blank-page
-# placeholder, which looks broken rather than unfinished.
+# The icon. Regenerate with Scripts/make-icon.py if it is missing — an app with no
+# icon gets the blank-page placeholder, which looks broken rather than unfinished.
 echo "==> Rendering the icon"
-# Compiled from the app's own PrismArt, the one geometry of the prism icon;
-# LumiereControl and the Android launcher icons are rendered from the same.
+# Compiled with the app's own IrisArt, so the Dock icon and the icon Settings
+# draws are one geometry rather than two that agree until someone edits one.
 ICONS="$ROOT/build/icons"
 rm -rf "$ICONS" && mkdir -p "$ICONS"
-swiftc -O "$ROOT/Tools/RenderIcon.swift" "$ROOT/Sources/Lumiere/Design/PrismArt.swift" \
+swiftc -O "$ROOT/Tools/RenderIcon.swift" "$ROOT/Sources/Lumiere/Design/IrisArt.swift" \
 	-o "$ROOT/build/rendericon"
 "$ROOT/build/rendericon" "$ICONS"
 
@@ -62,7 +62,7 @@ iconutil -c icns -o "$ROOT/Resources/Lumiere.icns" "$SET"
 if [ -f "$ROOT/Resources/Lumiere.icns" ]; then
 	cp "$ROOT/Resources/Lumiere.icns" "$APP/Contents/Resources/Lumiere.icns"
 else
-	echo "    warning: no Resources/Lumiere.icns — the icon render above failed" >&2
+	echo "    warning: no Resources/Lumiere.icns — run ./Scripts/make-icon.py" >&2
 fi
 
 # Subtitle fonts, vendored so a styled subtitle looks the same on any machine.
@@ -89,15 +89,6 @@ if [ "$CONFIG" = "release" ]; then
 	"$ROOT/Scripts/vendor-dylibs.sh" "$APP" "$MPV_PREFIX/lib/libmpv.dylib"
 fi
 
-# The Continue Watching widget, as an app extension. Compiled with swiftc
-# rather than SwiftPM, which cannot produce an .appex. See Widget/.
-echo "==> Widget"
-APPEX="$APP/Contents/PlugIns/LumiereWidgets.appex"
-mkdir -p "$APPEX/Contents/MacOS"
-cp "$ROOT/Widget/Info.plist" "$APPEX/Contents/Info.plist"
-swiftc -parse-as-library -O -target x86_64-apple-macos15.0 -application-extension \
-	"$ROOT/Widget/LumiereWidget.swift" -o "$APPEX/Contents/MacOS/LumiereWidgets"
-
 # Ad-hoc signing (`--sign -`) derives the app's identity from the binary's own
 # content hash, which changes on every rebuild — so macOS treats each build as a
 # different app and any Keychain "Always Allow" grant is invalidated the moment the
@@ -107,22 +98,10 @@ swiftc -parse-as-library -O -target x86_64-apple-macos15.0 -application-extensio
 SIGNING_IDENTITY="Lumiere Local Signing"
 if security find-identity -v -p codesigning 2>/dev/null | grep -q "$SIGNING_IDENTITY"; then
 	echo "==> Signing ($SIGNING_IDENTITY)"
-	IDENTITY="$SIGNING_IDENTITY"
+	codesign --force --deep --sign "$SIGNING_IDENTITY" "$APP"
 else
 	echo "==> Signing (ad-hoc — run ./Scripts/make-signing-identity.sh for a stable identity)"
-	IDENTITY="-"
-fi
-# Deep first, for the vendored dylibs; then the widget again with its sandbox
-# entitlements, which --deep would have stripped; then the app shallow, to
-# seal over the re-signed widget.
-codesign --force --deep --sign "$IDENTITY" "$APP"
-codesign --force --sign "$IDENTITY" --entitlements "$ROOT/Widget/Widget.entitlements" "$APPEX"
-codesign --force --sign "$IDENTITY" "$APP"
-
-# A release must prove it launches. See verify-bundle.sh.
-if [ "$CONFIG" = "release" ]; then
-	"$ROOT/Scripts/dylib-lock.sh" check "$APP"
-	"$ROOT/Scripts/verify-bundle.sh" "$APP"
+	codesign --force --deep --sign - "$APP"
 fi
 
 echo "==> Done: $APP"

@@ -20,12 +20,27 @@ extension ClassicHomeView {
         _ title: String, kind: LibraryKinds.Kind, entries: [LibraryEntry]
     ) -> some View {
         if !entries.isEmpty {
-            TopTenShelf(
-                title: title, entries: entries, serverURL: serverURL, pipeline: pipeline,
+            Shelf(
+                title: title,
+                subtitle: "By community rating",
                 // This row's kind, so a press moves this row and no other.
-                onRefresh: { Task { await model.refreshTop(kind) } },
-                metadata: { shelfActions(for: $0) }
-            )
+                action: { Task { await model.refreshTop(kind) } },
+                actionTitle: "Refresh",
+                actionIcon: "arrow.triangle.2.circlepath",
+                itemCount: entries.count,
+                itemWidth: Theme.Art.shelfPosterWidth
+            ) {
+                ForEach(entries) { entry in
+                    NavigationLink(value: DetailRoute.forEntry(entry)) {
+                        PosterCard(
+                            entry: entry, serverURL: serverURL,
+                            pipeline: pipeline, width: Theme.Art.shelfPosterWidth,
+                            metadata: shelfActions(for: entry)
+                        )
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
         }
     }
 }

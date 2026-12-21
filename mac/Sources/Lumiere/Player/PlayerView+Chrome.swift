@@ -46,7 +46,7 @@ extension PlayerView {
             // Ambient mode dims everything *around* the picture rather than the
             // picture itself, so a lit room stops competing with the film.
             if model.ambientMode {
-                Theme.Palette.onArtwork.ignoresSafeArea().allowsHitTesting(false)
+                Color.black.opacity(0.55).ignoresSafeArea().allowsHitTesting(false)
             }
 
             // The scrims fade with the chrome they exist to serve. First in the
@@ -101,9 +101,7 @@ extension PlayerView {
                                     }
                                 },
                                 onNextEpisode: { playNextEpisode(model) },
-                                isPlaying: model.isPlaying,
-                                watchesCredits: model.watchesCreditsOf == model.itemId,
-                                onWatchCredits: { model.watchesCreditsOf = model.itemId }
+                                isPlaying: model.isPlaying
                             )
                         }
                     }
@@ -226,7 +224,7 @@ extension PlayerView {
             } else if openTab != nil {
                 PlayerTrackPanel(
                     model: model, tab: $openTab,
-                    width: Theme.PlayerMetric.trackPanelWidth(in: playerSize),
+                    width: Theme.PlayerMetric.panelWidth(in: playerSize),
                     maxHeight: Theme.PlayerMetric.panelMaxHeight(in: playerSize),
                     pipeline: pipeline, serverURL: client.session.serverURL
                 )

@@ -55,7 +55,7 @@ struct SetupGuide: View {
             }
         }
         .frame(width: 820, height: 600)
-        .glassSheet()
+        .background(Theme.Palette.canvas)
         .animation(Theme.Motion.transition, value: step)
     }
 

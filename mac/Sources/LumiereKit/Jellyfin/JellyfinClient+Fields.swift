@@ -13,7 +13,7 @@ extension JellyfinClient {
     /// This matters more than it looks: `Fields=...` is the difference between a
     /// 400-item page costing 200 KB and costing 12 MB. Grids get `.list`; only the
     /// item you actually opened gets `.detail`.
-    public enum FieldSet: Sendable {
+    public enum FieldSet {
         case list
         /// `list`, plus the alternate files an item carries.
         ///
@@ -77,9 +77,6 @@ extension JellyfinClient {
                      // NULL where the answer should be. Same cost as Genres — a
                      // short array of short strings.
                      + ",Studios"
-                     // Where it comes from, for the country filter. Codes, from
-                     // Lumiere Server; see `ItemRecord.countries`.
-                     + ",ProductionLocations"
                      // Only where a merged folder makes it necessary. See the case.
                      + (self == .listWithVersions ? ",MediaSources" : "")
             case .detail:

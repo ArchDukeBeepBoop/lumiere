@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
-	"path/filepath"
 	"strings"
 	"time"
 
@@ -41,13 +40,7 @@ func (h CollectionSuggestHandler) dress(ctx context.Context, tmdb *metadata.TMDB
 	}
 }
 
-func (h CollectionSuggestHandler) imageDir() string {
-	if CacheRoot == "" {
-		// Not set where no server started — tests — so the data folder's own.
-		return filepath.Join(h.DataDir, "cache", "images")
-	}
-	return filepath.Join(CacheRoot, "images")
-}
+func (h CollectionSuggestHandler) imageDir() string { return h.DataDir + "/cache/images" }
 
 func (h CollectionSuggestHandler) tmdb(w http.ResponseWriter) *metadata.TMDB {
 	token := metadata.ReadToken(h.DataDir)
@@ -63,9 +56,6 @@ func (h CollectionSuggestHandler) tmdb(w http.ResponseWriter) *metadata.TMDB {
 // belong to, else one named like it — then dress and fill it.
 func (h CollectionSuggestHandler) Scan(w http.ResponseWriter, r *http.Request) {
 	id := store.NormalizeID(r.PathValue("id"))
-	if h.isTheme(w, id) {
-		return
-	}
 	tmdb := h.tmdb(w)
 	if tmdb == nil {
 		return
@@ -151,7 +141,7 @@ func (h CollectionSuggestHandler) CreateFromSeries(w http.ResponseWriter, r *htt
 		ItemIds []string
 		Private bool
 	}
-	if json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&body) != nil || len(body.ItemIds) == 0 {
+	if json.NewDecoder(r.Body).Decode(&body) != nil || len(body.ItemIds) == 0 {
 		writeJSON(w, http.StatusBadRequest, errorBody{"expected {\"ItemIds\": [...]}"})
 		return
 	}

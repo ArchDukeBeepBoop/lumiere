@@ -49,7 +49,7 @@ struct MergedSeriesSheet: View {
         }
         .padding(Theme.Space.lg)
         .frame(width: 720, height: 640)
-        .glassSheet()
+        .background(Theme.Palette.canvas)
         .task {
             let model = MergedSeriesModel(repository: repository, client: client)
             self.model = model
@@ -77,7 +77,7 @@ struct MergedSeriesSheet: View {
     private var empty: some View {
         VStack(spacing: Theme.Space.sm) {
             Image(systemName: "checkmark.seal")
-                .font(Theme.Glyph.hero())
+                .font(.system(size: 28))
                 .foregroundStyle(Theme.Palette.accent)
             Text("No merged series left.")
                 .font(Theme.Font.body)

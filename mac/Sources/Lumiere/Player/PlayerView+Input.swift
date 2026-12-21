@@ -18,9 +18,6 @@ extension PlayerView {
     static let wakeSuppression: TimeInterval = 0.5
 
     func wakeChrome() {
-        // The pointer on any movement, even the tail of the gesture that
-        // dismissed the bar, which brings back only the pointer.
-        PlayerPointer.show()
         // The bar was just dismissed by leaving it; the tail of that same gesture
         // must not bring it straight back. See `suppressWakeUntil`.
         if Date() < suppressWakeUntil { return }
@@ -29,11 +26,12 @@ extension PlayerView {
         // rebuilding it each time would churn a Task per frame. Once the chrome is
         // already up, restarting the timer a few times a second is plenty.
         let now = Date()
-        if showsChrome, now.timeIntervalSince(wake.last) < 0.2 { return }
-        wake.last = now
+        if showsChrome, now.timeIntervalSince(lastWake) < 0.2 { return }
+        lastWake = now
 
         showsChrome = true
         showsGlance = false
+        NSCursor.unhide()
         idleTask?.cancel()
         idleTask = Task {
             try? await Task.sleep(for: idleTimeout)
@@ -49,9 +47,10 @@ extension PlayerView {
                   model != nil else { return }
             showsChrome = false
             showsGlance = true
-            // The pointer goes with the controls, and the next movement — which
-            // wakes the chrome — brings it back. See `PlayerPointer`.
-            PlayerPointer.hide()
+            // The pointer goes with the controls. `setHiddenUntilMouseMoves` brings
+            // it back by itself on the next movement, so nothing has to track the
+            // mouse to restore it — and the same movement wakes the chrome anyway.
+            NSCursor.setHiddenUntilMouseMoves(true)
             // Then the glance goes too. See `PlayerGlance`.
             try? await Task.sleep(for: .seconds(3))
             guard !Task.isCancelled else { return }
@@ -80,7 +79,7 @@ extension PlayerView {
         // list, or a paused film all mean the person is not done, and the panels are
         // drawn inside this chrome so hiding it takes them with it.
         guard !showsSettings, openTab == nil, !showsQueue, model?.isPlaying == true else {
-            wake.last = .distantPast
+            lastWake = .distantPast
             wakeChrome()
             return
         }
@@ -88,7 +87,7 @@ extension PlayerView {
         idleTask?.cancel()
         suppressWakeUntil = Date().addingTimeInterval(Self.wakeSuppression)
         showsChrome = false
-        PlayerPointer.hide()
+        NSCursor.setHiddenUntilMouseMoves(true)
     }
 
     /// The HUD is polled only while visible: statistics cost a round of property
@@ -121,7 +120,6 @@ extension PlayerView {
         publishTask = Task {
             while !Task.isCancelled {
                 if let model {
-                    attachNowPlaying(model)
                     let snapshot = PlayerMenuState(model)
                     // Only assign on a real change: a new value re-evaluates the
                     // whole scene, menus included, and doing that four times a
@@ -292,5 +290,10 @@ extension PlayerView {
             await fresh.start(mpvAvailable: mpvAvailable)
             wakeChrome()
         }
+    }
+
+    func playNextEpisode(_ model: PlayerModel) {
+        guard let next = model.nextEpisode else { return }
+        play(next)
     }
 }

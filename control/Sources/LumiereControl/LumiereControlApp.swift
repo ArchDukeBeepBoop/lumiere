@@ -1,5 +1,4 @@
 import AppKit
-import ControlCore
 import SwiftUI
 
 /// A menu bar controller for Lumiere and its media server.
@@ -17,30 +16,16 @@ struct LumiereControlApp: App {
             MenuView(
                 server: startup.server,
                 lumiere: startup.lumiere,
-                backups: startup.backups,
-                monitor: startup.monitor
+                loginItem: startup.loginItem,
+                backups: startup.backups
             )
         } label: {
-            // The prism, as a template image: holding its play mark while the
-            // server is serving, empty while it is not. State carried by shape, because a template
+            // The iris, as a template image: open while the server is serving,
+            // shut while it is not. State carried by shape, because a template
             // image has no colour to carry it with.
-            Image(nsImage: PrismGlyph.image(running: startup.server.state == .running))
+            Image(nsImage: IrisGlyph.image(running: startup.server.state == .running))
         }
         .menuBarExtraStyle(.window)
-
-        // Every backup with what it holds, opened from the Backups section.
-        Window("Backups", id: BackupBrowser.windowID) {
-            BackupBrowser(backups: startup.backups, server: startup.server)
-        }
-        .windowResizability(.contentMinSize)
-        // Opened from the menu only. Without this SwiftUI may open it at
-        // launch, and a menu bar app that greets you with a window is not one.
-        .defaultLaunchBehavior(.suppressed)
-
-        // The window behind "Settings…" — options live here, not in the menu.
-        Settings {
-            SettingsView(loginItem: startup.loginItem, server: startup.server)
-        }
     }
 }
 
@@ -57,8 +42,6 @@ final class Startup: NSObject, NSApplicationDelegate {
     let lumiere = AppLauncher()
     let loginItem = LoginItem()
     let backups = BackupRestorer()
-    let monitor = LibraryMonitor()
-    let notifier = Notifier()
 
     private var watcher: Task<Void, Never>?
 
@@ -76,35 +59,6 @@ final class Startup: NSObject, NSApplicationDelegate {
         server.stop()
     }
 
-    /// Set when the watchdog stopped trying, so a server it gave up on stays
-    /// down until someone starts it from the menu.
-    private var gaveUp = false
-
-    /// Restarts, or gives up and says so. A server this app did not start is
-    /// only reported: signalling a process found already running is not this
-    /// app's to do.
-    private func act(_ action: Watchdog.Action, why: String) async {
-        switch action {
-        case .none:
-            break
-        case .restart(let pause):
-            guard server.ownsProcess || server.state != .running else {
-                notifier.serverStopped("A server started elsewhere is not answering.")
-                return
-            }
-            server.note("restarting the server: \(why)")
-            await server.stopAndWait()
-            try? await Task.sleep(for: pause)
-            server.start()
-        case .giveUp:
-            gaveUp = true
-            let reason = "Stopped after five restarts in ten minutes. Show Server Log says why."
-            server.note("gave up: \(why), five restarts in ten minutes")
-            server.giveUp(reason)
-            notifier.serverStopped(reason)
-        }
-    }
-
     private func run() async {
         // Adopt before starting, always. A server left running from a terminal
         // or a previous launch would otherwise be met with a second one, and
@@ -117,37 +71,12 @@ final class Startup: NSObject, NSApplicationDelegate {
         // A slow poll: the interesting transitions are ones this app caused and
         // already knows about. This catches only the others — a server that
         // died, or Lumiere quit from its own menu.
-        var beat = 0
-        var dog = Watchdog()
-        var toldMissing = false
         while !Task.isCancelled {
             try? await Task.sleep(for: .seconds(5))
             lumiere.refresh()
-            switch server.state {
-            case .running:
-                let action = dog.probed(answered: await server.isLive(), now: Date())
-                await act(action, why: "it stopped answering for 15 seconds")
-            case .failed(let why) where !server.libraryMissing && !gaveUp:
-                // A stop nobody asked for: `.failed` is only ever set by the
-                // process exiting on its own, never by Stop in the menu.
-                await act(dog.crashed(now: Date()), why: "it stopped by itself (\(why))")
-            default:
-                break
+            if server.state == .running, await !server.isAnswering() {
+                server.stop()
             }
-            // One notification for a missing library — the one stop that needs
-            // a person — and it is withdrawn once the server is back.
-            if server.libraryMissing, !toldMissing {
-                notifier.serverStopped("The library is missing. Open the menu to restore a backup.")
-                toldMissing = true
-            }
-            if server.state == .running {
-                if gaveUp || toldMissing { notifier.serverBack() }
-                gaveUp = false
-                toldMissing = false
-            }
-            // Library numbers every 15 s; the menu also refreshes on opening.
-            beat += 1
-            if beat % 3 == 0 { await monitor.refresh() }
         }
     }
 }

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"log/slog"
@@ -22,18 +23,9 @@ import (
 //	POST /Lumiere/Server            the settings, whole
 //	POST /Lumiere/Server/Previews   make previews now, whatever the hour
 func registerSchedule(authed *http.ServeMux, db *store.Store, cfg config.Config,
-	refresh *api.RefreshHandler, meta *api.MetadataHandler, log *slog.Logger) {
-	api.TrickplayRoot = filepath.Join(cfg.CacheDir, "trickplay")
-	keeper := &schedule.Keeper{Store: db, Log: log, Scan: refresh, TrickplayRoot: api.TrickplayRoot,
-		Naming: meta.StartIfPending}
-	// The file being watched gets its previews now. See Keeper.PreviewFor.
-	authed.HandleFunc("POST /Lumiere/Trickplay/{id}", func(w http.ResponseWriter, r *http.Request) {
-		if keeper.PreviewFor(store.NormalizeID(r.PathValue("id"))) {
-			w.WriteHeader(http.StatusAccepted)
-			return
-		}
-		w.WriteHeader(http.StatusNoContent)
-	})
+	refresh *api.RefreshHandler, log *slog.Logger) {
+	api.TrickplayRoot = filepath.Join(cfg.DataDir, "cache", "trickplay")
+	keeper := &schedule.Keeper{Store: db, Log: log, Scan: refresh, TrickplayRoot: api.TrickplayRoot}
 	keeper.Start()
 
 	// Media that appears is found in about a minute, rather than at the next
@@ -83,8 +75,6 @@ func registerSchedule(authed *http.ServeMux, db *store.Store, cfg config.Config,
 	authed.HandleFunc("POST /Lumiere/Diagnostics", android.Diagnostics)
 	authed.HandleFunc("GET /Lumiere/Android/Latest", android.Latest)
 	authed.HandleFunc("GET /Lumiere/Android/lumiere.apk", android.Package)
-	authed.HandleFunc("GET /Lumiere/Android/{channel}/Latest", android.Latest)
-	authed.HandleFunc("GET /Lumiere/Android/{channel}/lumiere.apk", android.Package)
 	// Preferences a person carries between their devices — playback, subtitles,
 	// Home — kept as the app sends them; device-specific ones never come here.
 	authed.HandleFunc("GET /Lumiere/ClientSettings", func(w http.ResponseWriter, r *http.Request) {
@@ -113,7 +103,7 @@ func registerSchedule(authed *http.ServeMux, db *store.Store, cfg config.Config,
 	})
 	authed.HandleFunc("POST /Lumiere/Server", func(w http.ResponseWriter, r *http.Request) {
 		v := db.Settings()
-		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10)).Decode(&v); err != nil {
+		if err := json.NewDecoder(r.Body).Decode(&v); err != nil {
 			http.Error(w, "expected the settings as JSON", http.StatusBadRequest)
 			return
 		}
@@ -146,4 +136,5 @@ func startNetwork(handler http.Handler, cfg config.Config, db *store.Store, iden
 	fmt.Sscan(port, &n.Port)
 	api.NetworkOnChange = n.Apply
 	n.Apply(db.Settings().ListensOnNetwork)
+	go n.Watch(context.Background(), 20*time.Second)
 }

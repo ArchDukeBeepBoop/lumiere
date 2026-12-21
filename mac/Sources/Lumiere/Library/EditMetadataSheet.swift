@@ -53,7 +53,7 @@ struct EditMetadataSheet: View {
         }
         .padding(Theme.Space.lg)
         .frame(width: 520, height: 580)
-        .glassSheet()
+        .background(Theme.Palette.canvas)
         .task { await load() }
     }
 
@@ -95,7 +95,7 @@ struct EditMetadataSheet: View {
                 .frame(height: 110)
                 .scrollContentBackground(.hidden)
                 .padding(Theme.Space.xs)
-                .background(Theme.Palette.surfaceRaised, in: .rect(cornerRadius: Theme.Radius.control))
+                .background(Theme.Palette.surfaceRaised, in: .rect(cornerRadius: 6))
         }
     }
 

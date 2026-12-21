@@ -135,10 +135,6 @@ public actor LibraryRepository {
         searchTerm: String? = nil,
         genre: String? = nil,
         studio: String? = nil,
-        /// An ISO country code. See `ItemRecord.countries`.
-        country: String? = nil,
-        /// An anime season's id, "2024-4". See `AnimeSeason`.
-        season: String? = nil,
         unwatchedOnly: Bool = false,
         /// Excludes anything released on or after this date, and keeps anything with
         /// no release date at all.
@@ -225,17 +221,8 @@ public actor LibraryRepository {
                     sql: Self.studioMatchSQL, arguments: [Self.studioPattern(studio)]
                 )
             }
-            if let country {
-                request = request.filter(
-                    sql: Self.countryMatchSQL, arguments: [Self.studioPattern(country)]
-                )
-            }
-            if let season, let chosen = AnimeSeason(id: season) {
-                request = request.filter(sql: chosen.filterSQL, arguments: chosen.arguments)
-            }
 
-            request = Self.order(request, by: sort, descending: isDescending,
-                                 titleOrder: LibraryTitleOrder.order(for: libraryId))
+            request = Self.order(request, by: sort, descending: isDescending)
 
             if unwatchedOnly {
                 // Filtered in SQL, before LIMIT — not in Swift afterwards.

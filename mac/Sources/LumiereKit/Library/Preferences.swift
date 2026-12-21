@@ -46,27 +46,6 @@ public enum Preference {
     /// chapters that borrow from sibling files — and play the episode as one
     /// timeline, the way VLC does. See `PlaybackRequest.linkedFiles`.
     public static let followsLinkedChapters = Key("followsLinkedChapters", default: true)
-    /// A card of what changed, the first launch after an update. See `WhatsNew`.
-    public static let showsWhatsNew = Key("showsWhatsNew", default: true)
-    /// Top 10 rows ranked as the TV draws them: larger posters, each beside
-    /// its number. Off, they are plain poster rows. See `RankedCard`.
-    public static let ranksTopTen = Key("ranksTopTen", default: true)
-    /// Songs played through to the end count as played on the server, which
-    /// is what ranks Top 10 Artists. See `MusicPlayerModel.onTrackFinished`.
-    public static let countsMusicPlays = Key("countsMusicPlays", default: true)
-    /// mpv plays every file, even those AVFoundation could. Off, AVFoundation
-    /// takes what it can open and mpv the rest. See `PlaybackPlanner.Options`.
-    public static let prefersMPV = Key("prefersMPV", default: true)
-    /// The player's accent follows the artwork of what's playing. See `ArtworkAccent`.
-    public static let playerTintsFromArtwork = Key("playerTintsFromArtwork", default: false)
-    /// On-screen messages name the key that caused them. See `ShortcutEcho`.
-    public static let osdShowsShortcut = Key("osdShowsShortcut", default: true)
-    /// Files and streams opened directly are listed under Recent on the On
-    /// This Computer page. See `OpenRecents`.
-    public static let remembersRecentFiles = Key("remembersRecentFiles", default: true)
-    /// With the server unreachable at launch, open on the On This Computer
-    /// page rather than a Home that can only show the cache.
-    public static let opensComputerWhenOffline = Key("opensComputerWhenOffline", default: true)
     /// Every shelf, ignoring the seven-shelf cap. See `HomeShelfCap`.
     public static let showsAllShelves = Key("homeShowsAllShelves", default: false)
 
@@ -125,15 +104,6 @@ public enum Preference {
     /// Minutes idle on Home before the backdrops take over. Zero is never.
     public static let screensaverMinutes = IntKey("screensaverMinutes", default: 5)
     public static let roomBlursCovers = Key("roomBlursCovers", default: true)
-    /// In the room's dark theme, a title page glows at its edges with the
-    /// title's own colours, as visionOS lights a room from the film.
-    public static let roomAmbientGlow = Key("roomAmbientGlow", default: true)
-    /// Double-clicking the left or right third of the picture skips back or
-    /// forward, as on iPhone. Off: a double-click anywhere is full screen.
-    public static let doubleClickSidesSkip = Key("doubleClickSidesSkip", default: true)
-    /// Continue Watching in the desktop and Notification Center widget. The
-    /// server's widget feed is switched off with it.
-    public static let widgetShowsResume = Key("widgetShowsResume", default: true)
     /// In a library named for anime, with no choice made, Japanese audio and
     /// English dialogue subtitles.
     public static let animeDefaultsToJapanese = Key("animeDefaultsToJapanese", default: true)

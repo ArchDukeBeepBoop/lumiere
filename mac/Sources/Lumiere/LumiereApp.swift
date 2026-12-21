@@ -6,6 +6,7 @@ import AppKit
 struct LumiereApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
     @AppStorage("appearance") private var appearance: AppearanceSetting = .auto
+    @AppStorage(AppIconChoice.storageKey) private var appIcon = AppIconChoice.aperture.rawValue
 
     @State private var app = AppModel()
     /// Carries commands down to the player, and the state the playback menus read
@@ -15,9 +16,6 @@ struct LumiereApp: App {
     @State private var bridge = PlayerBridge()
 
     init() {
-        // `--smoke-test`: the release gate's proof that the bundle launches.
-        // See Scripts/verify-bundle.sh.
-        SmokeTest.runIfAsked()
         // Quit from inside the private room, its settings are still in place.
         // See `RoomPreferences`.
         RoomPreferences.recoverAtLaunch()
@@ -44,12 +42,19 @@ struct LumiereApp: App {
                 // menus, panels and AppKit-hosted video chrome agree with it.
                 .onAppear {
                     appearance.apply()
+                    // The Dock forgets a runtime icon on quit, so the choice is
+                    // re-applied at every launch rather than written into the
+                    // bundle — writing there would break the signature.
+                    (AppIconChoice(rawValue: appIcon) ?? .aperture).apply()
                     // Installed here rather than in applicationDidFinishLaunching:
                     // SwiftUI builds the main menu after launch, so inserting any
                     // earlier means the menus are replaced out from under us.
                     appDelegate.installPlaybackMenus(bridge: bridge)
                 }
                 .onChange(of: appearance) { appearance.apply() }
+                .onChange(of: appIcon) {
+                    (AppIconChoice(rawValue: appIcon) ?? .aperture).apply()
+                }
         }
         .defaultSize(width: 1280, height: 800)
         .windowToolbarStyle(.unifiedCompact(showsTitle: false))
@@ -79,15 +84,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         controller.install(into: mainMenu)
         playbackMenus = controller
     }
-
-    /// Finder's Open With, a double-click once Lumiere is the default player,
-    /// and a drop on the Dock icon.
-    func application(_ application: NSApplication, open urls: [URL]) {
-        MainActor.assumeIsolated { OpenInbox.shared.receive(urls) }
-    }
-
-    @MainActor
-    func applicationDockMenu(_ sender: NSApplication) -> NSMenu? { DockMenu.menu() }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
         true

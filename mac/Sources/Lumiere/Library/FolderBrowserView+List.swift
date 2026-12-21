@@ -46,13 +46,13 @@ extension FolderBrowserView {
                 if selection.isActive {
                     Image(systemName: selection.contains(entry.id)
                           ? "checkmark.circle.fill" : "circle")
-                        .font(Theme.Glyph.md())
+                        .font(.system(size: 13))
                         .foregroundStyle(selection.contains(entry.id)
                                          ? Theme.Palette.accent : Theme.Palette.textMuted)
                 }
 
                 Image(systemName: isFolder ? "folder.fill" : "film")
-                    .font(Theme.Glyph.md())
+                    .font(.system(size: 13))
                     .foregroundStyle(isFolder ? Theme.Palette.accent : Theme.Palette.textMuted)
                     .frame(width: 20)
 
@@ -68,7 +68,7 @@ extension FolderBrowserView {
                 // been watched, stated rather than drawn as a dot in a corner.
                 if !isFolder, entry.isPlayed {
                     Image(systemName: "checkmark.circle.fill")
-                        .font(Theme.Glyph.sm())
+                        .font(.system(size: 11))
                         .foregroundStyle(Theme.Palette.accent)
                 }
                 Text(listDetail(entry))

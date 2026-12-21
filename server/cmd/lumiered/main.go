@@ -21,29 +21,20 @@ import (
 	"lumiere-server/internal/logfile"
 	"lumiere-server/internal/media"
 	"lumiere-server/internal/scanner"
+	"lumiere-server/internal/store"
 )
 
 func main() {
 	cfg := config.Load()
-	outliveTheController()
 	log := slog.New(slog.NewTextHandler(logfile.Tee(os.Stderr, cfg.DataDir), &slog.HandlerOptions{Level: slog.LevelInfo}))
 
-	db := openLibrary(&cfg, log)
+	db, err := store.Open(cfg.DataDir)
+	if err != nil {
+		log.Error("cannot open the library database", "error", err)
+		os.Exit(1)
+	}
+	db.KeepBackedUp(cfg.DataDir, log)
 	scanner.RepairIfNew(db, log)
-	// Collections and Playlists exist, and every collection is in one. See
-	// store.EnsureContainerLibraries.
-	if homed, err := db.EnsureContainerLibraries(); err != nil {
-		log.Error("could not ensure the Collections and Playlists libraries", "error", err)
-	} else if homed > 0 {
-		log.Info("collections filed into their library", "count", homed)
-	}
-	// Today's list of collections beside the backups, before anything else
-	// can go wrong. See store.WriteCollectionsExport.
-	if path, err := db.WriteCollectionsExport(cfg.BackupDir); err != nil {
-		log.Warn("collections list not written", "error", err)
-	} else {
-		log.Info("collections list written", "path", path)
-	}
 	defer db.Close()
 
 	identity, err := api.ResolveIdentity(cfg.DataDir, cfg.Addr)
@@ -58,17 +49,15 @@ func main() {
 		os.Exit(1)
 	}
 	log.Info("identity", "id", identity.ServerID, "name", identity.ServerName)
-	keepWitness(db, cfg, identity.ServerID, log)
 
 	system := api.SystemHandler{Identity: identity}
-	auth := api.AuthHandler{Store: db, Identity: identity, Log: log, Throttle: api.NewThrottle()}
-	guard := api.Auth{Store: db, Log: log}
+	auth := api.AuthHandler{Store: db, Identity: identity, Log: log}
+	guard := api.Auth{Store: db}
 
 	mux := http.NewServeMux()
 
 	// Unauthenticated by necessity — reachable before a token; kept this short.
 	mux.HandleFunc("GET /System/Info/Public", system.PublicInfo)
-	mux.HandleFunc("GET /health/live", live)
 	mux.HandleFunc("POST /Users/AuthenticateByName", auth.AuthenticateByName)
 	mux.HandleFunc("GET /Users/Public", auth.PublicUsers)
 	mux.HandleFunc("GET /QuickConnect/Enabled", auth.QuickConnectEnabled)
@@ -78,7 +67,7 @@ func main() {
 
 	// Everything else needs a token.
 	imageCache := &media.ImageCache{
-		Dir:      filepath.Join(cfg.CacheDir, "images"),
+		Dir:      filepath.Join(cfg.DataDir, "cache", "images"),
 		MaxBytes: cfg.ImageCacheMax,
 	}
 	// Sweep once at startup: the cap may have been lowered since the last run,
@@ -114,7 +103,7 @@ func main() {
 	meta := &api.MetadataHandler{
 		Store:    db,
 		DataDir:  cfg.DataDir,
-		ImageDir: filepath.Join(cfg.CacheDir, "images"),
+		ImageDir: filepath.Join(cfg.DataDir, "cache", "images"),
 		Log:      log,
 	}
 	authed.HandleFunc("GET /Metadata/Status", meta.Status)
@@ -152,15 +141,14 @@ func main() {
 	refresh := &api.RefreshHandler{Store: db, Log: log}
 	authed.HandleFunc("POST /Library/Refresh", refresh.Refresh)
 	authed.HandleFunc("GET /Library/Refresh/Status", refresh.Status)
-	registerSchedule(authed, db, cfg, refresh, meta, log)
+	registerSchedule(authed, db, cfg, refresh, log)
 	api.LibrariesHandler{Store: db, Refresh: refresh, Log: log}.Register(authed)
-	api.WidgetHandler{Store: db, Images: images.Image}.Register(mux, authed)
 	authed.HandleFunc("POST /Lumiere/Account/Password", auth.ChangePassword)
-	authed.HandleFunc("GET /Lumiere/Devices", auth.Devices)
-	authed.HandleFunc("DELETE /Lumiere/Devices/{id}", auth.SignOutDevice)
 	registerChanges(authed, db, log)
 
-	registerMusic(authed, items)
+	authed.HandleFunc("GET /Artists", items.Artists)
+	authed.HandleFunc("GET /Artists/AlbumArtists", items.Artists)
+	authed.HandleFunc("GET /MusicGenres", items.MusicGenres)
 	authed.HandleFunc("GET /Genres", items.Genres)
 	authed.HandleFunc("GET /MediaSegments/{id}", items.MediaSegments)
 	authed.HandleFunc("GET /ScheduledTasks", items.ScheduledTasks)
@@ -203,7 +191,7 @@ func main() {
 	identify := api.IdentifyHandler{
 		Store:    db,
 		DataDir:  cfg.DataDir,
-		ImageDir: filepath.Join(cfg.CacheDir, "images"),
+		ImageDir: filepath.Join(cfg.DataDir, "cache", "images"),
 		Log:      log,
 	}
 	authed.HandleFunc("POST /Items/RemoteSearch/Apply/{itemId}", identify.Apply)
@@ -229,7 +217,7 @@ func main() {
 	authed.HandleFunc("POST /Items/Untrash", removal.Untrash)
 	itemRefresh := api.ItemRefreshHandler{
 		Store: db, DataDir: cfg.DataDir,
-		ImageDir: filepath.Join(cfg.CacheDir, "images"), Log: log,
+		ImageDir: filepath.Join(cfg.DataDir, "cache", "images"), Log: log,
 	}
 	authed.HandleFunc("POST /Items/{id}/Refresh", itemRefresh.Refresh)
 
@@ -238,19 +226,20 @@ func main() {
 	artwork := api.ArtworkHandler{
 		Store:    db,
 		DataDir:  cfg.DataDir,
-		ImageDir: filepath.Join(cfg.CacheDir, "images"),
+		ImageDir: filepath.Join(cfg.DataDir, "cache", "images"),
 		Log:      log,
 	}
 	authed.HandleFunc("GET /Items/{id}/RemoteImages", artwork.Remote)
 	authed.HandleFunc("POST /Items/{id}/RemoteImages/Download", artwork.Download)
-	registerArtworkEdits(authed, artwork)
+	authed.HandleFunc("POST /Items/{id}/Images/{kind}", artwork.Upload)
+	authed.HandleFunc("DELETE /Items/{id}/Images/{kind}", artwork.Delete)
 
 	// Episode stills, on the same terms: the client looks them up with its own
 	// TMDB key and names the pictures; this fetches and files them, and only for
 	// episodes that have none.
 	episodeImages := api.EpisodeImagesHandler{
 		Store:    db,
-		ImageDir: filepath.Join(cfg.CacheDir, "images"),
+		ImageDir: filepath.Join(cfg.DataDir, "cache", "images"),
 		Log:      log,
 	}
 	authed.HandleFunc("GET /Shows/{seriesId}/EpisodeImages/Pending", episodeImages.Pending)
@@ -263,9 +252,7 @@ func main() {
 		// Outermost after the log, so a rebound name is refused before any
 		// handler — auth included — gets to look at the request. See
 		// `api.LocalOnly`.
-		// No request body over 64 MB anywhere: routes cap their own lower,
-		// this is the floor for any that forgets (OWASP API4:2023).
-		Handler: logging(log, api.LocalOnly(cfg.Addr, http.MaxBytesHandler(mux, 64<<20))),
+		Handler: logging(log, api.LocalOnly(cfg.Addr, mux)),
 		// Deliberately no WriteTimeout: this server streams films. A write
 		// deadline is the standard advice and it would cut every playback at the
 		// deadline. Read and idle timeouts still bound the cheap failure modes.
@@ -286,7 +273,7 @@ func main() {
 		os.Exit(1)
 	}
 	log.Info("listening", "addr", cfg.Addr)
-	startNetwork(logging(log, http.MaxBytesHandler(mux, 64<<20)), cfg, db, identity, log)
+	startNetwork(logging(log, mux), cfg, db, identity, log)
 
 	go func() {
 		if err := server.Serve(listener); err != nil && !errors.Is(err, http.ErrServerClosed) {

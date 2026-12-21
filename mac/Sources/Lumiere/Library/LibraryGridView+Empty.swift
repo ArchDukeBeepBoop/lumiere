@@ -28,19 +28,17 @@ extension LibraryGridView {
         if !isLoading && entries.isEmpty {
             VStack(spacing: Theme.Space.sm) {
                 Image(systemName: unwatchedOnly ? "checkmark.circle" : "film.stack")
-                    .font(Theme.Glyph.hero())
+                    .font(.system(size: 36))
                     .foregroundStyle(Theme.Palette.textDisabled)
                 Text(emptyTitle)
                     .font(Theme.Font.sectionHeader)
                     .foregroundStyle(Theme.Palette.textPrimary)
-                if unwatchedOnly || genre != nil || studio != nil || country != nil || season != nil
+                if unwatchedOnly || genre != nil || studio != nil
                     || !searchTerm.isEmpty {
                     Button("Clear filters") {
                         unwatchedOnly = false
                         genre = nil
                         studio = nil
-                        country = nil
-                        season = nil
                         // Was omitted, so the one filter you can empty the grid
                         // with by accident was the one Clear would not clear.
                         shelfFilter = ""
@@ -70,9 +68,7 @@ extension LibraryGridView {
         let term = searchTerm
         var scope: [String] = []
         if let studio { scope.append("from \(studio)") }
-        if let country { scope.append("from \(LibraryRepository.countryName(country))") }
         if let genre { scope.append("in \(genre)") }
-        if let chosen = season.flatMap(AnimeSeason.init(id:)) { scope.append("from \(chosen.title)") }
 
         if !term.isEmpty {
             let where_ = scope.isEmpty ? "" : " " + scope.joined(separator: " ")
@@ -159,7 +155,7 @@ extension LibraryGridView {
     var tileSizeControl: some View {
         HStack(spacing: Theme.Space.xs) {
             Image(systemName: "square.grid.4x3.fill")
-                .font(Theme.Glyph.sm())
+                .font(.system(size: 10))
                 .foregroundStyle(Theme.Palette.textMuted)
             // Committed on release, not continuously. The width feeds the image
             // request key, so dragging 100→220 re-requested and re-decoded every
@@ -176,7 +172,7 @@ extension LibraryGridView {
             .frame(width: 90)
             .onAppear { draftTileWidth = tileWidth }
             Image(systemName: "square.grid.2x2.fill")
-                .font(Theme.Glyph.md())
+                .font(.system(size: 13))
                 .foregroundStyle(Theme.Palette.textMuted)
         }
         .labelledHelp("Tile size")

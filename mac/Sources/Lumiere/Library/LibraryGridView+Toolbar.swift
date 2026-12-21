@@ -81,7 +81,7 @@ extension LibraryGridView {
             } label: {
                 Image(systemName: (descending ?? sort.defaultDescending)
                       ? "arrow.down" : "arrow.up")
-                    .font(Theme.Glyph.sm(.semibold))
+                    .font(.system(size: 11, weight: .semibold))
             }
             .buttonStyle(.plain)
             .foregroundStyle(Theme.Palette.textSecondary)
@@ -111,29 +111,6 @@ extension LibraryGridView {
                 }
                 .onChange(of: studio) { Task { await reload() } }
             }
-            // Where it comes from — Japan, Korea, the US. Names in the viewer's
-            // language; the codes are what the server stores.
-            if !countries.isEmpty {
-                Picker("Country", selection: $country) {
-                    Text("All countries").tag(String?.none)
-                    ForEach(countries, id: \.self) { code in
-                        Text(LibraryRepository.countryName(code)).tag(String?.some(code))
-                    }
-                }
-                .onChange(of: country) { Task { await reload() } }
-            }
-            // When it aired — Fall 2024 — newest first, a section per year.
-            if !seasons.isEmpty {
-                Picker("Season", selection: $season) {
-                    Text("All seasons").tag(String?.none)
-                    ForEach(Dictionary(grouping: seasons, by: \.year).keys.sorted(by: >), id: \.self) { year in
-                        Section(String(year)) {
-                            ForEach(seasons.filter { $0.year == year }) { Text($0.title).tag(String?.some($0.id)) }
-                        }
-                    }
-                }
-                .onChange(of: season) { Task { await reload() } }
-            }
 
             Divider()
             tileSizeControl
@@ -145,7 +122,7 @@ extension LibraryGridView {
         } label: {
             HStack(spacing: Theme.Space.xs) {
                 Image(systemName: "line.3.horizontal.decrease")
-                    .font(Theme.Glyph.sm(.semibold))
+                    .font(.system(size: 11, weight: .semibold))
                 Text(activeFilters > 0 ? "Filter · \(activeFilters)" : "Filter")
                     .font(Theme.Font.caption)
             }
@@ -166,15 +143,13 @@ extension LibraryGridView {
             }
             Button("Find Collections…") { isProposingCollections = true }
             Button("Discover Collections…") { isDiscoveringCollections = true }
-            Button("Smart Collections…") { isEditingSmartCollections = true }
             Button("Repair Episode Numbering…") { isScanningMergedSeries = true }
         } label: {
             Image(systemName: "ellipsis.circle")
-                .font(Theme.Glyph.md())
+                .font(.system(size: 13))
                 .foregroundStyle(selection.isActive
                                  ? Theme.Palette.accent : Theme.Palette.textSecondary)
         }
-        .labelledHelp("More options")
         .menuStyle(.borderlessButton)
         .fixedSize()
     }
@@ -197,12 +172,6 @@ extension LibraryGridView {
                 if let studio {
                     filterClause(studio) { self.studio = nil; Task { await reload() } }
                 }
-                if let country {
-                    filterClause(LibraryRepository.countryName(country)) { self.country = nil; Task { await reload() } }
-                }
-                if let chosen = season.flatMap(AnimeSeason.init(id:)) {
-                    filterClause(chosen.title) { self.season = nil; Task { await reload() } }
-                }
                 if unwatchedOnly {
                     filterClause("unwatched") {
                         unwatchedOnly = false
@@ -224,7 +193,7 @@ extension LibraryGridView {
                 Text("·").foregroundStyle(Theme.Palette.textMuted)
                 Text(text)
                 Image(systemName: "xmark")
-                    .font(Theme.Glyph.xs(.bold))
+                    .font(.system(size: 8, weight: .bold))
                     .opacity(0.7)
             }
             .font(Theme.Font.caption)
@@ -240,15 +209,13 @@ extension LibraryGridView {
     /// others and it was not counted, so a typed term left the filter button
     /// showing no badge while the grid showed nothing.
     var activeFilters: Int {
-        [genre != nil, studio != nil, country != nil, season != nil, unwatchedOnly, !searchTerm.isEmpty]
+        [genre != nil, studio != nil, unwatchedOnly, !searchTerm.isEmpty]
             .filter { $0 }.count
     }
 
     func clearFilters() {
         genre = nil
         studio = nil
-        country = nil
-        season = nil
         unwatchedOnly = false
         shelfFilter = ""
         Task { await reload() }

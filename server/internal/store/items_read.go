@@ -33,8 +33,6 @@ type Item struct {
 	Genres, Tags []string
 	ProviderIDs  map[string]string
 	Studios      []Named
-	Countries    []string
-	Romaji       string
 	Images       map[string]string
 	Backdrops    []string
 
@@ -47,8 +45,6 @@ type Item struct {
 	// Artwork inherited from the series, for episodes that have none of their
 	// own — which is nearly all of them.
 	SeriesPrimaryImageTag string
-	ParentLogoItemID      string
-	ParentLogoTag         string
 	ParentBackdropItemID  string
 	ParentBackdropTags    []string
 	UserData              *UserData
@@ -83,9 +79,6 @@ func (s *Store) Items(q Query) ([]Item, int, error) {
 			return nil, 0, err
 		}
 		q.FolderIDs = folders
-	}
-	if err := s.artistLists(&q); err != nil {
-		return nil, 0, err
 	}
 	where, args := q.where()
 

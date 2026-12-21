@@ -60,8 +60,6 @@ struct DetailHeroHeader: View {
     /// of one file — the picker only appears when there is a choice to make.
     var versions: [MediaSource] = []
     var selectedVersion: Binding<String?>?
-    /// Audio and subtitle chips, where the file's streams are known.
-    var languages: LanguageChips?
 
     @Environment(\.displayScale) private var scale
     // Not private: DetailHeroHeader+Meta.swift titles the episode line with it, and
@@ -169,7 +167,6 @@ struct DetailHeroHeader: View {
                     playButton
                     actionRow
                     versionPicker
-                    if let languages { languages }
                 }
                 .frame(width: actionColumnWidth, alignment: .leading)
 
@@ -199,10 +196,7 @@ struct DetailHeroHeader: View {
     /// answer than a slightly smaller one.
     @ViewBuilder
     private var logo: some View {
-        // A logo spells the metadata title, so a library that goes by its
-        // folder names or romaji shows the name itself. See `LibraryTitleOrder`.
-        if LibraryTitleOrder.order(for: artEntry.item.libraryId) == .standard,
-           let request = ImageRequest.logo(
+        if let request = ImageRequest.logo(
             for: artEntry, serverURL: serverURL,
             width: DetailMetrics.logoWidth, scale: scale
         ) {

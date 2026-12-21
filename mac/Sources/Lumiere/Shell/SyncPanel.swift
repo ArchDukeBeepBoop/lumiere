@@ -53,7 +53,7 @@ struct SyncPanel: View {
         }
         .padding(Theme.Space.xxl)
         .frame(width: 560, height: showsOptions ? 660 : 460)
-        .glassSheet()
+        .background(Theme.Palette.canvas)
         .animation(Theme.Motion.transition, value: showsOptions)
         .animation(Theme.Motion.transition, value: isScanning)
         .task { await pollScan() }

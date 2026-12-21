@@ -37,10 +37,6 @@ extension SettingsView {
                   + "About a fifth of a second per point of travel; a whole swipe "
                   + "is a minute.")
 
-            DoubleClickSkipToggle()
-
-            PlayerExtrasSettings()
-
             SeasonRunSettings()
 
             Toggle("Remember a flipped picture for the whole show", isOn: $remembersFlip)
@@ -155,10 +151,6 @@ extension SettingsView {
 
         SettingsCard(title: "Engine", icon: "cpu") {
             LabeledContent("mpv", value: app.mpvVersion ?? "Not loaded")
-            Toggle("Play everything in mpv", isOn: $prefersMPV)
-                .toggleStyle(.switch)
-            caption("mpv plays every file, the way opening one from the Finder does. "
-                  + "Off, Apple's player takes the MP4s it can open and mpv the rest.")
             Text(app.mpvAvailable
                  ? "Handles the containers and codecs AVFoundation cannot open, which "
                  + "on a real library is most of them."
@@ -170,9 +162,7 @@ extension SettingsView {
         }
     }
 
-    @ViewBuilder
     var audioForm: some View {
-        MusicPlaysCard()
         SettingsCard(title: "Volume boost", icon: "speaker.wave.3") {
             Picker("Default boost", selection: $defaultVolumeBoost) {
                 Text("Off (100%)").tag(100.0)
@@ -185,12 +175,10 @@ extension SettingsView {
         }
     }
 
-    /// The letter keys you can change, then the keys every player shares.
-    @ViewBuilder
+    /// A reference rather than a rebinding UI. Remapping is real work, and a dead
+    /// editor would be worse than an honest list.
     var hotKeysForm: some View {
-        // The letter keys, changeable. See `KeyboardSettingsCard`.
-        KeyboardSettingsCard()
-        SettingsCard(title: "Fixed keys", icon: "keyboard.badge.ellipsis") {
+        SettingsCard(title: "In the player", icon: "keyboard") {
             ForEach(hotKeys, id: \.0) { key, action in
                 LabeledContent(action) {
                     Text(key)
@@ -208,9 +196,12 @@ extension SettingsView {
         ("⇧← / ⇧→", "Back or forward \(seekLongStepSeconds) seconds"),
         ("⌥← / ⌥→", "Previous or next chapter"),
         ("Scroll ← / →", "Seek with the trackpad or wheel"),
+        ("J / K / L", "Back, pause, forward"),
         ("↑ / ↓", "Volume up or down"),
-        ("0 – 9", "Jump to that tenth of the way"),
-        ("⌘B", "Bookmark this moment"),
+        ("M", "Mute"),
+        ("F", "Full screen"),
+        (", / .", "Slower or faster"),
+        ("Z / ⇧Z", "Subtitles earlier or later"),
         ("Esc", "Close the player"),
     ] }
 
@@ -229,18 +220,5 @@ extension SettingsView {
                 value: app.capabilities.dolbyVision ? "Native" : "Tone-mapped to HDR10"
             )
         }
-    }
-}
-
-/// Double-click the sides to skip, as its own switch.
-private struct DoubleClickSkipToggle: View {
-    @AppStorage(Preference.doubleClickSidesSkip.name) private var on = Preference.doubleClickSidesSkip.defaultValue
-
-    var body: some View {
-        Toggle("Double-click the sides to skip", isOn: $on)
-        Text("The left third goes back and the right third forward, by the arrow-key step. "
-           + "Off, a double-click anywhere on the picture is full screen.")
-            .font(Theme.Font.caption)
-            .foregroundStyle(Theme.Palette.textSecondary)
     }
 }

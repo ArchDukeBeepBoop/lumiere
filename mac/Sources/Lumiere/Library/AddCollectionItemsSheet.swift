@@ -31,7 +31,7 @@ struct AddCollectionItemsSheet: View {
             content
         }
         .frame(width: 640, height: 560)
-        .glassSheet()
+        .background(Theme.Palette.canvas)
     }
 
     private var header: some View {
@@ -114,7 +114,7 @@ struct AddCollectionItemsSheet: View {
                 PosterCard(entry: entry, serverURL: serverURL, pipeline: pipeline, width: 120)
                 if selected.contains(entry.id) {
                     Image(systemName: "checkmark.circle.fill")
-                        .font(Theme.Glyph.xl())
+                        .font(.system(size: 20))
                         .symbolRenderingMode(.palette)
                         .foregroundStyle(Theme.Palette.canvas, Theme.Palette.accent)
                         .padding(6)

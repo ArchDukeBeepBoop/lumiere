@@ -54,9 +54,6 @@ final class PlayerModel {
     /// Where this session resumed from, while the notice is still worth showing.
     /// Nil for a file that started at the beginning. See `Prompt.resumed`.
     var resumedFrom: Double?
-    /// The item whose credits you chose to watch: its next-episode offer
-    /// stays, without the countdown. See `PlayerPrompt`'s Watch Credits.
-    var watchesCreditsOf: String?
     /// A brief line saying what the player just did on its own, and how to undo
     /// it. A silent ninety-second jump is indistinguishable from a seek bug.
     var lastAction: PlayerAction?
@@ -137,15 +134,6 @@ final class PlayerModel {
     )
     var ambientMode = false
     var showsStatisticsHUD = false
-    /// The sidebar's picture, sound and subtitle placement. See PlayerModel+Picture.swift.
-    var picture = PictureAdjustments.neutral
-    var soundPreset = SoundPreset.flat
-    var subtitlePosition = 100
-    /// An exact size, overriding the named one; nil follows `subtitleSize`.
-    var subtitleScale: Double?
-    var bookmarks: [Bookmark] = []
-    /// Whether this show has a saved preset — the sidebar's Save/Forget.
-    var hasShowPreset = false
 
     var statistics = PlaybackStatistics(engineName: "—")
     /// How far ahead of zero the engine holds data, in seconds.

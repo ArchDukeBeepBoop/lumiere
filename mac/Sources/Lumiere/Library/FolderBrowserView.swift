@@ -237,7 +237,7 @@ struct FolderBrowserView: View {
             Button { selection.isActive ? selection.end() : selection.begin() } label: {
                 Image(systemName: selection.isActive
                       ? "checkmark.circle.fill" : "checkmark.circle")
-                    .font(Theme.Glyph.md())
+                    .font(.system(size: 12))
             }
             .buttonStyle(.plain)
             .foregroundStyle(selection.isActive

@@ -180,7 +180,7 @@ struct HomeView: View {
                     .foregroundStyle(Theme.Palette.textSecondary)
             } else {
                 Image(systemName: "film.stack")
-                    .font(Theme.Glyph.display())
+                    .font(.system(size: 40))
                     .foregroundStyle(Theme.Palette.textDisabled)
                 Text("Nothing here yet")
                     .font(Theme.Font.sectionHeader)

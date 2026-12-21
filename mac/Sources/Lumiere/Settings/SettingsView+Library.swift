@@ -15,8 +15,6 @@ extension SettingsView {
 
             LibraryHealthCard(app: app)
             ServerScheduleCard(app: app)
-            ThemeCollectionsCard(app: app)
-            AnimeFranchisesCard(app: app)
             RemovedItemsCard(app: app)
         }
 
@@ -24,7 +22,6 @@ extension SettingsView {
 
 
         LocalFoldersCard(app: app)
-        ComputerSettingsCard()
 
         SettingsCard(title: "Server", icon: "server.rack") {
             if let session = app.client?.session {
@@ -66,7 +63,6 @@ extension SettingsView {
             TopShelvesCard(libraries: app.libraries, app: app)
             RecentlyAddedCard(app: app)
             ShelfRulesCard(app: app)
-            PinnedCollectionsCard()
         }
     }
 

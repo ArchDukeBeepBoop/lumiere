@@ -3,23 +3,17 @@
 // LumiereControl shows the server's recent output only while it runs, so
 // what happened overnight — the backup, the shrink check, the subtitle queue —
 // was gone by morning. The log is also written to logs/lumiered.log beside
-// the database, rotated at 10 MB with four old copies kept: one copy was
-// what a single busy day used to fill, and the night before is exactly the
-// one that is wanted when something went wrong.
+// the database, rotated at 5 MB with one old copy kept.
 package logfile
 
 import (
-	"fmt"
 	"io"
 	"os"
 	"path/filepath"
 	"sync"
 )
 
-const (
-	limit = 10 << 20
-	kept  = 4
-)
+const limit = 5 << 20
 
 type rotating struct {
 	mu   sync.Mutex
@@ -28,14 +22,8 @@ type rotating struct {
 	size int64
 }
 
-// Tee returns a writer that sends everything to the rotating file under
-// dataDir/logs and to `w`. If the file cannot be opened, `w` alone.
-//
-// The file first, and `w`'s errors ignored. `w` is stderr, a pipe to
-// LumiereControl; when that app goes, every write to it fails, and
-// io.MultiWriter stops at the first failing writer — so the file, the one
-// record of why anything happened, would have gone quiet at exactly the moment
-// it mattered.
+// Tee returns a writer that sends everything to `w` and to the rotating file
+// under dataDir/logs. If the file cannot be opened, `w` alone.
 func Tee(w io.Writer, dataDir string) io.Writer {
 	dir := filepath.Join(dataDir, "logs")
 	if err := os.MkdirAll(dir, 0o700); err != nil {
@@ -45,15 +33,7 @@ func Tee(w io.Writer, dataDir string) io.Writer {
 	if err := r.open(); err != nil {
 		return w
 	}
-	return io.MultiWriter(r, bestEffort{w})
-}
-
-// bestEffort writes and never reports failure.
-type bestEffort struct{ w io.Writer }
-
-func (b bestEffort) Write(p []byte) (int, error) {
-	b.w.Write(p)
-	return len(p), nil
+	return io.MultiWriter(w, r)
 }
 
 func (r *rotating) open() error {
@@ -71,9 +51,6 @@ func (r *rotating) Write(p []byte) (int, error) {
 	defer r.mu.Unlock()
 	if r.size+int64(len(p)) > limit {
 		r.file.Close()
-		for i := kept - 1; i >= 1; i-- {
-			os.Rename(fmt.Sprintf("%s.%d", r.path, i), fmt.Sprintf("%s.%d", r.path, i+1))
-		}
 		os.Rename(r.path, r.path+".1")
 		if err := r.open(); err != nil {
 			return len(p), nil // never fail the caller over its log

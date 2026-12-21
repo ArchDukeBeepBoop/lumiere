@@ -43,7 +43,7 @@ struct EpisodeRepairSheet: View {
         }
         .padding(Theme.Space.lg)
         .frame(width: 660, height: 620)
-        .glassSheet()
+        .background(Theme.Palette.canvas)
         .task {
             let model = EpisodeRepairModel(
                 seriesId: seriesId, client: client, repository: repository
@@ -174,7 +174,7 @@ private struct EpisodeRepairRow: View {
 
             if !row.changes {
                 Image(systemName: "checkmark")
-                    .font(Theme.Glyph.sm())
+                    .font(.system(size: 11))
                     .foregroundStyle(Theme.Palette.textMuted)
             }
         }

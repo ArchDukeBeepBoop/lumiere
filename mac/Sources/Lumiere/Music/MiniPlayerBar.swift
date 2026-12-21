@@ -107,7 +107,7 @@ struct MiniPlayerBar: View {
         HStack(spacing: Theme.Space.xs) {
             Button { music.toggleMute() } label: {
                 Image(systemName: volumeIcon)
-                    .font(Theme.Glyph.sm())
+                    .font(.system(size: 11))
                     .foregroundStyle(Theme.Palette.textSecondary)
                     .frame(width: 16)
                     .contentShape(Rectangle())
@@ -180,7 +180,6 @@ struct MiniPlayerBar: View {
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .labelledHelp(SymbolSpeech.name(name))
     }
 
     /// Forwards to the one implementation. See `Timecode`.

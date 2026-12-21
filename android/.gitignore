@@ -3,5 +3,3 @@ build/
 app/build/
 local.properties
 *.apk
-
-__pycache__/

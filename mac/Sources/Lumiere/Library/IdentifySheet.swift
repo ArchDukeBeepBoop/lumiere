@@ -68,7 +68,7 @@ struct IdentifySheet: View {
         }
         .padding(Theme.Space.lg)
         .frame(width: 640, height: 560)
-        .glassSheet()
+        .background(Theme.Palette.canvas)
         .onAppear {
             query = initialQuery
             Task { await search() }
@@ -207,7 +207,7 @@ struct IdentifySheet: View {
             if isApplying { ProgressView().controlSize(.small) }
         }
         .padding(Theme.Space.sm)
-        .background(Theme.Palette.surface, in: .rect(cornerRadius: Theme.Radius.poster))
+        .background(Theme.Palette.surface, in: .rect(cornerRadius: 8))
     }
 
     private func search() async {

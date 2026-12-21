@@ -49,7 +49,7 @@ struct TechnicalPanel: View {
                     .foregroundStyle(Theme.Palette.textPrimary)
                 Spacer()
                 Image(systemName: isExpanded ? "chevron.up" : "chevron.down")
-                    .font(Theme.Glyph.sm())
+                    .font(.system(size: 11))
                     .foregroundStyle(Theme.Palette.textMuted)
             }
             .contentShape(Rectangle())

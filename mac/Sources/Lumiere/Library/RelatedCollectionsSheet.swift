@@ -49,7 +49,7 @@ struct RelatedCollectionsSheet: View {
         }
         .padding(Theme.Space.lg)
         .frame(width: 520, height: 560)
-        .glassSheet()
+        .background(Theme.Palette.canvas)
         .task { await scan() }
         .sheet(isPresented: Binding(
             get: { !authoring.isEmpty },
@@ -107,7 +107,7 @@ struct RelatedCollectionsSheet: View {
     private var empty: some View {
         VStack(spacing: Theme.Space.sm) {
             Image(systemName: "rectangle.stack.badge.questionmark")
-                .font(Theme.Glyph.hero())
+                .font(.system(size: 32))
                 .foregroundStyle(Theme.Palette.textDisabled)
             Text("Nothing related found")
                 .font(Theme.Font.cardTitle)
@@ -151,7 +151,7 @@ struct RelatedCollectionsSheet: View {
                     .toggleStyle(.checkbox)
                     .padding(Theme.Space.sm)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(Theme.Palette.surface, in: .rect(cornerRadius: Theme.Radius.poster))
+                    .background(Theme.Palette.surface, in: .rect(cornerRadius: 8))
                 }
             }
         }

@@ -39,8 +39,6 @@ struct PlayerControls: View {
     @State var hoverFraction: Double?
     /// The remaining time reads as the clock time it ends at while hovered.
     @State private var isHoveringPlay = false
-    /// The subtitle timing pill. See `SubtitleTimingPill`.
-    @State private var showsTiming = false
 
     var body: some View {
         VStack(spacing: Theme.Space.md) {
@@ -167,7 +165,7 @@ struct PlayerControls: View {
             // bigger question than which subtitle track to play it with. Hidden
             // where there is nothing to switch to — a film — rather than present
             // and inert.
-            if model.queue.count > 1 || !PlayQueue.shared.isEmpty, onPlayEpisode != nil {
+            if model.queue.count > 1, onPlayEpisode != nil {
                 PlayerIconButton(
                     systemName: "list.and.film",
                     help: "Up Next",
@@ -183,25 +181,12 @@ struct PlayerControls: View {
             // anime library, and the icon alone never said what was selected —
             // so checking whether you were on the dub meant opening the panel.
             trackSummaryButton
-            // Only while subtitles are on and the engine can retime them.
-            if model.selectedSubtitleTrack != nil, model.engineRef?.supportsSubtitleDelay == true {
-                PlayerIconButton(systemName: "clock.arrow.2.circlepath", help: "Subtitle timing",
-                                 isActive: showsTiming) {
-                    withAnimation(Theme.Motion.segment) { showsTiming.toggle() }
-                }
-                // Trailing-anchored, so the pill grows leftward over the bar
-                // rather than off the window's right edge.
-                .overlay(alignment: .bottomTrailing) {
-                    if showsTiming { SubtitleTimingPill(model: model).fixedSize().offset(y: -44) }
-                }
-            }
             PlayerIconButton(systemName: "gearshape.fill", help: "Playback settings") {
                 // The sheet covers the panel anyway; leaving it open would put it
                 // back underneath when the sheet is dismissed.
-                // A second click closes it, as every other button on the bar does.
                 openTab = nil
                 showsQueue = false
-                showsSettings.toggle()
+                showsSettings = true
             }
             // Picture in Picture on every file: AVKit's own on the AVPlayer
             // path, and on mpv — whose GL surface AVKit cannot take — the
