@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"log/slog"
+	"lumiere-server/internal/background"
 	"os"
 	"os/exec"
 	"sync"
@@ -83,7 +84,7 @@ func ReadMissingChapters(db *store.Store, log *slog.Logger) {
 	var wg sync.WaitGroup
 	for w := 0; w < 4; w++ {
 		wg.Add(1)
-		go func() {
+		background.Go("chapters", func() {
 			defer wg.Done()
 			for f := range work {
 				if _, err := os.Stat(f.path); err != nil {
@@ -101,7 +102,7 @@ func ReadMissingChapters(db *store.Store, log *slog.Logger) {
 				}
 				mu.Unlock()
 			}
-		}()
+		})
 	}
 	for _, f := range files {
 		work <- f

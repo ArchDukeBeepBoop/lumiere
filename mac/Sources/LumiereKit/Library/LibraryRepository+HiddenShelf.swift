@@ -39,25 +39,14 @@ public extension LibraryRepository {
         LibraryChangeFeed.shared.note("hidden list cleared")
     }
 
-    /// Forgets that an item was ever watched — resume position and played state,
-    /// on the server and in the cache.
-    ///
-    /// Distinct from hiding, and the difference matters. Hiding keeps the history
-    /// and merely refuses to show it on two shelves; this erases the history itself,
-    /// so the item drops out of Continue Watching and Next Up because there is
-    /// genuinely nothing to continue. Nothing on disk is touched — the file is
-    /// exactly where it was, and stays playable from the start.
-    ///
-    /// `markPlayed(false)` is what Jellyfin resets the position with: marking an item
-    /// unplayed zeroes `PlaybackPositionTicks` along with the played flag, which is
-    /// the whole reset in one call.
-    func clearWatchHistory(itemId: String) async {
-        try? await client.markPlayed(itemId: itemId, played: false)
-        try? await database.writer.write { db in
-            try db.execute(sql: "DELETE FROM userData WHERE itemId = ?", arguments: [itemId])
-            try db.execute(sql: "DELETE FROM hiddenShelfItem WHERE itemId = ?", arguments: [itemId])
-        }
-        LibraryChangeFeed.shared.note("watch history cleared", itemId: itemId)
+    /// Forgets that an item was ever watched, here and on the server, and
+    /// unhides it: there is nothing left to hide. The file and its star stay.
+    /// False when the server refused, and then nothing has changed.
+    @discardableResult
+    func clearWatchHistory(itemId: String) async -> Bool {
+        guard await clearWatchState(itemId: itemId) else { return false }
+        try? await unhideFromShelves(itemId: itemId)
+        return true
     }
 
     /// Clears the history of everything currently on the hidden list, then empties
@@ -68,10 +57,8 @@ public extension LibraryRepository {
     /// was hidden from, which is the opposite of the intent.
     func clearWatchHistoryForHiddenItems() async throws {
         let ids = try await hiddenShelfIds()
-        for id in ids {
-            await clearWatchHistory(itemId: id)
-        }
-        try await clearHiddenShelfItems()
+        // One the server refused stays hidden, or it would be back on the shelf.
+        for id in ids { await clearWatchHistory(itemId: id) }
     }
 
     func hiddenShelfIds() async throws -> Set<String> {

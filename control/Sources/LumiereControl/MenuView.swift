@@ -43,7 +43,7 @@ struct MenuView: View {
 
     private var header: some View {
         HStack(spacing: 10) {
-            Image(nsImage: PrismIcon.image(lit: serving, size: 34))
+            Image(nsImage: ServerIcon.image(lit: serving, size: 34))
                 .id(serving)
                 .transition(.opacity)
             VStack(alignment: .leading, spacing: 1) {
@@ -167,10 +167,9 @@ struct MenuView: View {
             NSApp.activate(ignoringOtherApps: true)
             openSettings()
         }
-        // Named for what it is. Quitting a menu bar app is not obviously the
-        // same as stopping a server; the Settings window says so in full.
+        // The server keeps serving under launchd; only a child process — the
+        // fallback when macOS would not load the agent — stops with the app.
         MenuCommand(title: "Quit Lumiere Control", key: "q") {
-            server.stop()
             NSApplication.shared.terminate(nil)
         }
     }

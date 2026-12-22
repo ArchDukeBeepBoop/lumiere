@@ -1,27 +1,12 @@
 import SwiftUI
 
-/// A shelf's title, as a card rather than a label.
-///
-/// The previous header was a 19pt semibold string with a muted second line, and
-/// against a row of 200pt posters it disappeared — it read as a caption that
-/// happened to sit above some artwork rather than as the name of the row. Apple
-/// TV's home screen makes the row heading the second-loudest thing on the page
-/// after the artwork itself, and gets there with three moves this copies:
-///
-///   * weight, not colour — 26pt bold in `textPrimary`, no accent tint. Gold is
-///     spent on progress and on the one primary action per screen, and a dozen
-///     tinted headings would spend it a dozen times.
-///   * a real block, not a line — the title and its subtitle are one unit with
-///     the row's own left inset, so the eye reads title-then-tiles as one thing.
-///   * "See All" as an affordance you can hit — a bordered pill, not four grey
-///     words. It is the only control in a header, so it has to look like one.
-///
-/// Split from Cards+Shelf.swift so the shelf stays a layout and the header stays
-/// a design; both are also under the 300-line limit with room to grow.
+/// A shelf's title and subtitle, with its See All. Loud by weight, not
+/// colour: the accent is for progress and the one primary action.
 struct ShelfTitleCard: View {
     let title: String
     /// A short second line — a server name, an item count.
     var subtitle: String?
+    var note: String? = nil
     /// "See All". Absent on shelves that have no fuller version of themselves,
     /// like Continue Watching.
     var action: (() -> Void)?
@@ -34,10 +19,12 @@ struct ShelfTitleCard: View {
     var actionIcon: String = "chevron.right"
 
     @State private var isHoveringSeeAll = false
+    @Environment(\.programmeLabel) private var label
 
     var body: some View {
         HStack(alignment: .lastTextBaseline, spacing: Theme.Space.md) {
             VStack(alignment: .leading, spacing: Theme.Space.xxs) {
+                if let label { ProgrammeEyebrow(text: label) }
                 Text(title)
                     .font(Theme.Font.shelfTitle)
                     .foregroundStyle(Theme.Palette.textPrimary)
@@ -54,6 +41,12 @@ struct ShelfTitleCard: View {
                 }
             }
             Spacer(minLength: Theme.Space.lg)
+            if let note {
+                Text(note)
+                    .font(Theme.Font.voice)
+                    .foregroundStyle(Theme.Palette.textSecondary)
+                    .lineLimit(1)
+            }
             if let action {
                 seeAll(action)
             }

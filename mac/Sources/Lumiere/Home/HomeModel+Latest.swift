@@ -6,25 +6,12 @@ import LumiereKit
 /// Split from HomeModel.swift for the project's 300-line rule.
 extension HomeModel {
 
-    /// What a Latest shelf is allowed to contain.
+    /// What a Latest shelf holds: films, series and episodes, plus loose videos
+    /// by preference. Episodes, because a show ranks by when the show first
+    /// appeared and a weekly one would never move. Seasons and folders are left
+    /// out; they once took 23 of the newest 60 rows. The query drops extras.
     ///
-    /// Not private: `HomeModel.load` in HomeModel.swift reads it, and Swift's
-    /// `private` is file-scoped.
-    ///
-    /// Episodes are in it because on a TV library the newest thing added is an
-    /// episode — a shelf of series ranks a show by when the *show* first appeared,
-    /// so one airing weekly never moves and the shelf stops changing between whole
-    /// new shows. That was a preference defaulting on, and its only effect when off
-    /// was a shelf that lied about what was new.
-    ///
-    /// Everything else is excluded because it is structure rather than content:
-    /// unfiltered, `Season` and `Folder` shells made up twenty-three of the newest
-    /// sixty rows here, and the real episodes they outranked never reached the shelf.
-    ///
-    /// And loose videos, by preference. The scanner files every file in a
-    /// folder library as a `Video`, so a row without them showed only what
-    /// Jellyfin had imported as films and nothing added since. Extras are
-    /// already kept out by the query itself.
+    /// Not private: `HomeModel.load` reads it from another file.
     static var shelfTypes: [JellyfinItem.ItemType] {
         var types = LibraryRepository.topLevelTypes + [.episode]
         if Preference.latestIncludesVideos.value { types.append(.video) }
@@ -51,6 +38,28 @@ extension HomeModel {
             hidden: hidden, target: Self.shelfLength,
             excludingLibraries: excludingLibraries
         )
+    }
+
+    /// Every library's Latest shelf, read concurrently and returned in the
+    /// libraries' own order, empty shelves left out.
+    static func latestShelves(
+        libraries: [LibraryRecord], repository: LibraryRepository, hidden: Set<String>
+    ) async -> [(LibraryRecord, [LibraryEntry])] {
+        let filled = await withTaskGroup(of: (Int, [LibraryEntry]).self) { group in
+            for (index, library) in libraries.enumerated() {
+                group.addTask {
+                    (index, await latestTiles(repository: repository, libraryId: library.id,
+                                              hidden: hidden, target: shelfLength))
+                }
+            }
+            var byIndex: [Int: [LibraryEntry]] = [:]
+            for await (index, entries) in group { byIndex[index] = entries }
+            return byIndex
+        }
+        return libraries.enumerated().compactMap { index, library in
+            guard let entries = filled[index], !entries.isEmpty else { return nil }
+            return (library, entries)
+        }
     }
 
     /// Which libraries the whole-library Recently Added row leaves out. The

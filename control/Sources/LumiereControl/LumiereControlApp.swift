@@ -21,10 +21,10 @@ struct LumiereControlApp: App {
                 monitor: startup.monitor
             )
         } label: {
-            // The prism, as a template image: holding its play mark while the
-            // server is serving, empty while it is not. State carried by shape, because a template
-            // image has no colour to carry it with.
-            Image(nsImage: PrismGlyph.image(running: startup.server.state == .running))
+            // The server rack, as a template image: its lights filled while the
+            // server is serving, empty while it is not. State carried by shape,
+            // because a template image has no colour to carry it with.
+            Image(nsImage: ServerGlyph.image(running: startup.server.state == .running))
         }
         .menuBarExtraStyle(.window)
 
@@ -68,12 +68,12 @@ final class Startup: NSObject, NSApplicationDelegate {
         watcher = Task { [weak self] in await self?.run() }
     }
 
-    /// Stopping the server on quit is deliberate and the menu says so. The
-    /// alternative is an orphaned process that outlives the thing that started
-    /// it, holding port 8098 against the next launch.
+    /// Quitting leaves a launchd server serving — that is the point of it.
+    /// Only a child process, the fallback, is stopped: an orphan would hold
+    /// port 8098 against the next launch with nothing left to stop it.
     func applicationWillTerminate(_ notification: Notification) {
         watcher?.cancel()
-        server.stop()
+        if server.mode == .child { server.stop() }
     }
 
     /// Set when the watchdog stopped trying, so a server it gave up on stays
@@ -110,7 +110,12 @@ final class Startup: NSObject, NSApplicationDelegate {
         // or a previous launch would otherwise be met with a second one, and
         // the port clash reported as a failure — exactly the confusion this app
         // exists to remove.
-        await server.adoptIfAlreadyRunning()
+        await server.setUp()
+        if server.mode == .agent {
+            await server.sync()
+        } else {
+            await server.adoptIfAlreadyRunning()
+        }
         if server.state == .stopped {
             server.start()
         }
@@ -123,13 +128,15 @@ final class Startup: NSObject, NSApplicationDelegate {
         while !Task.isCancelled {
             try? await Task.sleep(for: .seconds(5))
             lumiere.refresh()
+            await server.sync()
             switch server.state {
             case .running:
                 let action = dog.probed(answered: await server.isLive(), now: Date())
                 await act(action, why: "it stopped answering for 15 seconds")
-            case .failed(let why) where !server.libraryMissing && !gaveUp:
+            case .failed(let why) where server.mode == .child && !server.libraryMissing && !gaveUp:
                 // A stop nobody asked for: `.failed` is only ever set by the
-                // process exiting on its own, never by Stop in the menu.
+                // process exiting on its own, never by Stop in the menu. An
+                // agent's crashes are launchd's to restart; hangs are above.
                 await act(dog.crashed(now: Date()), why: "it stopped by itself (\(why))")
             default:
                 break

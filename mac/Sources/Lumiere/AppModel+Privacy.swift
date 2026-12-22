@@ -18,6 +18,12 @@ extension AppModel {
 
     static let privateLibrariesKey = "privateLibraryIds"
 
+    /// Keeps the private libraries' names out of the app's log. See `Diagnostics.hide`.
+    func hidePrivateNamesInLog() {
+        let ids = privateLibraryIds
+        Diagnostics.hide(names: libraries.filter { ids.contains($0.id) }.map(\.name))
+    }
+
     var privateLibraryIds: Set<String> {
         get {
             Set((UserDefaults.standard.string(forKey: Self.privateLibrariesKey) ?? "")
@@ -53,24 +59,39 @@ extension AppModel {
     /// Revealing empties the set rather than setting a flag the queries would each
     /// have to check — one mechanism, and no second place for it to be forgotten.
     func applyPrivacy() async {
-        await repository?.setPrivateLibraryIds(
-            isShowingPrivateLibraries ? [] : privateLibraryIds
-        )
-        await repository?.setRoomLibraryIds(isShowingPrivateLibraries ? privateLibraryIds : [])
+        hidePrivateNamesInLog()
+        // One step, never two: see `LibraryRepository.setScope`.
+        await repository?.setScope(privateIds: isShowingPrivateLibraries ? [] : privateLibraryIds,
+                                   roomIds: isShowingPrivateLibraries ? privateLibraryIds : [])
         // The full set, not the currently-hidden one. The Top 10 rows exclude a
         // private library whether or not it is on screen: revealing one means "let
         // me browse it", never "rank it on my home screen". Pushed here as well as
         // at attach, because ticking a library in Settings changes this mid-session
         // and nothing else would tell the shelves.
         homeModel?.privateLibraryIds = privateLibraryIds
-        await client?.setPrivateLibraries(privateLibraryIds)
-        await client?.setLookupSkipped(Preference.looksUpPrivateLibraries.value ? [] : privateLibraryIds)
+        // Told to the server without waiting for it. With the server off these
+        // posts hang until they time out, and awaiting them held up the whole
+        // launch: the libraries never loaded, and a file opened from Finder
+        // played inside a half-started app.
+        let ids = privateLibraryIds
+        let skipped = Preference.looksUpPrivateLibraries.value ? [] : ids
+        Task { [client] in
+            await client?.setPrivateLibraries(ids)
+            await client?.setLookupSkipped(skipped)
+        }
         await homeModel?.refresh("after privacy change")
     }
 
     func setShowingPrivateLibraries(_ showing: Bool) async {
+        // The database first, then the screens. Flipping the flag first let a
+        // screen see the new room's libraries and start reading while the
+        // database still answered for the old one: the room's Home showed the
+        // regular Continue Watching and Next Up (2026-12-07). See `RoomScope`.
+        await repository?.setScope(privateIds: showing ? [] : privateLibraryIds,
+                                   roomIds: showing ? privateLibraryIds : [])
         isShowingPrivateLibraries = showing
         homeModel?.clearForRoomChange(inRoom: showing)
+        RoomShared.clear()
         await applyPrivacy()
         // The home screen is built from queries that have just changed their
         // answers, and nothing else would tell it.

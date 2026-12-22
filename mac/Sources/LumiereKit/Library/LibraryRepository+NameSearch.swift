@@ -3,7 +3,17 @@ import Foundation
 public extension LibraryRepository {
     /// People whose name matches, for search: (id, name, how many titles).
     func searchPeople(_ term: String) async -> [(id: String, name: String, detail: String)] {
-        await client.searchPeople(term).map { ($0.id, $0.name, $0.overview ?? "") }
+        await client.searchPeople(term, scope: peopleScope()).map { ($0.id, $0.name, $0.overview ?? "") }
+    }
+
+    /// The cast and crew starred, limited like search to where you are.
+    func favouritePeople() async throws -> [JellyfinItem] {
+        try await client.favouritePeople(scope: peopleScope())
+    }
+
+    /// People lists follow the room. See `PeopleScope`.
+    func peopleScope() -> [URLQueryItem] {
+        PeopleScope.query(room: roomLibraryIds, privateIds: privateLibraryIds)
     }
 
     /// Studios whose name matches, from what the cache holds, biggest first.

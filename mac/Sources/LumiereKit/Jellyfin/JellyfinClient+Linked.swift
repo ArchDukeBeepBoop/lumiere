@@ -28,11 +28,6 @@ public struct LinkedChapters: Decodable, Sendable {
         case ordered = "Ordered", ranges = "Ranges", unresolved = "Unresolved"
     }
 
-    /// The other items this one borrows from, each once, in first-use order.
-    public var borrowedItemIds: [String] {
-        borrowed.map(\.id)
-    }
-
     /// The same, with each item's path on disk where the server gave one.
     public var borrowed: [(id: String, path: String?)] {
         var seen = Set<String>()

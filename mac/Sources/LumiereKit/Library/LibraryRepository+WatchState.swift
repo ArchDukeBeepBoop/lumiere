@@ -10,102 +10,70 @@ extension LibraryRepository {
     /// the server rejects it, the value is put back rather than left lying.
     @discardableResult
     public func setPlayed(itemId: String, played: Bool) async -> Bool {
-        let previous = try? await entry(id: itemId)
-        await applyLocalWatchState(itemId: itemId, played: played)
+        let before = await applyLocalWatchState(itemId: itemId, played: played)
+        return await sendPlayed(itemId: itemId, played: played, before: before)
+    }
 
+    /// Forgets an item was ever started: no tick, no resume position, no
+    /// last-played date. Its star stays. A season, show or folder clears
+    /// everything under it.
+    ///
+    /// Not `setPlayed(played: false)`, which leaves a part-watched item's
+    /// position where it was. The server clears position and date itself when
+    /// told an item is unplayed; a stop report at zero on top of that would
+    /// stamp it as watched just now.
+    @discardableResult
+    public func clearWatchState(itemId: String) async -> Bool {
+        let before = await applyLocalWatchState(itemId: itemId, played: false, clearsHistory: true)
+        guard await sendPlayed(itemId: itemId, played: false, before: before) else { return false }
+        // A position still waiting to be sent would bring it all back.
+        try? await database.writer.write { db in
+            _ = try PlaybackOutboxRecord.filter(Column("itemId") == itemId).deleteAll(db)
+        }
+        return true
+    }
+
+    /// Tells the server, keeping the change for later when it is away and
+    /// putting every row back as it was when it refuses.
+    private func sendPlayed(itemId: String, played: Bool, before: [String: UserDataRecord?]) async -> Bool {
+        // A file on this Mac has no server row.
+        if LocalLibrary.isLocal(itemId: itemId) { return true }
         do {
             try await client.markPlayed(itemId: itemId, played: played)
             await adoptServerWatchState(around: itemId)
             return true
         } catch {
-            // The server away is not the server saying no: the tick stays,
-            // and goes when it is back. See `WriteOutboxRecord`.
             if ConnectionState.isUnreachable(error) {
                 await enqueueWrite(itemId: itemId, kind: .played, value: played)
                 return true
             }
-            // Roll back. A tick that stays on after the server refused is a lie
-            // that survives until the next full sync. `isPlayed`, not the raw
-            // flag: a season's own flag is rarely set, and restoring it would
-            // untick every episode of a season that was fully watched.
-            await applyLocalWatchState(itemId: itemId, played: previous?.isPlayed ?? false)
+            await putBack(before, around: itemId)
             return false
         }
     }
 
-    /// Forgets an item was ever started: no tick, and no resume position.
-    ///
-    /// Separate from `setPlayed(itemId:played:false)` because that one cannot do
-    /// this job, and the difference only shows on the items people actually want
-    /// to clear. `applyLocalWatchState` zeroes the position *only* when marking
-    /// something watched — a part-watched episode already has `played == false`,
-    /// so flipping it to false again writes nothing, and the tile sits on
-    /// Continue Watching at the same timestamp it had before. The menu command
-    /// added for exactly that case was inert.
-    ///
-    /// The server needs telling twice for the same reason: `UserPlayedItems`
-    /// carries the tick, and the resume position is only ever written by a
-    /// playback report — so clearing it means reporting a stop at zero.
-    @discardableResult
-    public func clearWatchState(itemId: String) async -> Bool {
-        let previous = try? await entry(id: itemId)
-        // A season, a show, a folder: everything under it, and the counts the
-        // posters draw from. Writing the container's own row alone was what
-        // made "Mark Unwatched" on a season do nothing at all — its episodes
-        // stayed ticked and its corner stayed off.
-        if let previous, UnplayedCount.isContainer(previous.item.itemType) {
-            await applyLocalWatchState(itemId: itemId, played: false, clearsPosition: true)
-            do {
-                try await client.markPlayed(itemId: itemId, played: false)
-                await adoptServerWatchState(around: itemId)
-                return true
-            } catch {
-                if ConnectionState.isUnreachable(error) {
-                    await enqueueWrite(itemId: itemId, kind: .played, value: false)
-                    return true
-                }
-                await applyLocalWatchState(itemId: itemId, played: previous.isPlayed)
-                return false
-            }
-        }
-        try? await applyLocalProgress(itemId: itemId, positionSeconds: 0, played: false)
-
-        do {
-            try await client.markPlayed(itemId: itemId, played: false)
-            // Best effort, and deliberately not rolled back: the tick above is
-            // the fact the UI reads, and a server that took it but refused a
-            // stop report at zero will correct its own position on next play.
-            // Media source id defaults to the item id on a single-file item,
-            // which is every item that can carry a resume position here.
-            try? await client.reportPlaybackStopped(
-                itemId: itemId,
-                mediaSourceId: itemId,
-                playSessionId: nil,
-                positionSeconds: 0
-            )
-            return true
-        } catch {
-            if ConnectionState.isUnreachable(error) {
-                await enqueueWrite(itemId: itemId, kind: .played, value: false)
-                return true
-            }
-            if let previous {
-                try? await applyLocalProgress(
-                    itemId: itemId,
-                    positionSeconds: previous.userData?.resumeSeconds ?? 0,
-                    played: previous.userData?.played ?? false
-                )
-            }
-            return false
-        }
-    }
-
-    /// - Parameter clearsPosition: zero resume positions on the way to unwatched
-    ///   too — "Mark Unwatched" on a season means from the start.
-    func applyLocalWatchState(
-        itemId: String, played: Bool, clearsPosition: Bool = false
-    ) async {
+    private func putBack(_ rows: [String: UserDataRecord?], around itemId: String) async {
         try? await database.writer.write { db in
+            for (id, row) in rows {
+                if let row { try row.save(db) } else { _ = try UserDataRecord.deleteOne(db, key: id) }
+            }
+            for container in try Self.ancestors(of: itemId, in: db) {
+                try Self.recountUnplayed(container, in: db)
+            }
+        }
+        LibraryChangeFeed.shared.note("watch state put back", itemId: itemId)
+    }
+
+    /// - Parameter clearsHistory: on the way to unwatched, also drop resume
+    ///   positions, play counts and last-played dates.
+    /// - Returns: every row it changed as it was before, nil for one that did
+    ///   not exist.
+    @discardableResult
+    func applyLocalWatchState(
+        itemId: String, played: Bool, clearsHistory: Bool = false
+    ) async -> [String: UserDataRecord?] {
+        let before = try? await database.writer.write { db -> [String: UserDataRecord?] in
+            var before: [String: UserDataRecord?] = [:]
             // The item, and everything playable under it: marking a season
             // marks its episodes, which is what the server does and what the
             // strip has to show before the server's answer comes back. Extras
@@ -128,12 +96,17 @@ extension LibraryRepository {
                 frontier.append(contentsOf: children.map(\.id))
             }
             for id in ids {
-                var record = try UserDataRecord.fetchOne(db, key: id)
-                    ?? UserDataRecord(itemId: id, from: nil, updatedAt: Date())
+                let existing = try UserDataRecord.fetchOne(db, key: id)
+                before.updateValue(existing, forKey: id)
+                var record = existing ?? UserDataRecord(itemId: id, from: nil, updatedAt: Date())
                 record.played = played
                 // Marking something watched clears the resume position, or it
                 // would reappear in Continue Watching having just been ticked off.
-                if played || clearsPosition { record.playbackPositionTicks = 0 }
+                if played || clearsHistory { record.playbackPositionTicks = 0 }
+                if clearsHistory {
+                    record.playCount = 0
+                    record.lastPlayedDate = nil
+                }
                 record.updatedAt = Date()
                 try record.save(db)
             }
@@ -157,11 +130,13 @@ extension LibraryRepository {
             for container in Set(containers) {
                 try Self.recountUnplayed(container, in: db)
             }
+            return before
         }
         // Every surface in the app writes watch state through here, so this one
         // line is what keeps Continue Watching honest everywhere. See
         // `LibraryChangeFeed`.
         LibraryChangeFeed.shared.note("watch state", itemId: itemId)
+        return before ?? [:]
     }
 
     func applyLocalFavorite(itemId: String, favorite: Bool) async {
@@ -176,42 +151,6 @@ extension LibraryRepository {
     }
 
     // MARK: - Favourites and collections
-
-    /// Favourites is a top-level destination reached from the sidebar, so it is
-    /// exactly the "read nobody named a library for" that privacy exists to cover.
-    /// Both this and the count below leaked until an audit found them.
-    public func favouriteEntries(
-        limit: Int = 60, offset: Int = 0
-    ) async throws -> [LibraryEntry] {
-        let privacy = privacyFilter()
-        return try await database.writer.read { [serverId] db in
-            var request = ItemRecord
-                .filter(Column("serverId") == serverId)
-                .including(required: ItemRecord.userDataAssociation)
-                .joining(required: ItemRecord.userDataAssociation
-                    .filter(Column("isFavorite") == true))
-                .order(Column("sortName"))
-                .limit(limit, offset: offset)
-            if let privacy { request = request.filter(sql: privacy) }
-            return try LibraryEntry.fetchAll(db, request)
-        }
-    }
-
-    /// How many favourites there are, for the pager and the count.
-    public func favouriteCount() async throws -> Int {
-        let privacy = privacyFilter()
-        return try await database.writer.read { [serverId] db in
-            var request = ItemRecord
-                .filter(Column("serverId") == serverId)
-                .joining(required: ItemRecord.userDataAssociation
-                    .filter(Column("isFavorite") == true))
-            // The count leaks as surely as the grid: it says how many private
-            // items are starred even when none of them is drawn.
-            if let privacy { request = request.filter(sql: privacy) }
-            return try request.fetchCount(db)
-        }
-    }
-
 
     /// The years present, newest first, for the library filter.
     ///

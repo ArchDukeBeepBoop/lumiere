@@ -2,8 +2,12 @@ package metadata
 
 import (
 	"context"
-	"fmt"
+	"errors"
+	"path/filepath"
+	"strings"
 	"time"
+
+	"lumiere-server/internal/store"
 )
 
 // SeasonBatch is one season's worth of episodes that have no picture.
@@ -19,8 +23,9 @@ type SeasonBatch struct {
 	// Group is the TMDB episode group the owner chose for this show, or ""
 	// for TMDB's own season order. See episodegroups.go.
 	Group string
-	// Episodes is episode number → item id, for the ones with no artwork.
-	Episodes map[int]string
+	// Episodes is episode number → every item carrying it, for the ones
+	// with something missing. See each, in batch.go.
+	Episodes map[int][]string
 }
 
 // PendingEpisodeArt lists seasons holding episodes with no picture.
@@ -71,38 +76,7 @@ func (e *Enricher) PendingEpisodeArt(limit int) ([]SeasonBatch, error) {
 	}
 	defer rows.Close()
 
-	// Keyed on the pair, because two shows can share a season number and a
-	// batch is only meaningful within one series.
-	batches := map[string]*SeasonBatch{}
-	var order []string
-	for rows.Next() {
-		var name, tmdbID, group string
-		var season, episode int
-		var id string
-		if err := rows.Scan(&name, &tmdbID, &season, &episode, &id, &group); err != nil {
-			return nil, err
-		}
-		key := tmdbID + "/" + group + "/" + fmt.Sprint(season)
-		batch, seen := batches[key]
-		if !seen {
-			batch = &SeasonBatch{
-				SeriesName: name, TmdbID: tmdbID, Season: season, Group: group,
-				Episodes: map[int]string{},
-			}
-			batches[key] = batch
-			order = append(order, key)
-		}
-		batch.Episodes[episode] = id
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-
-	out := make([]SeasonBatch, 0, len(order))
-	for _, key := range order {
-		out = append(out, *batches[key])
-	}
-	return out, nil
+	return scanBatches(rows)
 }
 
 // EpisodeFacts is what one season listing says about one episode.
@@ -111,33 +85,9 @@ type EpisodeFacts struct {
 	Name      string
 	Overview  string
 	AirDate   string
-}
-
-// SeasonEpisodes is every episode TMDB lists for one season: its still, its
-// title, its synopsis and its air date, from the one request.
-func (t *TMDB) SeasonEpisodes(ctx context.Context, seriesID string, season int) (map[int]EpisodeFacts, error) {
-	var payload struct {
-		Episodes []struct {
-			EpisodeNumber int    `json:"episode_number"`
-			StillPath     string `json:"still_path"`
-			Name          string `json:"name"`
-			Overview      string `json:"overview"`
-			AirDate       string `json:"air_date"`
-		} `json:"episodes"`
-	}
-	path := fmt.Sprintf("/3/tv/%s/season/%d", seriesID, season)
-	if err := t.get(ctx, path, nil, &payload); err != nil {
-		return nil, err
-	}
-
-	facts := map[int]EpisodeFacts{}
-	for _, episode := range payload.Episodes {
-		facts[episode.EpisodeNumber] = EpisodeFacts{
-			StillPath: episode.StillPath, Name: episode.Name,
-			Overview: episode.Overview, AirDate: episode.AirDate,
-		}
-	}
-	return facts, nil
+	// Credits are the episode's guest stars, director and writers. See
+	// episodecredits.go.
+	Credits []Credit
 }
 
 // EnrichEpisodes fetches one season's stills and files them.
@@ -147,13 +97,16 @@ func (t *TMDB) SeasonEpisodes(ctx context.Context, seriesID string, season int) 
 // is never queued again.
 func (e *Enricher) EnrichEpisodes(ctx context.Context, batch SeasonBatch) (int, error) {
 	facts, err := e.seasonFacts(ctx, batch)
+	if errors.Is(err, ErrNotFound) {
+		return 0, e.markAllMissed(batch)
+	}
 	if err != nil {
 		return 0, err
 	}
 	e.recordAired(batch, facts)
 
 	stored := 0
-	for number, itemID := range batch.Episodes {
+	for number, itemID := range batch.each() {
 		f, found := facts[number]
 		if !found {
 			if err := e.markMissed(itemID); err != nil {
@@ -161,7 +114,11 @@ func (e *Enricher) EnrichEpisodes(ctx context.Context, batch SeasonBatch) (int, 
 			}
 			continue
 		}
-		if err := e.nameEpisode(itemID, f); err != nil {
+		same, err := e.nameEpisode(itemID, f)
+		if err != nil {
+			return stored, err
+		}
+		if err := e.fileEpisodeCredits(itemID, f.Credits, same); err != nil {
 			return stored, err
 		}
 		// Answered, whatever the answer held. Marked before the picture and
@@ -177,12 +134,13 @@ func (e *Enricher) EnrichEpisodes(ctx context.Context, batch SeasonBatch) (int, 
 		}
 		// A null still path joined onto the image base produces a URL that
 		// 404s, so it is skipped rather than fetched and failed per episode.
-		if f.StillPath == "" {
+		// Nor a still of a different episode. See nameEpisode.
+		if f.StillPath == "" || !same {
 			continue
 		}
 		if err := e.fetchImage(itemID, "Primary", "w780"+f.StillPath); err != nil {
 			e.Log.Info("metadata: episode still not fetched",
-				"series", batch.SeriesName, "episode", number, "reason", err)
+				"tmdb", batch.TmdbID, "season", batch.Season, "episode", number, "reason", err)
 			continue
 		}
 		stored++
@@ -193,7 +151,25 @@ func (e *Enricher) EnrichEpisodes(ctx context.Context, batch SeasonBatch) (int, 
 // nameEpisode writes the title, synopsis and air date where the row has none
 // of its own. A title the scanner made from the filename counts as none; a
 // title someone typed — locked, see store.Edit — is never touched.
-func (e *Enricher) nameEpisode(itemID string, f EpisodeFacts) error {
+//
+// Reports whether TMDB's entry is this episode at all. Where the file names its
+// own episode and TMDB's title for the same number is a different one, TMDB is
+// counting seasons differently from the folders: the file's title is used, and
+// TMDB's synopsis, air date and still — another episode's — are not.
+func (e *Enricher) nameEpisode(itemID string, f EpisodeFacts) (bool, error) {
+	own, others := e.fileTitles(itemID)
+	switch store.JudgeProviderTitle(f.Name, own, others) {
+	case store.TitleShifted:
+		_, err := e.Store.DB.Exec(`
+			UPDATE item SET name = ?, sort_name = ? WHERE id = ?
+			  AND `+filenameNameClause("item")+`
+			  AND NOT EXISTS (SELECT 1 FROM item_value l WHERE l.item_id = item.id AND l.kind IN ('lock:name', 'lock:*'))`,
+			own, own, itemID)
+		return false, err
+	case store.TitleGeneric:
+		// "Episode 4": the file's title is the better name, the rest may stand.
+		f.Name = own
+	}
 	if f.Name != "" {
 		if _, err := e.Store.DB.Exec(`
 			UPDATE item SET name = ?, sort_name = ? WHERE id = ?
@@ -201,10 +177,10 @@ func (e *Enricher) nameEpisode(itemID string, f EpisodeFacts) error {
 			       OR EXISTS (SELECT 1 FROM item_value r WHERE r.item_id = item.id AND r.kind = '`+replaceableNameKind+`'))
 			  AND NOT EXISTS (SELECT 1 FROM item_value l WHERE l.item_id = item.id AND l.kind IN ('lock:name', 'lock:*'))`,
 			f.Name, f.Name, itemID); err != nil {
-			return err
+			return true, err
 		}
 		if _, err := e.Store.DB.Exec(`DELETE FROM item_value WHERE item_id = ? AND kind = '`+replaceableNameKind+`'`, itemID); err != nil {
-			return err
+			return true, err
 		}
 	}
 	if f.Overview != "" {
@@ -212,17 +188,47 @@ func (e *Enricher) nameEpisode(itemID string, f EpisodeFacts) error {
 			UPDATE item SET overview = ? WHERE id = ? AND COALESCE(overview, '') = ''
 			  AND NOT EXISTS (SELECT 1 FROM item_value l WHERE l.item_id = item.id AND l.kind IN ('lock:overview', 'lock:*'))`,
 			f.Overview, itemID); err != nil {
-			return err
+			return true, err
 		}
 	}
 	if f.AirDate != "" {
 		if _, err := e.Store.DB.Exec(`
 			UPDATE item SET premiere_date = ? WHERE id = ? AND premiere_date IS NULL`,
 			f.AirDate, itemID); err != nil {
-			return err
+			return true, err
 		}
 	}
-	return nil
+	return true, nil
+}
+
+// fileTitles is the title this episode's file carries, and those of the other
+// files in its show, for JudgeProviderTitle.
+func (e *Enricher) fileTitles(itemID string) (string, []string) {
+	rows, err := e.Store.DB.Query(`
+		SELECT o.id, COALESCE(o.path, '') FROM item o
+		JOIN item me ON me.id = ? AND o.series_id = me.series_id
+		WHERE o.type = 'Episode'`, itemID)
+	if err != nil {
+		return "", nil
+	}
+	defer rows.Close()
+	var own string
+	var others []string
+	for rows.Next() {
+		var id, path string
+		if rows.Scan(&id, &path) != nil {
+			continue
+		}
+		title, ok := store.TitleFromFilename(strings.TrimSuffix(filepath.Base(path), filepath.Ext(path)))
+		if !ok {
+			continue
+		}
+		if id == itemID {
+			own = title
+		}
+		others = append(others, title)
+	}
+	return own, others
 }
 
 // filenameNameClause is true where a row is still called what its file is

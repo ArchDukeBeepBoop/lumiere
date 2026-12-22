@@ -14,7 +14,8 @@ import LumiereKit
 extension FolderBrowserView {
 
     var columnContent: some View {
-        ScrollView(.horizontal) {
+        KeepsScrollPlace(key: columnKey(Self.acrossKey), axis: .horizontal, recording: shelfFilter.isEmpty) {
+          ScrollView(.horizontal) {
             HStack(alignment: .top, spacing: 0) {
                 // One pane per level walked, plus the one you are choosing from.
                 ForEach(Array(columnParents.enumerated()), id: \.offset) { depth, parent in
@@ -23,8 +24,16 @@ extension FolderBrowserView {
                 }
             }
             .frame(maxHeight: .infinity, alignment: .top)
+          }
         }
         .task(id: columnParents.joined(separator: "/")) { await loadColumns() }
+    }
+
+    /// Where each pane was scrolled, and how far across the row of panes was —
+    /// in the same memory as the wall's and the list's places.
+    static let acrossKey = "\u{2}across"
+    func columnKey(_ parentId: String) -> String {
+        FolderPlaceMemory.key(library: libraryId, folder: parentId, layout: FolderViewMode.column.rawValue)
     }
 
     /// The parent id of each pane, left to right: the library, then each folder
@@ -44,13 +53,15 @@ extension FolderBrowserView {
                         .foregroundStyle(Theme.Palette.textMuted)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else {
-                    ScrollView {
-                        LazyVStack(spacing: 0) {
-                            ForEach(rows) { entry in
-                                columnRow(entry, depth: depth)
+                    KeepsScrollPlace(key: columnKey(parentId), axis: .vertical, recording: shelfFilter.isEmpty) {
+                        ScrollView {
+                            LazyVStack(spacing: 0) {
+                                ForEach(rows) { entry in
+                                    columnRow(entry, depth: depth)
+                                }
                             }
+                            .padding(.vertical, Theme.Space.xs)
                         }
-                        .padding(.vertical, Theme.Space.xs)
                     }
                 }
             } else {

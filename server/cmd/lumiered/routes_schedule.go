@@ -6,7 +6,6 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
-	"path/filepath"
 	"time"
 
 	"lumiere-server/internal/api"
@@ -18,22 +17,11 @@ import (
 
 // The server's own settings and its background work. See schedule.Keeper.
 //
-//	GET  /Lumiere/Server            settings, preview counts, what it is doing
+//	GET  /Lumiere/Server            settings, what it is doing
 //	POST /Lumiere/Server            the settings, whole
-//	POST /Lumiere/Server/Previews   make previews now, whatever the hour
 func registerSchedule(authed *http.ServeMux, db *store.Store, cfg config.Config,
 	refresh *api.RefreshHandler, meta *api.MetadataHandler, log *slog.Logger) {
-	api.TrickplayRoot = filepath.Join(cfg.CacheDir, "trickplay")
-	keeper := &schedule.Keeper{Store: db, Log: log, Scan: refresh, TrickplayRoot: api.TrickplayRoot,
-		Naming: meta.StartIfPending}
-	// The file being watched gets its previews now. See Keeper.PreviewFor.
-	authed.HandleFunc("POST /Lumiere/Trickplay/{id}", func(w http.ResponseWriter, r *http.Request) {
-		if keeper.PreviewFor(store.NormalizeID(r.PathValue("id"))) {
-			w.WriteHeader(http.StatusAccepted)
-			return
-		}
-		w.WriteHeader(http.StatusNoContent)
-	})
+	keeper := &schedule.Keeper{Store: db, Log: log, Scan: refresh, Naming: meta.StartIfPending}
 	keeper.Start()
 
 	// Media that appears is found in about a minute, rather than at the next
@@ -72,7 +60,6 @@ func registerSchedule(authed *http.ServeMux, db *store.Store, cfg config.Config,
 		return false
 	}
 
-	authed.HandleFunc("GET /Videos/{id}/Trickplay/{width}/{file}", api.Trickplay)
 	// Lyrics from the .lrc beside each track. See api.LyricsHandler.
 	lyrics := api.LyricsHandler{Store: db}
 	authed.HandleFunc("GET /Audio/{id}/Lyrics", lyrics.Get)
@@ -126,10 +113,6 @@ func registerSchedule(authed *http.ServeMux, db *store.Store, cfg config.Config,
 			api.NetworkOnChange(v.ListensOnNetwork)
 		}
 		writeJSON(w, keeper.Status())
-	})
-	authed.HandleFunc("POST /Lumiere/Server/Previews", func(w http.ResponseWriter, r *http.Request) {
-		keeper.PreviewsNow()
-		w.WriteHeader(http.StatusNoContent)
 	})
 }
 

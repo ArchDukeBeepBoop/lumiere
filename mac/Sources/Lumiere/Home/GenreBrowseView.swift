@@ -40,6 +40,10 @@ struct GenreBrowseView: View {
     @State private var isLoading = true
     @State private var offset = 0
     @State private var isLoadingPage = false
+    /// The wall's order, per room. See `FilterSort`.
+    @AppStorage(FilterSort.genreKey) private var storedSort = FilterSort.genreDefault.storage
+    /// Bumped by a new order, so a page still arriving for the old one is dropped.
+    @State private var sortGeneration = 0
     /// The sidebar's library order, so the sections agree with it.
     @State private var libraryOrder: [(id: String, name: String)] = []
 
@@ -137,6 +141,11 @@ struct GenreBrowseView: View {
     private var header: some View {
         HStack(alignment: .lastTextBaseline, spacing: Theme.Space.md) {
             ShelfTitleCard(title: genre, subtitle: headerSubtitle)
+            if isStudio { FavouriteStudioButton(name: genre) }
+            Spacer(minLength: 0)
+            FilterSortControl(stored: $storedSort, fallback: .genreDefault) { _ in
+                Task { await resort() }
+            }
             shelfPicker
         }
     }
@@ -218,18 +227,32 @@ struct GenreBrowseView: View {
         await loadPage()
     }
 
+    /// A new order: the wall read again from the top.
+    private func resort() async {
+        sortGeneration += 1
+        entries = []
+        offset = 0
+        isLoadingPage = false
+        await loadPage()
+    }
+
     private func loadPage() async {
         guard !isLoadingPage else { return }
         isLoadingPage = true
-        defer { isLoadingPage = false }
+        let generation = sortGeneration
+        defer { if generation == sortGeneration { isLoadingPage = false } }
+        let order = FilterSort(storage: storedSort, fallback: .genreDefault)
 
-        let page = (try? await repository.entries(
+        let fetched = try? await repository.entries(
             types: LibraryRepository.topLevelTypes,
-            sort: .title,
+            sort: order.sort,
+            descending: order.descending,
             limit: pageSize,
             offset: offset,
             genre: isStudio ? nil : genre, studio: isStudio ? genre : nil
-        )) ?? []
+        )
+        guard generation == sortGeneration else { return }
+        let page = fetched ?? []
         entries.append(contentsOf: page)
         offset += page.count
     }

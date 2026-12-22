@@ -201,6 +201,8 @@ func (s *Store) ApplyIdentification(itemID string, id Identification) error {
 		return ErrNoItem
 	}
 
+	keepSeasonName(tx, itemID, &id) // see seasonnames.go
+
 	if id.Name != "" {
 		// sort_name follows the name. Leaving the old one behind would file the
 		// corrected title under the wrong letter, which is the sort of quiet

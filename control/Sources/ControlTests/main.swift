@@ -1,3 +1,4 @@
+import Synchronization
 import ControlCore
 import Foundation
 
@@ -184,6 +185,97 @@ do {
     expect(long.warning && long.text.contains("Drive not attached"), "away for three days is a warning")
     expect(BackupHealth.summarize(newest: hours(3), mirror: ("Drive", nil, true), now: now).warning,
            "a second folder that never got a copy is a warning")
+}
+
+print("launchd job")
+do {
+    let running = """
+    gui/501/com.lumiere.server = {
+    	active count = 1
+    	state = running
+    	program = /Applications/LumiereControl.app/Contents/Resources/lumiered
+    	pid = 4242
+    	last exit code = 0
+    	endpoints = {
+    		state = waiting
+    	}
+    }
+    """
+    expect(LaunchdJob.parse(running) == LaunchdJob(running: true, pid: 4242, lastExit: 0),
+           "a running job: state, pid and last exit")
+    let crashed = "x = {\n\tstate = not running\n\tlast exit code = 2\n}\n"
+    expect(LaunchdJob.parse(crashed) == LaunchdJob(running: false, lastExit: 2), "a job that exited 2")
+    let never = "x = {\n\tstate = not running\n\tlast exit code = (never exited)\n}\n"
+    expect(LaunchdJob.parse(never) == LaunchdJob(running: false), "never exited is nil, not zero")
+    expect(LaunchdJob.parse("Could not find service") == LaunchdJob(running: false),
+           "no job reads as not running")
+    // regression: the server stayed down after an install. launchd's own words.
+    let stale = "x = {\n\tstate = spawn scheduled\n\tlast exit code = 78: EX_CONFIG\n\tjob state = spawn failed\n}\n"
+    let parsed = LaunchdJob.parse(stale)
+    expect(parsed.lastExit == 78, "an exit code followed by its name is still read: \(String(describing: parsed.lastExit))")
+    expect(parsed.needsReregistering, "regression: a job launchd cannot spawn is registered again, not kickstarted")
+    expect(!LaunchdJob(running: true, lastExit: 78).needsReregistering, "a running job is left alone")
+    expect(!LaunchdJob(running: false, lastExit: 0).needsReregistering, "a clean stop is not a broken job")
+}
+print("Re-registering waits for bootout")
+do {
+    // regression: the server stayed down after the 2026-11-11 install. Control
+    // re-registered while launchd was still removing the stale job, and the new
+    // registration inherited it. Registering must wait until the job is gone.
+    let remaining = Mutex(3)
+    let pauses = Mutex(0)
+    let gone = await waitUntilGone(exists: { remaining.withLock { $0 -= 1; return $0 >= 0 } },
+                                   pause: { pauses.withLock { $0 += 1 } })
+    expect(gone, "regression: waits through a job launchd is still removing")
+    let paused = pauses.withLock { $0 }
+    expect(paused == 3, "paused until launchd reported it gone, not once: \(paused)")
+    let never = await waitUntilGone(attempts: 4, exists: { true }, pause: {})
+    expect(!never, "a job that never leaves is reported, so the caller still registers")
+}
+print("A stale job is retried during a watched start")
+do {
+    // regression: the server stayed down after the 2026-11-11 installs. One
+    // registration made before macOS had the new signature, then ninety seconds
+    // of waiting with nothing looking at launchd.
+    let stale = LaunchdJob(running: false, lastExit: 78, spawnFailed: true)
+    expect(StaleJobRetry.shouldReregister(tick: 20, attempts: 0, job: stale),
+           "regression: still stale five seconds into the watch, registered again")
+    expect(StaleJobRetry.shouldReregister(tick: 100, attempts: 5, job: stale), "and again, a few times")
+    expect(!StaleJobRetry.shouldReregister(tick: 120, attempts: 6, job: stale), "but not forever")
+    expect(!StaleJobRetry.shouldReregister(tick: 21, attempts: 0, job: stale), "only on the five-second beat")
+    expect(!StaleJobRetry.shouldReregister(tick: 0, attempts: 0, job: stale), "not at once: the start just registered it")
+    expect(!StaleJobRetry.shouldReregister(tick: 20, attempts: 0, job: LaunchdJob(running: true, pid: 1)),
+           "a job that came up is left alone")
+    expect(!StaleJobRetry.shouldReregister(tick: 20, attempts: 0, job: nil), "no job: the start's own path handles it")
+}
+print("Install script")
+do {
+    // regression: the server stayed down after installs. The job leaves launchd
+    // before the app is replaced, so nothing spawns a half-copied binary, and the
+    // new app loads it again — the install never kickstarts it.
+    let script = (try? String(contentsOfFile: "Scripts/install.sh", encoding: .utf8)) ?? ""
+    expect(script.contains("com.lumiere.lumiered"), "the install stops the server by the agent's own label")
+    let bootout = script.range(of: "launchctl bootout")
+    let replace = script.range(of: "rm -rf \"$DEST\"")
+    expect(bootout != nil && replace != nil && bootout!.lowerBound < replace!.lowerBound,
+           "regression: the install boots the server's job out of launchd before replacing the app")
+    expect(!script.contains("launchctl kickstart"), "regression: no kickstart of a job left on the old signature")
+}
+testServerLaunchAgent()
+
+print("Files shared with the server")
+do {
+    let dir = folder()
+    try ServerFiles.writeSettings(backupMirror: "/Volumes/M/Backups", cache: "", in: dir)
+    let settings = read(dir.appendingPathComponent("com.lumiere.server.json"))
+    expect(settings == #"{"backupMirror":"/Volumes/M/Backups"}"#, "settings written, empty left out: \(settings ?? "")")
+    try ServerFiles.requestFreshStart(in: dir)
+    expect(FileManager.default.fileExists(atPath: dir.appendingPathComponent("com.lumiere.server.start-fresh").path),
+           "Start Fresh leaves its marker")
+    expect(ServerFiles.refusal(in: dir) == nil, "no refusal file, no refusal")
+    write(#"{"reason":"the library database is missing","at":"2026-11-09T20:00:00Z"}"#,
+          dir.appendingPathComponent("com.lumiere.server.refused.json"))
+    expect(ServerFiles.refusal(in: dir) == "the library database is missing", "the refusal's reason is read")
 }
 
 print(failures == 0 ? "All passed" : "\(failures) failed")

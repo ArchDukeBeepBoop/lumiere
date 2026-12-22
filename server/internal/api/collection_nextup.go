@@ -53,3 +53,14 @@ func (h ContainerHandler) NextAfter(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, http.StatusOK, map[string]string{"Id": next, "Collection": name, "CollectionId": collection})
 }
+
+// CollectionsOf is GET /Lumiere/Items/{id}/Collections: the collections that
+// hold this title, theme collections left out. See store.CollectionsOf.
+func (h ContainerHandler) CollectionsOf(w http.ResponseWriter, r *http.Request) {
+	ids, err := h.Store.CollectionsOf(store.NormalizeID(r.PathValue("id")))
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, errorBody{"query failed"})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string][]string{"Ids": ids})
+}

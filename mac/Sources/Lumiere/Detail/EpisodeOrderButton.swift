@@ -42,9 +42,7 @@ private struct EpisodeOrderSheet: View {
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.Space.md) {
             Text("Episode Order").font(Theme.Font.sectionHeader)
-            Text("Pick the order this show's folders follow. Season 1 on disk becomes "
-               + "the order's first part, and so on. Titles and synopses are fetched "
-               + "again under it; any you typed yourself are kept.")
+            Text("Choose the order this show's folders follow. Titles and synopses are fetched again; any you wrote are kept.")
                 .font(Theme.Font.caption)
                 .foregroundStyle(Theme.Palette.textMuted)
                 .fixedSize(horizontal: false, vertical: true)
@@ -53,7 +51,7 @@ private struct EpisodeOrderSheet: View {
                 Picker("Order", selection: $selected) {
                     Text("TMDB's seasons (default)").tag("")
                     ForEach(choice.groups) { group in
-                        Text("\(group.name) — \(group.kindName), \(group.groupCount) parts, "
+                        Text("\(group.name): \(group.kindName), \(group.groupCount) parts, "
                            + "\(group.episodeCount) episodes"
                            + (group.id == choice.bestFit ? " · matches your folders" : ""))
                             .tag(group.id)

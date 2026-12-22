@@ -39,8 +39,8 @@ struct SyncActiveCard: View {
 
             SettingsNote(progress.isFullScan
                 ? "Reading every item in each ticked library. Anything the server no "
-                + "longer has is removed at the end of each library — this is the pass "
-                + "that clears out titles whose files were deleted or renamed. Stopping "
+                + "longer has is removed at the end of each library, "
+                + "which clears out titles whose files were deleted or renamed. Stopping "
                 + "is safe: a library that is not read in full is never swept."
                 : "Reading newest-first and stopping as soon as a whole page is already "
                 + "known, so a routine check costs a request or two rather than a walk "

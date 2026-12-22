@@ -6,7 +6,7 @@ import LumiereKit
 ///
 /// Its own store rather than more state on `HomeModel`, which is at the
 /// project's line limit; Home reads `rows` and the collection page toggles a
-/// pin. Which collections are pinned is a preference on this Mac.
+/// pin. Which collections are pinned is each room's own preference.
 @MainActor
 @Observable
 final class PinnedCollectionRows {
@@ -19,6 +19,7 @@ final class PinnedCollectionRows {
     }
 
     private(set) var rows: [Row] = []
+    private var room = 0
 
     static let storageKey = "homePinnedCollections"
 
@@ -42,13 +43,26 @@ final class PinnedCollectionRows {
 
     /// Reads each pinned collection's titles, in the collection's own order.
     func load(repository: LibraryRepository) async {
+        let asked = room
         var built: [Row] = []
         for pin in Self.pinned {
-            let entries = (try? await repository.collectionItems(collectionId: pin.id)) ?? []
+            // A failed read keeps that row as it was rather than dropping it.
+            guard let all = try? await repository.collectionItems(collectionId: pin.id) else {
+                if let kept = rows.first(where: { $0.id == pin.id }) { built.append(kept) }
+                continue
+            }
+            // Pins made before each room kept its own can name the other's.
+            let entries = await repository.visible(all)
             if !entries.isEmpty {
                 built.append(Row(id: pin.id, name: pin.name, entries: Array(entries.prefix(40))))
             }
         }
+        guard asked == room else { return }
         rows = built
+    }
+
+    func clearForRoomChange() {
+        room += 1
+        rows = []
     }
 }

@@ -2,6 +2,7 @@ package main
 
 import (
 	"log/slog"
+	"lumiere-server/internal/background"
 	"net/http"
 	"strconv"
 	"time"
@@ -16,14 +17,16 @@ import (
 // something changes, so a client hears of a change within a second without
 // polling. See store.ChangesSince.
 func registerChanges(authed *http.ServeMux, db *store.Store, log *slog.Logger) {
-	go func() {
+	background.Go("change feed", func() {
 		for {
 			if err := db.TrimChanges(); err != nil {
 				log.Info("change log: could not trim", "error", err)
 			}
-			time.Sleep(6 * time.Hour)
+			if !background.Sleep(6 * time.Hour) {
+				return
+			}
 		}
-	}()
+	})
 	authed.HandleFunc("GET /Lumiere/Changes", func(w http.ResponseWriter, r *http.Request) {
 		q := r.URL.Query()
 		since, _ := strconv.ParseInt(q.Get("since"), 10, 64)

@@ -59,4 +59,13 @@ extension PlayerModel {
             }
         })
     }
+
+    /// Closed while it loaded: stop what loaded and play nothing. Checked just
+    /// before playing, after every await that start makes. See SessionClose.
+    func closedWhileLoading(_ engine: any PlayerEngine) async -> Bool {
+        guard SessionClose.afterLoad(closed: isClosed) == .discard else { return false }
+        await engine.stop()
+        Diagnostics.log("[playback] \(itemId) closed while loading — not played")
+        return true
+    }
 }

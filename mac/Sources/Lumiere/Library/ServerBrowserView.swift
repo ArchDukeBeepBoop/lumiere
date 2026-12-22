@@ -39,11 +39,6 @@ struct ServerBrowserView: View {
     /// tab — from a search result, or by stepping up out of one of their albums.
     @State var path: [(id: String, name: String, kind: JellyfinItem.ItemType?)] = []
 
-    /// The artist whose page this is, if it is one.
-    var currentArtist: (id: String, name: String)? {
-        guard let last = path.last, last.kind == .musicArtist else { return nil }
-        return (last.id, last.name)
-    }
     @State var entries: [LibraryEntry] = []
     // Not private: the paging lives in ServerBrowserView+Paging.swift to keep this
     // file under the line limit, and Swift's `private` is file-scoped.
@@ -60,7 +55,13 @@ struct ServerBrowserView: View {
     let pageSize = 200
     // Not private: the delete path in ServerBrowserView+Music.swift clears it.
     @State var loadFailed = false
-    @State var scope: Scope = .albums
+    @State var scope: Scope = .listen
+    /// Bumped when something on an album or artist page changed. See `load`.
+    @State var pageVersion = 0
+    @State var loadedKey: String?
+    /// What is typed over Albums, Artists and Tracks, and what was last asked for.
+    @State var filter = ""
+    @State var appliedFilter = ""
     /// How the track list is ordered, and which way. Server-side — see `TrackSort`.
     @State var trackSort: TrackSort = .title
     @State var trackSortAscending = true
@@ -123,7 +124,7 @@ struct ServerBrowserView: View {
         guard let last = path.last, last.kind == .musicGenre else { return nil }
         return last.name
     }
-    private var isMusic: Bool { collectionType == "music" }
+    var isMusic: Bool { collectionType == "music" }
     var isPlaylist: Bool { collectionType == "playlists" }
     /// Whether right-clicking a row should offer the music menu at all. A folder
     /// library of loose video files goes through this same view, and "Add to
@@ -138,19 +139,12 @@ struct ServerBrowserView: View {
 
     // Not private: the paging in ServerBrowserView+Paging.swift reads it.
     var reloadKey: String {
-        "\(currentId)#\(scope.rawValue)#\(trackSort.rawValue)#\(trackSortAscending)"
+        "\(currentId)#\(scope.rawValue)#\(trackSort.rawValue)#\(trackSortAscending)#\(appliedFilter)"
     }
     /// Covers are the point for albums and artists. Tracks stay a list — a wall of
     /// identical album art repeated once per song says nothing.
     // Not private: the body that reads it is in ServerBrowserView+Content.swift.
-    var usesTileGrid: Bool {
-        // An artist's page too, not only the library root. Their albums were falling
-        // through to the plain list, so opening an artist produced a column of names
-        // — the same view a folder of loose files gets — where the whole point of an
-        // artist page is their covers.
-        if currentArtist != nil { return true }
-        return showsScopePicker && (scope == .albums || scope == .artists)
-    }
+    var usesTileGrid: Bool { showsScopePicker && (scope == .albums || scope == .artists) }
 
     var body: some View { withPlaylistDelete(withBatch(core)) }
 
@@ -171,6 +165,11 @@ struct ServerBrowserView: View {
         // arrived, and the grid stayed empty until something changed the scope —
         // which is exactly the "click a different tab and then it loads" report.
         .task(id: reloadKey) { await load() }
+        .onChange(of: app?.music.destination, initial: true) { _, place in
+            guard isMusic, let place else { return }
+            app?.music.destination = nil
+            open(place)
+        }
         // Makes good on what the offline empty state promises. This screen holds
         // nothing cached, so coming back online is the only thing that can fill it —
         // and without this it would stay empty until the user navigated away and
@@ -237,9 +236,7 @@ struct ServerBrowserView: View {
             }
             Button("Cancel", role: .cancel) { replaceTarget = nil }
         } message: {
-            Text("Re-scrapes from your server's providers and overwrites what "
-               + "is there now, including titles and covers you corrected by "
-               + "hand. Locked fields are kept.")
+            Text("Looks it up again and replaces titles and covers, including your own edits. Locked fields are kept.")
         }
     }
 

@@ -4,7 +4,7 @@ import Foundation
 public struct LibraryHealthIssue: Decodable, Sendable, Identifiable, Equatable {
     public let kind: String
     public let count: Int
-    public let samples: [Sample]
+    public var samples: [Sample]
     /// The count at the server's last nightly snapshot, where it has one.
     public var since: Int? = nil
 
@@ -23,8 +23,17 @@ public struct LibraryHealthIssue: Decodable, Sendable, Identifiable, Equatable {
         public let path: String
         /// Pieces that can be dealt with one at a time — a show's seasons.
         public let parts: [Part]?
+        /// The library (view) it belongs to, for keeping the room's titles in the
+        /// room. Nil from a server older than the tag. See `scoped`.
+        public let library: String?
 
-        enum CodingKeys: String, CodingKey { case id = "ID", name = "Name", path = "Path", parts = "Parts" }
+        public init(id: String, name: String, path: String = "", parts: [Part]? = nil, library: String? = nil) {
+            self.id = id; self.name = name; self.path = path; self.parts = parts; self.library = library
+        }
+
+        enum CodingKeys: String, CodingKey {
+            case id = "ID", name = "Name", path = "Path", parts = "Parts", library = "Library"
+        }
     }
 
     public struct Part: Decodable, Sendable, Identifiable, Equatable {
@@ -39,6 +48,24 @@ public struct LibraryHealthIssue: Decodable, Sendable, Identifiable, Equatable {
 }
 
 public extension LibraryHealthIssue {
+    /// The examples this room may show. Outside the private room, nothing from a
+    /// private library; inside it, only the room's own. A sample whose library is
+    /// not known stays out of the room and in the rest of the app — the same
+    /// side `visible` puts an unknown on. Counts are left whole: a number names
+    /// nothing. Found on 2026-12-14: Settings listed private titles' names
+    /// outside the room.
+    static func scoped(_ issues: [LibraryHealthIssue], privateIds: Set<String>, inRoom: Bool) -> [LibraryHealthIssue] {
+        guard !privateIds.isEmpty else { return issues }
+        return issues.map { issue in
+            var kept = issue
+            kept.samples = issue.samples.filter { sample in
+                let isPrivate = sample.library.map(privateIds.contains) ?? false
+                return inRoom ? isPrivate : !isPrivate
+            }
+            return kept
+        }
+    }
+
     /// The kinds that went up since `seen`. A count that fell is progress,
     /// not news; a kind never seen before counts from zero.
     static func grown(_ issues: [LibraryHealthIssue], since seen: [String: Int]) -> Set<String> {
@@ -83,6 +110,17 @@ public extension JellyfinClient {
             Moved.self, path: "Library/Health/MoveMisfiled", method: "POST",
             body: try JSONSerialization.data(withJSONObject: ["Ids": itemIds])
         ).Episodes
+    }
+
+    /// Moves files (with their sidecars) and folders into another folder of the
+    /// same library; all or nothing. `undoMisfiledMove` puts the last move back.
+    /// Returns how many moved. Server level 16.
+    func moveItems(_ itemIds: [String], intoFolder folderId: String) async throws -> Int {
+        struct Moved: Decodable, Sendable { let Moved: Int }
+        return try await send(
+            Moved.self, path: "Lumiere/Items/Move", method: "POST",
+            body: try JSONSerialization.data(withJSONObject: ["Ids": itemIds, "Folder": folderId])
+        ).Moved
     }
 
     /// Puts the last move back.

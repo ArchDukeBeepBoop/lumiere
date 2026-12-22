@@ -48,9 +48,7 @@ extension SettingsView {
                     // Says the part that is not obvious. Forgetting *hidden items'*
                     // watch history is confirmed three sections down; this drops the
                     // entire local cache and was one misclick with no dialog at all.
-                    Text("Clears the local cache — every synced item, and the artwork "
-                       + "for it. Nothing on the server changes, including watch "
-                       + "history, but signing back in re-syncs the whole library.")
+                    Text("Clears what this Mac has cached, including artwork. Nothing on the server changes; signing back in syncs everything again.")
                 }
         }
     }

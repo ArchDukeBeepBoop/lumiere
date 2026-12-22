@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"lumiere-server/internal/background"
 	"lumiere-server/internal/media"
 	"net/http"
 	"time"
@@ -56,8 +57,10 @@ func (h CollectionSuggestHandler) seriesOfCollections() []store.TmdbGroup {
 // few minutes after start, so the first suggestion scan of the day is
 // instant rather than a minute of lookups.
 func (h CollectionSuggestHandler) KeepFresh() {
-	go func() {
-		time.Sleep(3 * time.Minute)
+	background.Go("collection fill", func() {
+		if !background.Sleep(3 * time.Minute) {
+			return
+		}
 		for {
 			// Long enough for a rebuilt library's whole keyword backlog — see
 			// ThemeCollections — and still bounded.
@@ -76,9 +79,11 @@ func (h CollectionSuggestHandler) KeepFresh() {
 			made += franchised
 			cancel()
 			h.Log.Info("collections: overnight refresh", "filled", n, "made", made, "adopted", adopted)
-			time.Sleep(24 * time.Hour)
+			if !background.Sleep(24 * time.Hour) {
+				return
+			}
 		}
-	}()
+	})
 }
 
 // identifyEmpty gives an empty collection with no series id one, by looking

@@ -89,9 +89,7 @@ struct LibraryLanguageDefaults: View {
                 ForEach(applicable) { library in
                     row(for: library)
                 }
-                Text("Applied when a series has no choice of its own. Picking audio "
-                   + "or subtitles inside the player still overrides this for that "
-                   + "show, and keeps overriding it.")
+                Text("Used when a show has no choice of its own. A choice made in the player wins for that show.")
                     .font(Theme.Font.caption)
                     .foregroundStyle(Theme.Palette.textMuted)
                     .fixedSize(horizontal: false, vertical: true)
@@ -214,7 +212,6 @@ struct AnimeLanguageToggle: View {
 
     var body: some View {
         Toggle("Anime in Japanese with English subtitles", isOn: $on)
-        SettingsNote("For libraries named for anime, when neither the show nor the library has a "
-                   + "choice below. Dialogue subtitles are preferred over signs-and-songs tracks.")
+        SettingsNote("For anime libraries, when neither the show nor the library has a choice. Dialogue subtitles come before signs and songs.")
     }
 }

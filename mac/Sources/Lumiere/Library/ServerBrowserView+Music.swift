@@ -13,12 +13,13 @@ extension ServerBrowserView {
     /// How to read a music library. Folders are how it sits on disk; the rest are
     /// the ways someone actually thinks about music.
     enum Scope: String, CaseIterable, Identifiable {
-        case albums, artists, genres, tracks, favourites, folders
+        case listen, albums, artists, genres, tracks, favourites, folders
 
         var id: String { rawValue }
 
         var title: String {
             switch self {
+            case .listen: return "Listen"
             case .albums: return "Albums"
             case .artists: return "Artists"
             case .genres: return "Genres"
@@ -37,7 +38,7 @@ extension ServerBrowserView {
             // Favourites and Folders are not type queries — one asks the server for
             // starred items, the other walks the tree — so they carry no types and
             // are routed separately in `load`.
-            case .favourites, .folders: return []
+            case .listen, .favourites, .folders: return []
             }
         }
 
@@ -71,8 +72,8 @@ extension ServerBrowserView {
     func musicMenu(for entry: LibraryEntry) -> some View {
         let type = entry.item.itemType
 
-        if type == .audio, let music = app?.music {
-            Button("Play Next") { music.playNext(entry) }
+        if type == .audio || type == .musicAlbum || type == .musicArtist, app != nil {
+            listeningMenu(for: entry)
             Divider()
         }
 
@@ -191,6 +192,7 @@ extension ServerBrowserView {
             // override so the row shows what the cache now says.
             favouriteOverrides[entry.id] = nil
         }
+        if isMusicPage { pageVersion += 1 }
     }
 
     func refreshMetadata(_ entry: LibraryEntry, replaceEverything: Bool) async {

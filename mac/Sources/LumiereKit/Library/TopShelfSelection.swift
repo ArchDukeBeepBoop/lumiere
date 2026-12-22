@@ -1,23 +1,9 @@
 import Foundation
 
-/// Which libraries each Top 10 row ranks.
-///
-/// `LibraryKinds` guesses from the library's name and collection type, and on a real
-/// server that guess runs out. This one has four `tvshows` libraries — television,
-/// anime, a Hobby channel and a private library — and nothing in Jellyfin's data
-/// separates the first from the last: the collection type is identical, the names
-/// share no pattern, and the age ratings are a scatter of codes and
-/// nothing at all across every one of them. The row filled with titles rated a clean
-/// 10.0 by a handful of people and television vanished from its own chart.
-///
-/// It briefly worked by leaning on the private-library setting, which was worse than
-/// no rule: privacy is a statement about what is on screen right now, and when that
-/// setting was cleared the charts silently changed. A ranking should not depend on a
-/// preference about visibility.
-///
-/// So the owner says. The guess stays as the default, because it is right on a
-/// straightforward server and nobody should have to configure anything to get a
-/// sensible row — but the moment a choice is stored it wins, and it keeps winning.
+/// Which libraries each Top 10 row ranks: the owner's choice, or
+/// `LibraryKinds`' guess from names and collection types until one is made. The
+/// guess can't tell apart two `tvshows` libraries. Privacy plays no part here:
+/// a ranking shouldn't change with what is visible.
 public enum TopShelfSelection {
 
     private static func key(_ kind: LibraryKinds.Kind) -> String {

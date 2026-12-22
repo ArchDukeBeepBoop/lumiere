@@ -77,10 +77,7 @@ struct CollectionAuthoringSheet: View {
         } message: {
             // Says what survives, because "delete" beside a list of titles reads as
             // though it deletes the titles. A BoxSet is a grouping, not a folder.
-            Text("Removes the collection from your server. The \(members.count) "
-               + "titles in it are untouched — they live in their own libraries and "
-               + "stay exactly where they are, with their watch history intact. "
-               + "Nothing is deleted from disk.")
+            Text("Removes the collection from your server. Its \(members.count) titles stay in your library, and nothing is deleted from disk.")
         }
         .sheet(isPresented: $isChoosingArtwork) {
             if let entry {
@@ -113,10 +110,8 @@ struct CollectionAuthoringSheet: View {
             labelled("Name") { TextField("", text: $draft.name) }
             labelled("Year") { TextField("", text: $yearText).frame(width: 90) }
             SettingsNote(draft.year != nil
-                ? "The earliest year among its titles — when the franchise started, "
-                + "which is what a collection's date means."
-                : "None of its titles carry a year, so this is blank rather than "
-                + "guessed.")
+                ? "The earliest year among its titles."
+                : "None of its titles has a year.")
 
             TextEditor(text: $draft.overview)
                 .font(Theme.Font.body)
@@ -128,9 +123,7 @@ struct CollectionAuthoringSheet: View {
             // Says whose paragraph this is. Presenting a borrowed synopsis as the
             // collection's own reads badly the moment you notice it.
             if let source = draft.overviewSource {
-                SettingsNote("Borrowed from \(source) — the earliest entry with a "
-                           + "synopsis, since that describes the premise the rest is "
-                           + "built on. Edit it freely; it is a starting point.")
+                SettingsNote("From \(source), the earliest entry with a synopsis. Edit it freely.")
             }
         }
     }

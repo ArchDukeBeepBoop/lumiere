@@ -49,9 +49,9 @@ public struct AnimeSeason: Hashable, Sendable, Identifiable, Comparable {
         (a.year, a.quarter.rawValue) < (b.year, b.quarter.rawValue)
     }
 
-    /// The season's months, as a clause over `item.premiereDate` (stored as
+    /// The season's months, as a clause over `item.releaseDate` (stored as
     /// "yyyy-MM-dd …", so a string comparison is a date comparison).
-    public var filterSQL: String { "(item.premiereDate >= ? AND item.premiereDate < ?)" }
+    public var filterSQL: String { "(item.releaseDate >= ? AND item.releaseDate < ?)" }
 
     public var arguments: StatementArguments {
         let first = (quarter.rawValue - 1) * 3 + 1
@@ -68,8 +68,8 @@ public extension LibraryRepository {
         let typeList = types.map { "'\($0.rawValue)'" }.joined(separator: ",")
         let months: [String] = try await database.writer.read { db in
             try String.fetchAll(db, sql: """
-                SELECT DISTINCT substr(premiereDate, 1, 7) FROM item
-                WHERE libraryId = ? AND premiereDate IS NOT NULL AND extraType IS NULL
+                SELECT DISTINCT substr(releaseDate, 1, 7) FROM item
+                WHERE libraryId = ? AND releaseDate IS NOT NULL AND extraType IS NULL
                 \(types.isEmpty ? "" : "AND type IN (\(typeList))")
                 """, arguments: [libraryId])
         }

@@ -18,6 +18,7 @@ extension HeroHomeView {
             // layout, which put a text field on top of the one thing the layout
             // exists for.
             HeroSpotlight(
+                space: heroSpace,
                 entries: model.heroEntries,
                 pipeline: pipeline,
                 serverURL: serverURL,
@@ -26,7 +27,7 @@ extension HeroHomeView {
                 onRefresh: { await model.refreshSpotlight(libraries: shelfLibraries) },
                 reasons: model.spotlightReasons
             )
-            HomeNewsLine(text: model.newsLine)
+            HomeNewsLine(text: model.heroNote)
 
         case .quickLinks:
             // Below the hero rather than above it by default: the backdrop is the
@@ -42,26 +43,12 @@ extension HeroHomeView {
 
         case .continueWatching:
             if !model.resume.isEmpty {
-                Shelf(
-                    title: "Continue watching",
-                    action: model.resume.count > HomeModel.seeAllThreshold
-                        ? onSeeAllResume : nil,
-                    itemCount: model.resume.count, itemWidth: Theme.Art.continueCardWidth
-                ) {
-                    ForEach(model.resume) { entry in
-                        NavigationLink(value: DetailRoute.forEntry(entry)) {
-                            WideCard(
-                                entry: entry, serverURL: serverURL, pipeline: pipeline,
-                                width: Theme.Art.continueCardWidth,
-                                preferSeriesThumb: true,
-                                metadata: shelfActions(for: entry),
-                                onPlay: { app?.nowPlayingItemId = entry.item.id }
-                            )
-                        }
-                        .buttonStyle(.plain)
-                    }
-                }
+                resumeShelf("Continue watching", model.resume,
+                            seeAll: model.resume.count > HomeModel.seeAllThreshold ? onSeeAllResume : nil,
+                            note: model.note(for: section))
             }
+            // In the room: what was not played for a while. See `StaleResume`.
+            if !model.leftAWhile.isEmpty { resumeShelf("Left a while ago", model.leftAWhile, seeAll: nil) }
 
         case .genres:
             GenreShelf(
@@ -71,7 +58,7 @@ extension HeroHomeView {
         case .nextUp:
             if !model.nextUpEntries.isEmpty {
                 Shelf(
-                    title: model.nextUpTitle,
+                    title: model.nextUpTitle, note: model.note(for: section),
                     action: model.nextUpEntries.count > HomeModel.seeAllThreshold
                         ? onSeeAllNextUp : nil,
                     itemCount: model.nextUpEntries.count, itemWidth: Theme.Art.continueCardWidth
@@ -99,11 +86,11 @@ extension HeroHomeView {
 
         case .becauseYouWatched:
             if let because = model.becauseYouWatched {
-                posterShelf(because.title, entries: because.entries, action: nil)
+                posterShelf(because.title, entries: because.entries, action: nil, shape: shape(for: section))
             }
         case .continueSeries:
             if !model.mergesUpNext, !model.continueSeries.isEmpty {
-                posterShelf("Continue the series", entries: model.continueSeries, action: nil)
+                posterShelf("Continue the series", entries: model.continueSeries, action: nil, shape: shape(for: section))
             }
 
         case .forgotten:
@@ -117,7 +104,8 @@ extension HeroHomeView {
 
         case .recentlyAdded:
             if !model.recentlyAddedShown.isEmpty {
-                posterShelf("Recently added", entries: model.recentlyAddedShown, action: nil)
+                posterShelf("Recently added", entries: model.recentlyAddedShown, action: nil, shape: shape(for: section),
+                            note: model.note(for: section))
             }
 
         case .topFilms:
@@ -141,7 +129,8 @@ extension HeroHomeView {
             if let shelf = model.libraryShelves.first(where: { $0.library.id == libraryId }) {
                 posterShelf(
                     shelf.library.name, entries: shelf.entries,
-                    action: { onSeeAllLatest(shelf.library) }
+                    action: { onSeeAllLatest(shelf.library) }, shape: shape(for: section),
+                    note: model.note(for: section)
                 )
             }
         }
@@ -151,20 +140,33 @@ extension HeroHomeView {
     /// only in title and action — which is how the Next Up row here ended up
     /// without the See All that Classic's had.
     func posterShelf(
-        _ title: String, entries: [LibraryEntry], action: (() -> Void)?
+        _ title: String, entries: [LibraryEntry], action: (() -> Void)?, shape: ShelfShape = .poster,
+        note: String? = nil
     ) -> some View {
         Shelf(
-            title: title,
+            title: title, note: note,
             action: action,
             itemCount: entries.count,
-            itemWidth: Theme.Art.shelfPosterWidth
+            itemWidth: ShapedShelfCards.width(shape)
         ) {
+            ShapedShelfCards(entries: entries, shape: shape, serverURL: serverURL, pipeline: pipeline,
+                             metadata: { shelfActions(for: $0) }, onPlay: { app?.nowPlayingItemId = $0 })
+        }
+    }
+
+    func shape(for section: HomeSection) -> ShelfShape { model.shelfShape(for: section, varied: variedShelves) }
+
+    func resumeShelf(_ title: String, _ entries: [LibraryEntry], seeAll: (() -> Void)?,
+                     note: String? = nil) -> some View {
+        Shelf(title: title, note: note, action: seeAll, itemCount: entries.count, itemWidth: Theme.Art.continueCardWidth) {
             ForEach(entries) { entry in
                 NavigationLink(value: DetailRoute.forEntry(entry)) {
-                    PosterCard(
+                    WideCard(
                         entry: entry, serverURL: serverURL, pipeline: pipeline,
-                        width: Theme.Art.shelfPosterWidth,
-                        metadata: shelfActions(for: entry)
+                        width: Theme.Art.continueCardWidth,
+                        preferSeriesThumb: true,
+                        metadata: shelfActions(for: entry),
+                        onPlay: { app?.nowPlayingItemId = entry.item.id }
                     )
                 }
                 .buttonStyle(.plain)

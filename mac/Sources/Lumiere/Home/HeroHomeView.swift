@@ -30,19 +30,26 @@ struct HeroHomeView: View {
     var app: AppModel?
     var repository: LibraryRepository?
 
-    /// The item whose artwork is being chosen or removed. Was missing here, which
-    /// is why the menu command did nothing on this screen.
     /// The collection a deletion has been asked for, held while it is confirmed.
     @State private var deleteCollectionTarget: LibraryEntry?
     /// The shared menu's state: the sheets it opens. Replaces five separate
     /// @State properties each home layout kept for itself.
     @State private var entryState = EntryActionState()
-    /// The item whose Add to Playlist sheet is open. See `shelfActions`.
     /// See `ClassicHomeView`. One order, both layouts.
+    @AppStorage(Preference.programmeLabels.name) var programmeLabels = Preference.programmeLabels.defaultValue
     @AppStorage(HomeOrder.storageKey) private var storedOrder = ""
     /// Turns the cap off. The cap is an opinion about a default, not a rule
     /// about what anyone is allowed to see.
     @AppStorage("homeShowsAllShelves") private var showsAllShelves = false
+    @AppStorage(Preference.homeVariedShelves.name) var variedShelves = Preference.homeVariedShelves.defaultValue
+    /// Read by `HomeModel.voiced`; held here so switching it redraws at once.
+    @AppStorage(Preference.curatorNotes.name) var curatorNotes = Preference.curatorNotes.defaultValue
+    /// Off in Settings: no banner at all, and Home opens on its shelves. Per room,
+    /// as every setting is.
+    @AppStorage(Preference.homeShowsBackdrop.name) private var showsBackdrop = Preference.homeShowsBackdrop.defaultValue
+
+    /// What the top of the page holds. Not private: the spotlight row draws from it.
+    var heroSpace: HeroSpace { model.heroSpace(showsBackdrop: showsBackdrop) }
 
     /// Not private: HeroHomeView+Rows.swift draws from it.
     /// Every section the order names, before the cap.
@@ -89,7 +96,9 @@ struct HeroHomeView: View {
             repository: repository,
             // A home shelf has no single row to refresh: the shelves are
             // queries, so re-running them is the honest equivalent.
-            refreshRow: { _ in await model.load(libraries: shelfLibraries, layout: .hero) }
+            // The card in place; what moves between shelves follows from the
+            // server's change feed. See `InPlace`.
+            refreshRow: { id in await model.patch(itemId: id) }
         )
     }
 
@@ -132,6 +141,7 @@ struct HeroHomeView: View {
                 // two things to keep in step, and one of them would drift.
                 ForEach(sections, id: \.id) { section in
                     view(for: section)
+                        .programmeLabel(for: section, shown: programmeLabels)
                 }
 
                 // Nothing is dropped silently. A home screen that quietly stops
@@ -154,11 +164,14 @@ struct HeroHomeView: View {
             // No inset above the hero. The backdrop is meant to reach the top
             // of the screen — a strip of empty page over a full-bleed picture
             // reads as the picture having been placed on the page rather than
-            // being it. The inset comes back when there is no hero to show, so a
+            // being it. The inset comes back when there is no hero drawn — not
+            // merely no titles: switched off, the titles are still there — so a
             // shelf never starts hard against the title bar.
-            .padding(.top, model.heroEntries.isEmpty ? Theme.Space.xl : 0)
+            .padding(.top, heroSpace.occupiesTop ? 0 : Theme.Space.xl)
             .padding(.bottom, Theme.Space.xxxl)
         }
+        // Nothing scrolls the page for you: the banner holds its room from the
+        // first frame, so its arriving moves nothing. See `HeroSpace`.
         .polishedScrolling()
         // Five sheets in one modifier, shared with every other surface that
         // shows tiles. See `EntryActions+Sheets`.

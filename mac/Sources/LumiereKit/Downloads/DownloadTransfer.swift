@@ -33,6 +33,14 @@ final class DownloadTransfer: NSObject, @unchecked Sendable {
     /// How many bytes actually landed, read back after the move.
     private var written: Int64 = 0
     private var session: URLSession?
+    /// Whether the rest of the file fits on the disk. Asked once, when the size
+    /// is first known. See `DownloadSpace`.
+    private var fits: (@Sendable (Int64) -> Bool)?
+    private var askedFits = false
+    /// What URLSession hands back when a transfer stops part-way: enough to carry
+    /// on from the same byte. Read by the manager after `run` throws.
+    private var _resumeData: Data?
+    var resumeData: Data? { locked { _resumeData } }
 
     /// Downloads `request` to `destination`, replacing whatever is there.
     ///
@@ -41,7 +49,9 @@ final class DownloadTransfer: NSObject, @unchecked Sendable {
     /// for a complete one.
     func run(
         request: URLRequest,
+        resumingFrom resumeData: Data? = nil,
         to destination: URL,
+        fits: @escaping @Sendable (Int64) -> Bool = { _ in true },
         onProgress: @escaping @Sendable (Int64, Int64?) -> Void
     ) async throws -> Int64 {
         let configuration = URLSessionConfiguration.default
@@ -58,11 +68,14 @@ final class DownloadTransfer: NSObject, @unchecked Sendable {
         locked {
             self.destination = destination
             self.onProgress = onProgress
+            self.fits = fits
         }
 
         let session = URLSession(configuration: configuration, delegate: self, delegateQueue: queue)
         self.session = session
-        let task = session.downloadTask(with: request)
+        // Carries on from the last byte when a stopped transfer left its place.
+        let task = resumeData.map { session.downloadTask(withResumeData: $0) }
+            ?? session.downloadTask(with: request)
 
         return try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { continuation in
@@ -70,7 +83,11 @@ final class DownloadTransfer: NSObject, @unchecked Sendable {
                 task.resume()
             }
         } onCancel: {
-            task.cancel()
+            // Keeps the place, so quitting mid-film does not start it over.
+            task.cancel { [weak self] data in
+                guard let self, let data else { return }
+                self.locked { self._resumeData = data }
+            }
         }
     }
 
@@ -135,6 +152,17 @@ extension DownloadTransfer: URLSessionDownloadDelegate {
         totalBytesWritten: Int64,
         totalBytesExpectedToWrite: Int64
     ) {
+        let expected = totalBytesExpectedToWrite
+        let check = locked { () -> (@Sendable (Int64) -> Bool)? in
+            guard !askedFits, expected > 0 else { return nil }
+            askedFits = true
+            return fits
+        }
+        if let check, !check(expected - totalBytesWritten) {
+            downloadTask.cancel()
+            finish(.failure(DownloadError.notEnoughSpace))
+            return
+        }
         locked { self.onProgress }?(
             totalBytesWritten,
             totalBytesExpectedToWrite > 0 ? totalBytesExpectedToWrite : nil
@@ -145,6 +173,9 @@ extension DownloadTransfer: URLSessionDownloadDelegate {
         _ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?
     ) {
         if let error {
+            if let data = (error as NSError).userInfo[NSURLSessionDownloadTaskResumeData] as? Data {
+                locked { _resumeData = data }
+            }
             finish(.failure(error))
         } else {
             finish(.success(written))

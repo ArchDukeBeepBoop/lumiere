@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"log/slog"
+	"lumiere-server/internal/background"
 	"net/http"
 	"sync"
 	"time"
@@ -122,7 +123,7 @@ func (h CollectionSuggestHandler) lookUp(ctx context.Context, groups []store.Tmd
 	gate := make(chan struct{}, 4)
 	for _, id := range need {
 		wg.Add(1)
-		go func(id string) {
+		background.Go("collection suggestions", func() {
 			defer wg.Done()
 			gate <- struct{}{}
 			defer func() { <-gate }()
@@ -135,7 +136,7 @@ func (h CollectionSuggestHandler) lookUp(ctx context.Context, groups []store.Tmd
 			mu.Lock()
 			out[id] = c
 			mu.Unlock()
-		}(id)
+		})
 	}
 	wg.Wait()
 	return out

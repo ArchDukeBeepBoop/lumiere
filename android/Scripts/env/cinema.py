@@ -31,6 +31,7 @@ import json
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from envkit import *  # noqa: E402,F401,F403
 from envkit import _mesh_object  # noqa: E402
+from finishes import velvet, leather, wood, brass, metal, fabric, carpet, stars, grade  # noqa: E402
 import bmesh  # noqa: E402
 from mathutils import Vector, Matrix  # noqa: E402
 
@@ -39,6 +40,7 @@ from mathutils import Vector, Matrix  # noqa: E402
 SCREEN_W, SCREEN_H = 20.0, 11.25
 SCREEN_BOTTOM = 1.1
 SCREEN_MID = SCREEN_BOTTOM + SCREEN_H / 2
+SCREEN_FACE = 0.04                     # the screen's face, between the masking's
 ROWS, PITCH, NEAREST = 12, 1.15, 6.37
 RAKE, FIRST_FLOOR = 0.38, 1.98
 EYE = 1.2
@@ -92,25 +94,30 @@ SOFT = (1.0, 0.80, 0.60)
 # --- Materials ----------------------------------------------------------------------------
 
 def materials():
+    """What the hall is made of (finishes.py): red velvet seats and drapes, leather shells and arms,
+    lacquered walnut, brushed brass, woven acoustic cloth, a patterned carpet, black velvet round the
+    screen, and a fibre-optic star ceiling."""
     M = {}
-    M["velvet"] = textured("velvet", (0.30, 0.024, 0.032), (0.21, 0.013, 0.02), "cloth", scale=7, rough=0.9)
-    M["shell"] = material("shell", (0.036, 0.032, 0.03), rough=0.5)
-    M["leather"] = material("leather", (0.017, 0.013, 0.012), rough=0.45)
-    M["ring"] = material("cupring", (0.22, 0.22, 0.23), rough=0.3)
+    M["velvet"] = velvet("velvet", (0.16, 0.009, 0.018), sheen=0.85)
+    M["shell"] = leather("shell", (0.030, 0.024, 0.022), coat=0.35)
+    M["leather"] = leather("leather", (0.017, 0.013, 0.012), coat=0.3)
+    M["ring"] = brass("cupring", (0.74, 0.56, 0.30), rough=0.22)
     M["hole"] = material("cuphole", (0.004, 0.004, 0.004), rough=1)
-    M["carpet"] = textured("carpet", (0.085, 0.016, 0.022), (0.03, 0.007, 0.011), "carpet", scale=1.4, rough=1)
-    M["walnut"] = textured("walnut", (0.12, 0.06, 0.03), (0.06, 0.028, 0.014), "wood", scale=0.7, rough=0.5)
-    M["fabric"] = textured("wallcloth", (0.06, 0.05, 0.044), (0.04, 0.034, 0.03), "cloth", scale=3, rough=1)
+    M["carpet"] = carpet("carpet", (0.070, 0.011, 0.018), (0.26, 0.17, 0.06))
+    M["walnut"] = wood("walnut", (0.17, 0.085, 0.038), (0.055, 0.024, 0.011), scale=0.9)
+    M["fabric"] = fabric("wallcloth", (0.058, 0.048, 0.042), channels=2.0)
     M["wall"] = material("wallplain", (0.035, 0.031, 0.029), rough=0.9)
     M["ceiling"] = material("ceiling", (0.02, 0.02, 0.024), rough=0.9)
-    M["velour"] = material("velour", (0.006, 0.006, 0.006), rough=1)
+    M["stars"] = stars("stars")
+    M["velour"] = velvet("velour", (0.005, 0.005, 0.005), sheen=0.2)
     M["screen"] = lamp("screen", (0.075, 0.075, 0.08))   # the picture covers it; bare, a dim grey that dims with the hall
-    M["brass"] = material("brass", (0.42, 0.27, 0.09), rough=0.35)
-    M["drape"] = textured("drape", (0.27, 0.02, 0.03), (0.15, 0.009, 0.017), "cloth", scale=5, rough=0.9)
-    M["fringe"] = textured("fringe", (0.45, 0.30, 0.10), (0.22, 0.13, 0.04), "wood", scale=6, rough=0.6)
-    M["speaker"] = material("speaker", (0.013, 0.013, 0.013), rough=0.8)
-    M["nosing"] = material("nosing", (0.2, 0.2, 0.21), rough=0.4)
-    M["stage"] = material("stagefloor", (0.02, 0.018, 0.017), rough=0.6)
+    M["brass"] = brass("brass")
+    M["drape"] = velvet("drape", (0.19, 0.010, 0.020))
+    M["valance"] = velvet("valance", (0.19, 0.010, 0.020), trim=(0.80, 0.58, 0.24), hem=0.04)
+    M["fringe"] = brass("fringe", (0.82, 0.60, 0.25), rough=0.45)
+    M["speaker"] = fabric("speaker", (0.012, 0.012, 0.012), sheen=0.08)
+    M["nosing"] = metal("nosing")
+    M["stage"] = wood("stagefloor", (0.035, 0.026, 0.021), (0.013, 0.010, 0.008), gloss=0.5)
     M["exit"] = glow("exit", (0.12, 1.0, 0.4))
     M["step"] = glow("step", (1.0, 0.64, 0.32))
     M["booth"] = glow("booth", (0.55, 0.46, 0.34))
@@ -138,10 +145,10 @@ def seat_template(M):
     """One seat (without the arms between seats, which are shared): its velvet cushion and two-part back
     in a hard shell, leaning back 13°, round the origin on the floor, facing the screen."""
     parts = [
-        tilt(box("cushion", (-0.28, 0.36, -0.30), (0.28, 0.49, 0.22), M["velvet"], bevel=0.045, segments=2), 4, (0.40, -0.30)),
+        tilt(box("cushion", (-0.28, 0.36, -0.30), (0.28, 0.49, 0.22), M["velvet"], bevel=0.06, segments=3), 4, (0.40, -0.30)),
         box("pan", (-0.27, 0.22, -0.28), (0.27, 0.37, 0.18), M["shell"], bevel=0.02, segments=1),
-        tilt(box("lumbar", (-0.275, 0.44, -0.40), (0.275, 0.72, -0.27), M["velvet"], bevel=0.04, segments=2), 13, (0.42, -0.30)),
-        tilt(box("upper", (-0.275, 0.735, -0.40), (0.275, 1.04, -0.27), M["velvet"], bevel=0.045, segments=2), 13, (0.42, -0.30)),
+        tilt(box("lumbar", (-0.275, 0.44, -0.40), (0.275, 0.72, -0.27), M["velvet"], bevel=0.06, segments=3), 13, (0.42, -0.30)),
+        tilt(box("upper", (-0.275, 0.735, -0.40), (0.275, 1.04, -0.27), M["velvet"], bevel=0.06, segments=3), 13, (0.42, -0.30)),
         tilt(box("shell", (-0.30, 0.40, -0.47), (0.30, 1.07, -0.385), M["shell"], bevel=0.025, segments=2), 13, (0.42, -0.30)),
         tilt(box("wingL", (0.272, 0.42, -0.43), (0.30, 1.06, -0.30), M["shell"], bevel=0.01, segments=1), 13, (0.42, -0.30)),
         tilt(box("wingR", (-0.30, 0.42, -0.43), (-0.272, 1.06, -0.30), M["shell"], bevel=0.01, segments=1), 13, (0.42, -0.30)),
@@ -358,7 +365,7 @@ def build(M):
 
     # The ceiling: three steps, each with its cove of light washing the higher one ahead; downlights over the seats.
     for i, (z0, z1, y) in enumerate(TIERS):
-        hall.append(box("ceiling", (-HALF - 0.1, y, z0 - (0.05 if i == len(TIERS) - 1 else 0)), (HALF + 0.1, y + 0.2, z1), M["ceiling"]))
+        hall.append(box("ceiling", (-HALF - 0.1, y, z0 - (0.05 if i == len(TIERS) - 1 else 0)), (HALF + 0.1, y + 0.2, z1), M["stars"]))
         if i > 0:
             y_hi = TIERS[i - 1][2]
             hall.append(box("fascia", (-HALF, y, z1 - 0.02), (HALF, y_hi + 0.2, z1 + 0.02), M["ceiling"]))
@@ -401,15 +408,16 @@ def build(M):
     hall.append(box("masking", (-SCREEN_W / 2, SCREEN_BOTTOM + SCREEN_H, 0.03), (SCREEN_W / 2, OPENING_TOP, 0.12), M["velour"]))
     hall.append(box("masking", (-SCREEN_W / 2, STAGE_TOP, 0.03), (SCREEN_W / 2, SCREEN_BOTTOM, 0.12), M["velour"]))
     hall.append(box("teaser", (-STAGE_HALF, OPENING_TOP, -0.3), (STAGE_HALF, OPENING_TOP + 0.02, 0.12), M["velour"]))
-    glows.append(box("screen", (-SCREEN_W / 2, SCREEN_BOTTOM, 0.04), (SCREEN_W / 2, SCREEN_BOTTOM + SCREEN_H, 0.1), M["screen"]))
+    glows.append(box("screen", (-SCREEN_W / 2, SCREEN_BOTTOM, SCREEN_FACE), (SCREEN_W / 2, SCREEN_BOTTOM + SCREEN_H, 0.1), M["screen"]))
+    drawn_screen(SCREEN_W, SCREEN_H, SCREEN_MID, SCREEN_FACE)
     # The picture's own light on the hall: a soft cool glow from the screen, as from a title waiting.
     area("screenglow", (0, SCREEN_MID, -0.2), SCREEN_W, 600, (0.82, 0.88, 1.0), aim=(0, SCREEN_MID - 2, -10), size_y=SCREEN_H)
     # Velvet drapes either side, and a pleated valance with a gold fringe across the top.
     for side in (1, -1):
         x0, x1 = sorted((side * 10.4, side * 11.4))
-        hall.append(pleated("drape", x0, x1, STAGE_TOP, TIERS[0][2], -1.0, 0.22, 5, M["drape"], steps=10, rows=10, sway=0.25))
-    hall.append(pleated("valance", -HALF, HALF, 12.72, TIERS[0][2], -1.2, 0.14, 34, M["drape"], steps=8, rows=4))
-    hall.append(box("fringe", (-HALF, 12.6, -1.33), (HALF, 12.74, -1.2), M["fringe"], bevel=0.01, segments=1))
+        hall.append(pleated("drape", x0, x1, STAGE_TOP, TIERS[0][2], -1.0, 0.30, 6, M["drape"], steps=10, rows=12, sway=0.4))
+    # Festooned: gathered at twelve points, falling in swags between them, a gold fringe along the hem.
+    hall.append(pleated("valance", -HALF, HALF, 12.72, TIERS[0][2], -1.2, 0.26, 72, M["valance"], steps=8, rows=12, sway=0.3, swags=12, sag=0.5))
 
     # The front curtain, drawn: velvet in deep folds with a gold fringe, its own model (it rises to open).
     curtain.append(pleated("curtain", -STAGE_HALF - 0.2, STAGE_HALF + 0.2, STAGE_TOP + 0.08, 13.7, CURTAIN_Z, 0.2, 40, M["drape"], steps=8, rows=12, sway=0.15))
@@ -471,7 +479,7 @@ def main(name="cinema", restyle=None, extra=None):
     glow_obj = join(glows, "lights")
     log("triangles", {k: triangles([o]) for k, o in groups.items()}, "glows", triangles([glow_obj]))
     exposure = float(os.environ.get("EXPOSURE", "2.0"))
-    s.view_settings.exposure = math.log2(exposure)
+    grade(os.environ.get("PANO_LOOK", "AgX - Medium High Contrast"), exposure)
 
     if mode == "preview":
         views = os.environ.get("VIEWS")

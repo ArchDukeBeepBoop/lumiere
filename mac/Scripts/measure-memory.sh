@@ -75,6 +75,9 @@ case "$MODE" in
 esac
 
 echo "==> Launching in $MODE mode"
+# Where this run's lines start in the app's log, so playback can be checked below.
+LOG="$HOME/Library/Application Support/Lumiere/logs/lumiere.log"
+LOG_FROM=$(( $( [ -f "$LOG" ] && wc -l < "$LOG" || echo 0 ) + 1 ))
 env "${LAUNCH_ENV[@]}" LUMIERE_FIXTURES="$FIXTURES" "$APP" >/dev/null 2>&1 &
 APP_PID=$!
 
@@ -116,6 +119,18 @@ for _ in $(seq 1 "$SAMPLES"); do
 done
 
 CATEGORIES=$(footprint "$APP_PID" 2>/dev/null | grep -E "CG raster|IOSurface|CG image" || true)
+# A playback run that never played, or stopped before the samples ended, measured
+# an idle app: twice on 2026-12-04 this printed PASS at 17 MB for a player that
+# had never drawn a frame. Said as a failure, with what the log shows.
+PLAYED_OK=1
+if [ "$MODE" = "playback" ] || [ "$MODE" = "playback-long" ]; then
+	RUN_LOG=$(tail -n +"$LOG_FROM" "$LOG" 2>/dev/null || true)
+	if ! echo "$RUN_LOG" | grep -q "first frame drawn"; then
+		PLAYED_OK=0; WHY="no frame was ever drawn"
+	elif echo "$RUN_LOG" | grep -q "\[mpv\] shutdown"; then
+		PLAYED_OK=0; WHY="playback stopped before sampling ended"
+	fi
+fi
 kill -9 "$APP_PID" 2>/dev/null || true
 
 echo
@@ -125,6 +140,11 @@ echo "    peak phys_footprint: ${PEAK} MB (budget ${BUDGET} MB)"
 [ -n "$FIRST" ] && echo "    drift over window: $((LAST - FIRST)) MB (first ${FIRST} → last ${LAST})"
 [ -n "$CATEGORIES" ] && { echo "    largest categories:"; echo "$CATEGORIES" | sed 's/^/      /'; }
 
+if [ "$PLAYED_OK" -eq 0 ]; then
+	echo "FAIL: not a playback measurement — $WHY. Last player lines:" >&2
+	echo "$RUN_LOG" | grep -E "\[mpv\]|\[playback\]" | tail -5 | sed 's/^/      /' >&2
+	exit 1
+fi
 if [ "$PEAK" -gt "$BUDGET" ]; then
 	echo "FAIL: over budget by $((PEAK - BUDGET)) MB"
 	exit 1

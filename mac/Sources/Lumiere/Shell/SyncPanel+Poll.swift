@@ -21,9 +21,7 @@ extension SyncPanel {
                         SettingsNote(
                             "\(app.lastPartialLibraries.joined(separator: ", ")) missed at "
                           + "least one page, so some titles may be missing. Nothing was "
-                          + "removed — the deletion pass is skipped whenever a page "
-                          + "fails, so a timeout can never delete a title or its watch "
-                          + "history. Scanning again usually clears it."
+                          + "removed. Scanning again usually clears it."
                         )
                     }
                 }

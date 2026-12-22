@@ -162,19 +162,7 @@ extension PlayerModel {
             isLooping = false
             await engine.setLooping(false)
 
-            // The remembered level, applied to the engine this session just
-            // built: `volume` carries it across files, but a fresh engine starts
-            // at whatever its own default is and would play the first file loud.
-            await engine.setVolume(volume)
-            await engine.setMuted(isMuted)
-
-            let boost = UserDefaults.standard.double(forKey: "defaultVolumeBoost")
-            if boost >= 100 {
-                volumeBoost = boost
-                await engine.setVolumeBoost(boost)
-            }
-            await engine.setAudioFilters(enhanceDialogue: Preference.enhancesDialogue.value,
-                                         reduceLoud: Preference.reducesLoudSounds.value)
+            await applyAudioSettings(to: engine)
 
             // This file's own offset, if it ever needed one. Read here rather than
             // carried over, so playing the next episode starts from nothing and a
@@ -182,16 +170,16 @@ extension PlayerModel {
             subtitleDelay = (try? await repository.subtitleOffset(itemId: itemId)) ?? 0
             if subtitleDelay != 0 { await engine.setSubtitleDelay(subtitleDelay) }
             await restoreFlip(); await restoreAudioDelay(); await applyShowPreset()
+            if await closedWhileLoading(engine) { return }
             await engine.play()
             state = .playing
             duration = await engine.duration
 
-            // Chapters and trickplay come from the cached detail payload, so they
-            // are available even when the server is unreachable.
+            // Chapters come from the cached detail payload, so they are
+            // available even when the server is unreachable.
             if let detail = try? await repository.detail(id: itemId) {
                 chapters = detail.chapters ?? []
             }
-            await loadTrickplay(mediaSourceId: source.id)
             // Waits rather than reading once: the engine has usually not finished
             // parsing tracks at this point, and a single empty read is what left the
             // language menus blank until the file was reopened.
@@ -202,13 +190,15 @@ extension PlayerModel {
             await refreshStatistics()
             await loadEpisodeContext()
 
+            // Before the report, which can wait out a sleeping server's timeout;
+            // until this is set nothing saves your place, even locally.
+            didStart = true
             try? await client.reportPlaybackStart(
                 itemId: itemId,
                 mediaSourceId: source.id,
                 playSessionId: playSessionId,
                 positionSeconds: resumeAt
             )
-            didStart = true
         }
         // No catch: every failure inside now names itself — a missing engine, a
         // load that timed out, a server that refused — and a generic catch-all
@@ -236,7 +226,14 @@ extension PlayerModel {
             // keyframe the last seek landed on, so a held key stepped from
             // there rather than from where it had asked to be — fifty presses
             // of "ten seconds on" added up to well under five hundred.
-            if self.seeksInFlight == 0, !self.isScrubSeekInFlight, self.keyScan == nil { self.position = seconds }
+            // A quarter-second at a time, not every frame. See `PositionTicks`.
+            // Everything below follows the shown position, so it runs four
+            // times a second too — the skip check read settings and rebuilt the
+            // prompts on every frame.
+            guard PositionTicks.shouldPublish(seconds, over: self.position) else { return }
+            if self.seeksInFlight == 0, !self.isScrubSeekInFlight, self.keyScan == nil {
+                self.position = seconds
+            }
             if self.duration == 0, let engine {
                 Task { self.duration = await engine.duration }
             }
@@ -261,6 +258,23 @@ extension PlayerModel {
         else { return nil }
         return (seriesId, tag)
     }
+
+    /// The remembered level, mute, boost and filters, applied to an engine just
+    /// built. One function for every way a file starts: `volume` carries the
+    /// level across files, but a fresh engine starts at its own default — and the
+    /// Finder path, which set none of this, played at full volume while the
+    /// slider showed the remembered level.
+    func applyAudioSettings(to engine: any PlayerEngine) async {
+        await engine.setVolume(volume)
+        await engine.setMuted(isMuted)
+        let boost = UserDefaults.standard.double(forKey: "defaultVolumeBoost")
+        if boost >= 100 {
+            volumeBoost = boost
+            await engine.setVolumeBoost(boost)
+        }
+        await engine.setAudioFilters(enhanceDialogue: Preference.enhancesDialogue.value,
+                                     reduceLoud: Preference.reducesLoudSounds.value)
+    }
 }
 
 /// How loading a file ended.
@@ -273,4 +287,5 @@ enum LoadOutcome: Sendable {
     case ok
     case failed(String)
     case unavailable(String)
+
 }

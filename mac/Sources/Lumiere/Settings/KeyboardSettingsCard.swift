@@ -51,7 +51,7 @@ struct KeyboardSettingsCard: View {
                   let typed = event.charactersIgnoringModifiers?.lowercased(),
                   PlayerKeyBinding.isAllowed(typed)
             else {
-                note = "That key can’t be used — choose a letter or a punctuation key."
+                note = "That key can’t be used. Choose a letter or a punctuation key."
                 return nil
             }
             let displaced = PlayerKeyBinding.binding(for: typed).flatMap { $0 == binding ? nil : $0 }

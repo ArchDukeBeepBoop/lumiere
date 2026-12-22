@@ -57,6 +57,11 @@ public final class LibraryDatabase: Sendable {
             try db.execute(sql: "PRAGMA synchronous = NORMAL")
         }
         config.maximumReaderCount = 4
+        // regression: "database is locked" failed a feed apply and four library
+        // syncs on 2026-11-23, when a second process (the app being replaced
+        // during an install) held the file. Wait for the lock instead of
+        // failing at once; a sync that waits a second beats one that fails.
+        config.busyMode = .timeout(5)
 
         writer = try DatabasePool(path: url.path, configuration: config)
         try Self.migrator.migrate(writer)
@@ -107,9 +112,4 @@ public final class LibraryDatabase: Sendable {
         }
     }
 
-    public func vacuum() async throws {
-        try await writer.writeWithoutTransaction { db in
-            try db.execute(sql: "VACUUM")
-        }
-    }
 }

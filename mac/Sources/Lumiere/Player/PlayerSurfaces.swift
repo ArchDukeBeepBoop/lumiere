@@ -50,10 +50,10 @@ final class PlayerLayerView: NSView {
 
 /// Hosts mpv's own view.
 struct MPVSurface: NSViewRepresentable {
-    let view: MPVVideoView
+    let view: MPVHostView
 
-    func makeNSView(context: Context) -> MPVVideoView { view }
-    func updateNSView(_ view: MPVVideoView, context: Context) {}
+    func makeNSView(context: Context) -> MPVHostView { view }
+    func updateNSView(_ view: MPVHostView, context: Context) {}
 }
 
 /// Owns the Picture in Picture session.

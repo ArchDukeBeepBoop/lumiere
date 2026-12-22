@@ -74,13 +74,15 @@ fun QuestTabBar(state: AppState, top: Screen, modifier: Modifier) {
     val immersive = lib { v -> listOf("3d", "vr", "immersive", "180", "360").any { v.name.lowercase().split(' ', '-', '_').contains(it) } }
     val root = state.stack.getOrNull(1) ?: Screen.Home
     val activity = LocalContext.current as? android.app.Activity
-    val main = listOfNotNull(
+    val places = listOfNotNull(
         Row("Home", Icons.Default.Home, root == Screen.Home) { state.tab(Screen.Home) },
         // Library holds every library; a tab per library named what it isn't misled.
         Row("Library", Icons.Default.VideoLibrary, root == Screen.TvLibrary || root is Screen.Library) { state.tab(Screen.TvLibrary) },
         music?.let { v -> Row("Music", Icons.Default.LibraryMusic, root is Screen.Music) { state.tab(Screen.Music(v)) } },
         Row("Search", Icons.Default.Search, root == Screen.Search) { state.tab(Screen.Search) },
     )
+    // In the order QuestTabs names; a place the server hasn't got (Music) is left out.
+    val main = QuestTabs.MAIN.mapNotNull { name -> places.firstOrNull { it.label == name } }
     // Everything else the TV keeps in its Library and menu bar, so nothing is out of reach.
     val more = listOfNotNull(
         Row("Watchlist", Icons.Default.Star, root == Screen.Favourites) { state.tab(Screen.Favourites) },
@@ -99,6 +101,8 @@ fun QuestTabBar(state: AppState, top: Screen, modifier: Modifier) {
     // A section's page, as opened from here, glows in the section's colour; a title's page in the title's.
     val section = if (top == root) (main + more).firstOrNull { it.on }?.label else null
     androidx.compose.runtime.LaunchedEffect(section) { QuestGround.section = QuestGround.sectionColour(section) }
+    // Another page: the card pointed at on the last one no longer colours the ground.
+    androidx.compose.runtime.LaunchedEffect(top) { QuestGround.point(null) }
     var open by remember { androidx.compose.runtime.mutableStateOf(false) }
     androidx.compose.foundation.layout.Box(modifier.padding(top = 14.dp, bottom = 6.dp)) {
         // Floating: lifted off the page by its shadow, the glow showing through the glass.
@@ -118,7 +122,7 @@ fun QuestTabBar(state: AppState, top: Screen, modifier: Modifier) {
                 TabPill(Row("More", Icons.Default.MoreHoriz, open || more.any { it.on }) { open = !open }, label = false)
                 // The rest, in a glass panel rising above the capsule.
                 androidx.compose.material3.DropdownMenu(open, { open = false }, containerColor = Palette.chrome,
-                    shape = RoundedCornerShape(24.dp)) {
+                    shape = RoundedCornerShape(24.dp), border = androidx.compose.foundation.BorderStroke(1.dp, Palette.textPrimary.copy(alpha = 0.10f))) {
                     Column(Modifier.width(280.dp).padding(horizontal = 8.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         more.forEach { r -> RailRow(r.copy(go = { open = false; r.go() }), true) }
                         Spacer(Modifier.height(6.dp))
@@ -174,10 +178,17 @@ private fun WhereToWatch(wide: Boolean) {
     var open by remember { androidx.compose.runtime.mutableStateOf(false) }
     val label = QuestPlaces.all[chosen].second
     androidx.compose.foundation.layout.Box {
-        androidx.compose.material3.DropdownMenu(open, { open = false }, containerColor = Palette.surfaceRaised) {
+        androidx.compose.material3.DropdownMenu(open, { open = false }, containerColor = Palette.surfaceRaised, shape = RoundedCornerShape(18.dp),
+            border = androidx.compose.foundation.BorderStroke(1.dp, Palette.textPrimary.copy(alpha = 0.10f))) {
             QuestPlaces.all.forEachIndexed { i, (_, name) ->
                 androidx.compose.material3.DropdownMenuItem(
-                    text = { Text((if (i == chosen) "✓  " else "     ") + name, style = TextStyle(fontSize = 16.sp, color = Palette.textPrimary)) },
+                    // The tick in a slot every row keeps: spaces never match a tick's width, so the chosen name stood apart.
+                    text = { Row(verticalAlignment = Alignment.CenterVertically) {
+                        androidx.compose.foundation.layout.Box(Modifier.width(TICK_SLOT_DP.dp)) {
+                            if (i == chosen) Icon(Symbols.check, null, Modifier.size(18.dp), tint = Palette.accent)
+                        }
+                        Text(name, style = TextStyle(fontSize = 16.sp, color = Palette.textPrimary))
+                    } },
                     onClick = { chosen = i; QuestPlaces.choose(context, i); open = false })
             }
         }
@@ -193,6 +204,9 @@ private fun WhereToWatch(wide: Boolean) {
     }
     }
 }
+
+/** The slot a chosen place's tick sits in, kept by every place in the list. */
+internal const val TICK_SLOT_DP = 28
 
 /** The song playing: its cover and name (a pinch opens Now Playing), then pause and next. */
 @Composable
@@ -214,4 +228,12 @@ private fun NowPlayingPill(state: AppState) {
         TabPill(Row(if (music.isPlaying) "Pause" else "Play", if (music.isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow, false) { music.toggle() }, label = false)
         TabPill(Row("Next", Icons.Default.SkipNext, false) { music.next() }, label = false)
     }
+}
+
+/**
+ * The tab bar's own places, in order. Movies and TV Shows are not among them: they named
+ * libraries the tabs didn't open, so Library alone stands for every library. Pure, so it's tested.
+ */
+object QuestTabs {
+    val MAIN = listOf("Home", "Library", "Music", "Search")
 }

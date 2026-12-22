@@ -37,18 +37,33 @@ mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 
 cp "$BIN" "$APP/Contents/MacOS/Lumiere"
 cp "$ROOT/Resources/Info.plist" "$APP/Contents/Info.plist"
+
+# Lumiere Server, carried inside the app (it was LumiereControl's until
+# 2026-11-23). Bundled rather than installed on PATH, so the app always runs
+# the server it was built against. The launchd job's agent file points here;
+# see Sources/Lumiere/Control/ServerAgent.swift.
+SERVER_SRC="$ROOT/../server"
+if [ ! -d "$SERVER_SRC" ]; then
+	echo "    cannot find the server at $SERVER_SRC" >&2
+	exit 1
+fi
+echo "==> Building the server"
+(cd "$SERVER_SRC" && go build -ldflags "-X main.commit=$(git rev-parse --short HEAD)$(git diff --quiet || echo +) -X main.built=$(date +%Y-%m-%d)" -o "$APP/Contents/Resources/lumiered" ./cmd/lumiered)
+# SMAppService finds an old registration through this plist, so it stays in
+# the bundle for ServerAgent.retireOldRegistration. See the file's own note.
+mkdir -p "$APP/Contents/Library/LaunchAgents"
+cp "$ROOT/Resources/com.lumiere.server.plist" "$APP/Contents/Library/LaunchAgents/com.lumiere.server.plist"
 printf 'APPL????' > "$APP/Contents/PkgInfo"
 
 # The icon, drawn fresh every build — an app with no icon gets the blank-page
 # placeholder, which looks broken rather than unfinished.
 echo "==> Rendering the icon"
-# Compiled from the app's own PrismArt, the one geometry of the prism icon;
-# LumiereControl and the Android launcher icons are rendered from the same.
+# From the artwork in Resources/AppIcon.png, every size drawn from the full
+# picture. LumiereControl and the Android icons come from their own artwork.
 ICONS="$ROOT/build/icons"
 rm -rf "$ICONS" && mkdir -p "$ICONS"
-swiftc -O "$ROOT/Tools/RenderIcon.swift" "$ROOT/Sources/Lumiere/Design/PrismArt.swift" \
-	-o "$ROOT/build/rendericon"
-"$ROOT/build/rendericon" "$ICONS"
+swiftc -O -parse-as-library "$ROOT/Tools/RenderIcon.swift" -o "$ROOT/build/rendericon"
+"$ROOT/build/rendericon" "$ICONS" "$ROOT/Resources/AppIcon.png"
 
 SET="$ROOT/build/Lumiere.iconset"
 rm -rf "$SET" && mkdir -p "$SET"
@@ -115,6 +130,13 @@ fi
 # Deep first, for the vendored dylibs; then the widget again with its sandbox
 # entitlements, which --deep would have stripped; then the app shallow, to
 # seal over the re-signed widget.
+# The server first, by name. --deep signs code only where macOS keeps code
+# (MacOS, Frameworks, PlugIns), never Contents/Resources, so lumiered shipped
+# unsigned: macOS knew it only by its content hash, a new program after every
+# rebuild, and its Local Network permission (without which the projector's and
+# the phone's connections are refused) never carried over. A signed identifier
+# holds the permission across rebuilds, as the app's own signature does.
+codesign --force --sign "$IDENTITY" --identifier com.lumiere.lumiered "$APP/Contents/Resources/lumiered"
 codesign --force --deep --sign "$IDENTITY" "$APP"
 codesign --force --sign "$IDENTITY" --entitlements "$ROOT/Widget/Widget.entitlements" "$APPEX"
 codesign --force --sign "$IDENTITY" "$APP"

@@ -74,7 +74,7 @@ struct ConnectionBanner: View {
         }
         .padding(.horizontal, Theme.Space.lg)
         .padding(.vertical, Theme.Space.md)
-        .liquidGlass(Rectangle(), .thinMaterial)
+        .barSurface()
         .overlay(alignment: .bottom) {
             Rectangle()
                 .fill(Theme.Palette.border)
@@ -106,7 +106,7 @@ struct ConnectionBanner: View {
         switch phase {
         case .reconnected: return "Back online"
         case .checking: return "Checking \(serverName)…"
-        case .offline: return "Offline — can't reach \(serverName)"
+        case .offline: return "Offline. Can’t reach \(serverName)"
         }
     }
 

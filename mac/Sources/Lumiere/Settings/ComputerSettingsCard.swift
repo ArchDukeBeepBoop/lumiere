@@ -42,6 +42,7 @@ struct ComputerSettingsCard: View {
                     .toggleStyle(.switch)
             }
         }
+        .resettable(SettingsDefaults.computer)
         .onAppear { isDefault = DefaultPlayer.isDefault }
     }
 }

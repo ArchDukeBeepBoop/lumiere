@@ -58,9 +58,13 @@ func (s *Store) Segments(itemID string, types []string) ([]Segment, error) {
 // forever. 90% is Jellyfin's own MaxResumePct, which is what the client was
 // built against — and it also covers the credits, which is the other place a
 // file gets abandoned a few seconds from the end.
+//
+// From user_data, the few rows with a position, to their items: CROSS JOIN keeps
+// SQLite to that order. Left to choose, it walked every episode and film in the
+// library looking each one up — a second per request, five on a busy server.
 const resumeQuery = `
-SELECT %s FROM item i
-JOIN user_data u ON u.item_id = i.id
+SELECT %s FROM user_data u
+CROSS JOIN item i ON i.id = u.item_id
 WHERE u.position_ticks > 0
   AND u.played = 0
   AND i.extra_type IS NULL
@@ -101,23 +105,8 @@ func (s *Store) Resume(videoOnly bool, limit int) ([]Item, error) {
 // distinct series those 20 episodes happened to belong to — usually three or
 // four, and the shelf comes out short. Matching Jellyfin is also simply what
 // the client was built against.
-const latestQuery = `
-SELECT %s FROM item i
-WHERE i.id IN (
-    SELECT id FROM (
-        SELECT id,
-               ROW_NUMBER() OVER (
-                   PARTITION BY COALESCE(series_id, id)
-                   ORDER BY date_created DESC, id
-               ) AS rank
-        FROM item
-        WHERE type IN ('Episode','Movie','Series','Video','MusicAlbum')
-          AND extra_type IS NULL
-          %s
-    ) WHERE rank = 1
-)
-ORDER BY i.date_created DESC, i.id
-LIMIT ?`
+// See latestIDs. The ranking form it replaced is kept in the tests as
+// latestReferenceQuery.
 
 func (s *Store) Latest(libraryIDs []string, limit int) ([]Item, error) {
 	if limit <= 0 {
@@ -131,6 +120,62 @@ func (s *Store) Latest(libraryIDs []string, limit int) ([]Item, error) {
 			args = append(args, id)
 		}
 	}
-	args = append(args, limit)
-	return s.queryItems(fmt.Sprintf(latestQuery, itemColumns, filter), args...)
+	ids, err := s.latestIDs(filter, args, limit)
+	if err != nil || len(ids) == 0 {
+		return nil, err
+	}
+	return s.itemsInOrder(ids)
+}
+
+// latestIDs walks the library newest first and keeps the first row of each
+// series until it has enough: the same rows latestQuery ranked, in the same
+// order, without ranking all of them. Ranking every episode to pick twenty took
+// a second per library — and a phone's home screen asks once per library.
+func (s *Store) latestIDs(filter string, args []any, limit int) ([]string, error) {
+	rows, err := s.DB.Query(`
+		SELECT id, COALESCE(series_id, id) FROM item
+		WHERE type IN ('Episode','Movie','Series','Video','MusicAlbum')
+		  AND extra_type IS NULL
+		  `+filter+`
+		ORDER BY date_created DESC, id`, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	seen := map[string]bool{}
+	var ids []string
+	for rows.Next() && len(ids) < limit {
+		var id, group string
+		if err := rows.Scan(&id, &group); err != nil {
+			return nil, err
+		}
+		if !seen[group] {
+			seen[group] = true
+			ids = append(ids, id)
+		}
+	}
+	return ids, rows.Err()
+}
+
+// itemsInOrder reads these items and returns them in the order given.
+func (s *Store) itemsInOrder(ids []string) ([]Item, error) {
+	args := make([]any, len(ids))
+	for n, id := range ids {
+		args[n] = id
+	}
+	items, err := s.queryItems(`SELECT`+itemColumns+` FROM item i WHERE i.id IN (`+placeholders(len(ids))+`)`, args...)
+	if err != nil {
+		return nil, err
+	}
+	byID := make(map[string]Item, len(items))
+	for _, it := range items {
+		byID[it.ID] = it
+	}
+	out := make([]Item, 0, len(ids))
+	for _, id := range ids {
+		if it, ok := byID[id]; ok {
+			out = append(out, it)
+		}
+	}
+	return out, nil
 }

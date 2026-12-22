@@ -35,6 +35,11 @@ extension PersonView {
                 }
             }
             Spacer(minLength: 0)
+            if let model {
+                FilterSortControl(stored: $storedSort, fallback: .personDefault) { sort in
+                    Task { await model.setSort(sort) }
+                }
+            }
             FavouritePersonButton(route: route, app: app)
         }
         .padding(.horizontal, Theme.Space.shelfInset)
@@ -75,22 +80,39 @@ extension PersonView {
         )]
     }
 
-    /// Films and series as one wall rather than two.
+    /// One kind of credit: its heading, its titles, its episodes.
+    @ViewBuilder
+    func roleSection(_ model: PersonModel, _ section: PersonRoleListing) -> some View {
+        ShelfTitleCard(title: section.role.title, subtitle: sectionCount(section))
+        if !section.titles.isEmpty {
+            titlesGrid(model, section)
+        }
+        ForEach(section.episodeGroups) { group in
+            episodeShelf(model, group)
+        }
+        if section.hasMoreEpisodes {
+            moreEpisodes(section)
+        }
+    }
+
+    private func sectionCount(_ section: PersonRoleListing) -> String? {
+        var parts: [String] = []
+        if section.titleTotal > 0 { parts.append(countText(section.titleTotal, "title")) }
+        if section.episodeTotal > 0 { parts.append(countText(section.episodeTotal, "episode")) }
+        return parts.isEmpty ? nil : parts.joined(separator: " · ")
+    }
+
+    /// Films and series as one wall rather than two, within a section.
     ///
     /// Splitting them was tried first and reads worse: for most people the two
-    /// sections are four posters and one, and a heading over a single card is a
-    /// heading that costs more vertical space than the thing it names. The card
-    /// already says which it is — a series shows its episode badge — and the sort
-    /// is by release, which is the order a career actually happened in.
-    @ViewBuilder
-    func titlesSection(_ model: PersonModel) -> some View {
+    /// are four posters and one, and a heading over a single card costs more
+    /// space than the thing it names. The card already says which it is — a
+    /// series shows its episode badge — and the sort is by release, which is the
+    /// order a career actually happened in.
+    func titlesGrid(_ model: PersonModel, _ section: PersonRoleListing) -> some View {
         VStack(alignment: .leading, spacing: Theme.Space.md) {
-            ShelfTitleCard(
-                title: "Films & Series",
-                subtitle: model.titleTotal > 0 ? countText(model.titleTotal, "title") : nil
-            )
             LazyVGrid(columns: columns, spacing: Theme.Space.xl) {
-                ForEach(model.titles) { entry in
+                ForEach(section.titles) { entry in
                     NavigationLink(value: DetailRoute.forEntry(entry)) {
                         PosterCard(
                             entry: entry,
@@ -105,18 +127,18 @@ extension PersonView {
                     .buttonStyle(.plain)
                     // Paged on appearance rather than on a scroll offset, so the
                     // loaded window stays bounded however prolific the person is.
-                    .task { await loadMoreTitles(model, near: entry) }
+                    .task { await loadMoreTitles(section, near: entry) }
                 }
             }
             .padding(.horizontal, Theme.Space.shelfInset)
         }
     }
 
-    private func loadMoreTitles(_ model: PersonModel, near entry: LibraryEntry) async {
-        guard model.hasMoreTitles,
-              let index = model.titles.firstIndex(where: { $0.id == entry.id }),
-              index >= model.titles.count - 12 else { return }
-        await model.loadMoreTitles()
+    private func loadMoreTitles(_ section: PersonRoleListing, near entry: LibraryEntry) async {
+        guard section.hasMoreTitles,
+              let index = section.titles.firstIndex(where: { $0.id == entry.id }),
+              index >= section.titles.count - 12 else { return }
+        await section.loadMoreTitles()
     }
 
     // MARK: - Episodes
@@ -161,7 +183,7 @@ extension PersonView {
     /// exists here. A button is also the more honest control for a run that can be
     /// hundreds long — it says there is more, and how much.
     @ViewBuilder
-    func moreEpisodes(_ model: PersonModel) -> some View {
+    func moreEpisodes(_ model: PersonRoleListing) -> some View {
         HStack {
             if model.isLoadingMoreEpisodes {
                 ProgressView()

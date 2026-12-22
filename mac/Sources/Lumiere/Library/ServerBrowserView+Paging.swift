@@ -13,6 +13,16 @@ import LumiereKit
 extension ServerBrowserView {
 
     func load() async {
+        // These pages ask for themselves. A second load of the same one means
+        // something on it was changed, and it asks again.
+        if isMusicPage {
+            if loadedKey == reloadKey { pageVersion += 1 }
+            loadedKey = reloadKey
+            (entries, total, isLoading, loadFailed) = ([], 0, false, false)
+            generation += 1
+            return
+        }
+        loadedKey = nil
         loadFailed = false
         expandedSeries = []
         favouriteOverrides = [:]
@@ -115,7 +125,8 @@ extension ServerBrowserView {
                     sortBy: scope == .tracks ? trackSort.sortBy : scope.sortBy,
                     sortOrder: scope == .tracks && !trackSortAscending
                         ? .descending : .ascending,
-                    offset: offset, limit: pageSize
+                    offset: offset, limit: pageSize,
+                    searchTerm: appliedFilter.isEmpty ? nil : appliedFilter
                 )
             } else {
                 fetched = try await repository.serverChildrenPage(

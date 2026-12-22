@@ -103,7 +103,6 @@ func (h ItemsHandler) detail(item store.Item) (jellyfin.BaseItem, error) {
 	source := mediaSource(item, streams)
 	b.MediaSources = []jellyfin.MediaSource{source}
 	b.MediaStreams = source.MediaStreams
-	b.Trickplay = trickplayFor(h.Store, item)
 	return b, nil
 }
 

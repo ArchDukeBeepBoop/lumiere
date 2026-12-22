@@ -1,10 +1,11 @@
 package store
 
 import (
-	"database/sql"
+	"errors"
 	"fmt"
 	"sort"
 	"strings"
+	"sync"
 )
 
 // Library health: the kinds of damage every past cleanup was about, counted
@@ -26,6 +27,8 @@ type HealthIssue struct {
 type HealthSample struct {
 	ID, Name, Path string
 	Parts          []HealthPart `json:",omitempty"`
+	// Library is the view the sample belongs to. See tagLibraries.
+	Library string `json:",omitempty"`
 }
 
 // HealthPart is one piece of a sample.
@@ -59,61 +62,22 @@ func (s *Store) Health() ([]HealthIssue, error) {
 			SELECT 1 FROM link l WHERE l.parent_id = item.id
 			AND NOT EXISTS (SELECT 1 FROM item c WHERE c.id = l.child_id))`},
 	}
-	var out []HealthIssue
+	asks := []func() (HealthIssue, error){}
 	for _, c := range checks {
-		issue, err := s.healthIssue(c.kind, c.where)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, issue)
+		asks = append(asks, func() (HealthIssue, error) { return s.healthIssue(c.kind, c.where) })
 	}
-	unnamed, err := s.unnamedEpisodes()
+	asks = append(asks, s.unnamedEpisodes, s.duplicateFilms, s.duplicateCopies, s.unplacedExtras,
+		s.mismatchedShows, s.duplicateCollections)
+	gapsAt := len(asks)
+	asks = append(asks, s.missingEpisodes, s.misfiledEpisodes, s.orderSuggestions, s.unlistedEpisodes, s.unplacedFiles)
+	out, err := sideBySide(asks)
 	if err != nil {
 		return nil, err
 	}
-	out = append(out, unnamed)
-	films, err := s.duplicateFilms()
-	if err != nil {
-		return nil, err
-	}
-	out = append(out, films)
-	stray, err := s.unplacedExtras()
-	if err != nil {
-		return nil, err
-	}
-	out = append(out, stray)
-	wrong, err := s.mismatchedShows()
-	if err != nil {
-		return nil, err
-	}
-	out = append(out, wrong)
-	dupes, err := s.duplicateCollections()
-	if err != nil {
-		return nil, err
-	}
-	out = append(out, dupes)
-	gaps, err := s.missingEpisodes()
-	if err != nil {
-		return nil, err
-	}
-	misfiled, err := s.misfiledEpisodes()
-	if err != nil {
-		return nil, err
-	}
-	LinkGapsToMisfiled(&gaps, misfiled)
-	orders, err := s.orderSuggestions()
-	if err != nil {
-		return nil, err
-	}
-	unlisted, err := s.unlistedEpisodes()
-	if err != nil {
-		return nil, err
-	}
-	unplaced, err := s.unplacedFiles()
-	if err != nil {
-		return nil, err
-	}
-	return append(out, gaps, misfiled, orders, unlisted, unplaced, s.driftIssue(), s.restoreIssue()), nil
+	LinkGapsToMisfiled(&out[gapsAt], out[gapsAt+1])
+	out = append(out, s.driftIssue(), s.restoreIssue())
+	s.tagLibraries(out)
+	return out, nil
 }
 
 func (s *Store) healthIssue(kind, where string) (HealthIssue, error) {
@@ -177,18 +141,6 @@ func (s *Store) unnamedEpisodes() (HealthIssue, error) {
 	return issue, rows.Err()
 }
 
-func scanSamples(rows *sql.Rows, issue *HealthIssue) error {
-	defer rows.Close()
-	for rows.Next() {
-		var sample HealthSample
-		if err := rows.Scan(&sample.ID, &sample.Name, &sample.Path); err != nil {
-			return err
-		}
-		issue.Samples = append(issue.Samples, sample)
-	}
-	return rows.Err()
-}
-
 // DismissHealth leaves one finding alone from now on: for MissingEpisodes the
 // key is the show's id. Undone by RestoreHealth.
 func (s *Store) DismissHealth(kind, key string) error {
@@ -222,4 +174,27 @@ func LinkGapsToMisfiled(gaps *HealthIssue, misfiled HealthIssue) {
 				g.Name, n, map[bool]string{true: "", false: "s"}[n == 1])
 		}
 	}
+}
+
+// healthAtOnce is how many checks read at a time: one after another they took
+// seven seconds on a quiet machine and seventeen on a busy one.
+const healthAtOnce = 3
+
+// sideBySide asks each question, a few at a time, and keeps the answers in the
+// order asked. One that fails fails the report: a missing count is not a zero.
+func sideBySide(asks []func() (HealthIssue, error)) ([]HealthIssue, error) {
+	out := make([]HealthIssue, len(asks))
+	errs := make([]error, len(asks))
+	slots := make(chan struct{}, healthAtOnce)
+	var wg sync.WaitGroup
+	for i, ask := range asks {
+		wg.Add(1)
+		slots <- struct{}{}
+		go func() {
+			defer func() { <-slots; wg.Done() }()
+			out[i], errs[i] = ask()
+		}()
+	}
+	wg.Wait()
+	return out, errors.Join(errs...)
 }

@@ -23,4 +23,10 @@ object Gestures {
         if (gesture and FORWARD != 0) add(KeyEvent.KEYCODE_DPAD_UP)
         if (gesture and BACK != 0) add(KeyEvent.KEYCODE_DPAD_DOWN)
     }
+
+    /**
+     * Whether a thumb's gesture reaches the player: in a film, the first one only brings the
+     * faded bar up (a stray tap used to pause the film as it woke the bar).
+     */
+    fun delivers(inFilm: Boolean, barUp: Boolean): Boolean = !inFilm || barUp
 }

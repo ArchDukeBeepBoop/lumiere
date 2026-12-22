@@ -57,25 +57,17 @@ public extension ItemRecord {
 
     /// Carries `contentDate` across a rebuild of this row.
     ///
-    /// `contentDate` is *derived*, not reported. For a series it is the date of its
-    /// newest episode, which only `refreshContentDates` can work out — nothing in a
-    /// server payload knows it — so rebuilding a row from JSON resets it to the
-    /// series folder's own scan date and flattens the Latest shelf back to the order
-    /// this column exists to replace.
-    ///
-    /// The sync's own pages are followed by a refresh, so they recover. Nothing else
-    /// is: `cache(items:)` alone has nine callers — search results, similar titles,
-    /// collection members, a series' episodes, a person's filmography — and every
-    /// one of them writes series rows whenever you browse. Opening a search result
-    /// was enough to undo the ranking for that show until the next sync.
-    ///
-    /// Only series carry it. For everything else `contentDate` *is* `dateCreated`,
-    /// so the freshly reported value is the authoritative one and keeping the old one
-    /// would be the bug instead.
-    ///
-    /// This is the same class of column as `libraryId` and `parentId`, which every
-    /// write path already carries by hand for the same reason.
+    /// A series' `contentDate` is the date of its newest episode, worked out by
+    /// `refreshContentDates`; no server payload holds it. Rebuilding the row from
+    /// JSON would reset it, and `cache(items:)` rebuilds series rows whenever you
+    /// browse. For anything else `contentDate` is `dateCreated`, and the fresh
+    /// value is right.
     mutating func carryContentDate(from existing: ItemRecord?) {
+        // A show the server gives no premiere keeps the first episode's date the
+        // sync worked out (`refreshReleaseDates`), for the same reason.
+        if type == JellyfinItem.ItemType.series.rawValue, premiereDate == nil, releaseDate == nil {
+            releaseDate = existing?.releaseDate
+        }
         guard type == JellyfinItem.ItemType.series.rawValue,
               let carried = existing?.contentDate else { return }
         contentDate = carried

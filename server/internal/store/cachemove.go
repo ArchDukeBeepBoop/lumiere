@@ -10,7 +10,7 @@ import (
 	"sync"
 )
 
-// Moving the pictures and previews to the folder chosen for them.
+// Moving the pictures to the folder chosen for them.
 //
 // Copied first, while the server keeps serving from where they are; then the
 // database's paths are repointed in one transaction; only then is the old
@@ -49,7 +49,7 @@ func (s *Store) RelocateCache(from, to string, log *slog.Logger) {
 		}
 		return
 	}
-	log.Info("moving pictures and previews to the chosen folder", "from", from, "to", to)
+	log.Info("moving pictures to the chosen folder", "from", from, "to", to)
 	copied, err := copyTree(from, to)
 	if err != nil {
 		log.Warn("moving pictures stopped; nothing changed, it carries on at the next start", "error", err)
@@ -79,7 +79,7 @@ func (s *Store) RelocateCache(from, to string, log *slog.Logger) {
 	if left == 0 {
 		os.RemoveAll(from)
 	}
-	log.Info("pictures and previews moved", "files", copied, "pictures", rows, "to", to, "old folder cleared", left == 0)
+	log.Info("pictures moved", "files", copied, "pictures", rows, "to", to, "old folder cleared", left == 0)
 }
 
 // copyTree copies every file under from into to, skipping any already there

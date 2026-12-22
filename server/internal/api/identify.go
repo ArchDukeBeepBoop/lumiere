@@ -53,12 +53,14 @@ type identifyRequest struct {
 //
 // An allowlist because this is the one place the server makes an outbound
 // request to a URL that arrived in a request body. The client only ever produces
-// these two, and without the list a mistake — or anything that ever reaches this
+// these, and without the list a mistake — or anything that ever reaches this
 // endpoint by another route — could ask the server to fetch an address inside
 // the network it is running on and report what came back.
 var artworkHosts = map[string]bool{
 	"image.tmdb.org":       true,
 	"artworks.thetvdb.com": true,
+	// TVmaze's posters, for a show identified there. See the app's ProviderSearch+TVmaze.
+	"static.tvmaze.com": true,
 }
 
 // Apply is POST /Items/RemoteSearch/Apply/{itemId}.
@@ -104,6 +106,9 @@ func (h IdentifyHandler) Apply(w http.ResponseWriter, r *http.Request) {
 	if tmdb := req.ProviderIds["Tmdb"]; tmdb != "" {
 		h.enrichSeason(r.Context(), itemID, tmdb, req.ProviderIds["TmdbSeason"])
 	}
+
+	// A show: its backdrop and seasons follow the new match. See reArtShow.
+	h.reArtShow(r.Context(), itemID, req.ProviderIds["Tmdb"])
 
 	h.Log.Info("identified", "item", itemID, "provider", req.SearchProviderName)
 	w.WriteHeader(http.StatusNoContent)

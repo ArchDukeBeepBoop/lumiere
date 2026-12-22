@@ -60,6 +60,8 @@ func queryFrom(v url.Values) store.Query {
 	q.SortBy = splitList(get("SortBy"))
 	q.Filters = splitList(get("Filters"))
 	q.PersonIDs = normalizeAll(splitList(get("PersonIds")))
+	// Jellyfin's name for "only as these kinds of credit". See store.personClause.
+	q.PersonTypes = splitList(get("PersonTypes"))
 	// Three names for one question in Jellyfin's API; answered the same way.
 	for _, key := range []string{"ArtistIds", "AlbumArtistIds", "ContributingArtistIds"} {
 		q.ArtistIDs = append(q.ArtistIDs, normalizeAll(splitList(get(key)))...)
@@ -68,6 +70,8 @@ func queryFrom(v url.Values) store.Query {
 	// Pipe-separated, alone among the list parameters, because genre names
 	// contain commas. Jellyfin's inconsistency, and it has to be matched exactly.
 	q.Genres = splitOn(get("Genres"), "|")
+	// Tags too, as Jellyfin does: a tag page lists what shares one (level 19).
+	q.Tags = splitOn(get("Tags"), "|")
 	for _, y := range splitList(get("Years")) {
 		if n, err := strconv.Atoi(y); err == nil {
 			q.Years = append(q.Years, n)

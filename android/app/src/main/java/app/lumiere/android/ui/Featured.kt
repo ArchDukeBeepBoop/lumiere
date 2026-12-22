@@ -86,7 +86,7 @@ fun Featured(state: AppState, pool: List<Item>) {
             val item = picks[page]
             // Clipped, so the drift never spills past the banner's edge or onto the next page.
             Box(Modifier.fillMaxSize().clipToBounds().clickable(remember { MutableInteractionSource() }, null) { state.push(Screen.Detail(item.id)) }) {
-                AsyncImage(server.imageUrl(item.id, "Backdrop", item.backdropTag, 1600), null,
+                AsyncImage(server.imageUrl(item.id, "Backdrop", item.backdropTag, 1920), null,
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.matchParentSize().graphicsLayer { scaleX = zoom; scaleY = zoom })
                 // Dark under the status bar, then clear, then a long fall into the page's black.

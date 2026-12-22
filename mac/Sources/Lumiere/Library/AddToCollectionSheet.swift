@@ -32,7 +32,7 @@ struct AddToCollectionSheet: View {
             if isLoading {
                 ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
             } else if collections.isEmpty {
-                Text("No collections yet — create one above.")
+                Text("No collections yet. Create one above.")
                     .font(Theme.Font.caption)
                     .foregroundStyle(Theme.Palette.textMuted)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)

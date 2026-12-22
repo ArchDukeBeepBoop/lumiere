@@ -34,6 +34,8 @@ struct DetailHeroHeader: View {
         = Preference.showsOriginalTitle.defaultValue
     @AppStorage(Preference.leadsWithProgress.name) var leadsWithProgress
         = Preference.leadsWithProgress.defaultValue
+    @AppStorage(Preference.synopsisUnderStills.name) var synopsisUnderStills
+        = Preference.synopsisUnderStills.defaultValue
     let onPlay: () -> Void
     let onToggleWatched: () async -> Void
     let onToggleFavourite: () async -> Void
@@ -213,10 +215,9 @@ struct DetailHeroHeader: View {
                     alignment: .bottomLeading
                 )
         } else {
-            Text(FolderTitle.title(
-                for: artEntry, style: titleStyle, folderLibraryIds: folderLibraryIds
-            ))
+            Text(HeadingTitle.title(for: artEntry, folderLibraryIds: folderLibraryIds))
                 .font(Theme.Font.detailTitle)
+                .textCase(.uppercase)
                 .foregroundStyle(Theme.Palette.onArtworkText)
                 .lineLimit(3)
                 .minimumScaleFactor(0.6)
@@ -231,8 +232,13 @@ struct DetailHeroHeader: View {
             // episode has none until the naming pass reaches it, and a hero
             // with no text under a raw filename read as a page with nothing to
             // say — when the show had a synopsis all along.
-            if let overview = [hero.item.overview, artEntry.item.overview]
-                .compactMap({ $0 }).first(where: { !$0.isEmpty }) {
+            //
+            // With the synopsis under each still, the backdrop is the show's: its
+            // own synopsis first, the episode's only where the show has none.
+            if let overview = HeroSynopsis.text(
+                episode: hero.item.overview, show: artEntry.item.overview,
+                isSeriesPage: hero.id != artEntry.id, showsFirst: synopsisUnderStills
+            ) {
                 ExpandableText(text: overview, collapsedLines: 3)
             }
 

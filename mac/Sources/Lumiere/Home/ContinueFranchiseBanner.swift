@@ -1,7 +1,7 @@
 import SwiftUI
 import LumiereKit
 
-/// The Continue banner: the franchise's key art across the row, "Continue
+/// The Continue banner: the next title's backdrop across the row, "Continue
 /// Monogatari" over it, and the next title to watch. A press opens that
 /// title's page; the collection's name opens the collection.
 struct ContinueFranchiseBanner: View {
@@ -62,13 +62,20 @@ struct ContinueFranchiseBanner: View {
         .accessibilityLabel("Continue \(banner.collectionName): \(banner.next.item.name), \(detail)")
     }
 
-    /// The collection's key art, else the next title's own backdrop.
+    /// The next title's own backdrop, else the collection's. See `BannerArt`.
     private var art: ImageRequest? {
-        if let collection = banner.collection, let tag = collection.item.backdropTag {
+        let collectionTag = banner.collection?.item.backdropTag
+        switch BannerArt.choose(nextHasBackdrop: banner.next.item.backdropTag != nil,
+                                collectionHasBackdrop: collectionTag != nil) {
+        case .next:
+            return .backdrop(for: banner.next, serverURL: serverURL, width: 1200, scale: scale)
+        case .collection:
+            guard let collection = banner.collection, let tag = collectionTag else { return nil }
             return ImageRequest(serverURL: serverURL, itemId: collection.id, kind: .backdrop, tag: tag,
                                 displayWidth: 1200, aspectRatio: 16 / 9, screenScale: scale)
+        case nil:
+            return nil
         }
-        return .backdrop(for: banner.next, serverURL: serverURL, width: 1200, scale: scale)
     }
 
     private var detail: String {

@@ -30,17 +30,18 @@ import androidx.compose.foundation.layout.fillMaxWidth
 @Composable
 fun TheaterCaptions() {
     val lines = Theater.cues.mapNotNull { it.text?.toString()?.trim()?.takeIf { t -> t.isNotEmpty() } }
-    // Picture subtitles (a Blu-ray's PGS, a DVD's VobSub) have no text, only a bitmap: shown as they are.
-    val pictures = Theater.cues.mapNotNull { it.bitmap }
+    // Picture subtitles (a Blu-ray's PGS, a DVD's VobSub) have no text, only a bitmap: shown as they are, at their own size.
+    val pictures = Theater.cues.filter { it.bitmap != null }
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Bottom) {
-            pictures.forEach { b ->
+            pictures.forEach { cue ->
+                val b = cue.bitmap ?: return@forEach
                 androidx.compose.foundation.Image(b.asImageBitmap(), null,
-                    Modifier.fillMaxWidth(0.8f).aspectRatio(b.width.toFloat() / b.height.coerceAtLeast(1)))
+                    Modifier.fillMaxWidth(CaptionStyle.pictureWidth(cue.size)).aspectRatio(b.width.toFloat() / b.height.coerceAtLeast(1)))
             }
             // The player's own Size and Look (Subtitles › Style), as the window's captions take them.
             val prefs = app.lumiere.android.OpenApp.state?.settings
-            val size = listOf(24f, 30f, 36f, 42f)[(prefs?.subtitleSize ?: 1).coerceIn(0, 3)]
+            val size = CaptionStyle.size(prefs?.subtitleSize)
             val look = prefs?.subtitleStyle ?: 0
             lines.forEach { line ->
                 Text(line, textAlign = TextAlign.Center, color = Color(0xFFF3F4FA),
@@ -50,4 +51,19 @@ fun TheaterCaptions() {
             }
         }
     }
+}
+
+/** The room's captions at the player's own Subtitles › Size: Small, Medium, Large, Extra Large. Pure, so it's tested. */
+object CaptionStyle {
+    val SIZES = listOf(24f, 30f, 36f, 42f)
+    fun size(setting: Int?): Float = SIZES[(setting ?: 1).coerceIn(0, SIZES.lastIndex)]
+
+    /**
+     * How much of the captions' strip a picture subtitle takes across: its own share of the film's width
+     * (Cue.size, as Media3 reads it from a PGS or VobSub), the strip being [TheaterGeometry.CAPTIONS_SHARE]
+     * of the film's. Every one used to take 0.8 of the strip, so a line a third of the film wide came out
+     * more than twice its size, soft, and taller than the strip, its top cut off.
+     */
+    fun pictureWidth(cueSize: Float): Float =
+        if (cueSize <= 0f || cueSize.isNaN()) 0.8f else (cueSize / TheaterGeometry.CAPTIONS_SHARE).coerceIn(0.05f, 1f)
 }

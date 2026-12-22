@@ -15,7 +15,7 @@ extension HomeModel {
         // Furniture, never empty and never counted. See `HomeSection.isShelf`.
         case .spotlight, .quickLinks, .libraries:
             return false
-        case .continueWatching: return resume.isEmpty
+        case .continueWatching: return resume.isEmpty && leftAWhile.isEmpty
         case .genres: return genreCards.isEmpty
         case .nextUp: return nextUpEntries.isEmpty
         case .finishSeason: return mergesUpNext || finishSeason.isEmpty

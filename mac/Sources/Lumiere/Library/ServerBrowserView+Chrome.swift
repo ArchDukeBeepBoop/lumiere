@@ -39,6 +39,14 @@ extension ServerBrowserView {
             // that cannot edit is a broken promise.
             // Tracks and playlist rows only: selecting artists or albums to add to
             // a playlist would add containers, which Jellyfin expands unpredictably.
+            if let genre = openGenre, let app {
+                Button { Task { await app.playRadio(.genre(genre), named: genre) } } label: {
+                    Label("Radio", systemImage: "dot.radiowaves.left.and.right")
+                }
+                .buttonStyle(.plain)
+                .foregroundStyle(Theme.Palette.accent)
+                .labelledHelp("Play a station of \(genre)")
+            }
             if offersMusicActions, !entries.isEmpty {
                 Button { selection.isActive ? selection.end() : selection.begin() } label: {
                     Image(systemName: selection.isActive
@@ -48,6 +56,16 @@ extension ServerBrowserView {
                 .foregroundStyle(selection.isActive
                                  ? Theme.Palette.accent : Theme.Palette.textSecondary)
                 .labelledHelp("Select several and act on all of them")
+            }
+
+            // The Playlists page itself: bring one in from VLC.
+            if isPlaylist, path.isEmpty, let app {
+                Button { app.choosePlaylistToImport() } label: {
+                    Label("Import…", systemImage: "square.and.arrow.down")
+                }
+                .buttonStyle(.plain)
+                .foregroundStyle(Theme.Palette.accent)
+                .labelledHelp("Import a VLC playlist (.xspf, .m3u, .pls) as a playlist of your library's titles")
             }
 
             if isPlaylist, !playlistEntryIds.isEmpty {
@@ -70,6 +88,9 @@ extension ServerBrowserView {
         }
         .font(Theme.Font.body)
         .lineLimit(1)
+        .onReceive(NotificationCenter.default.publisher(for: .playlistsChanged)) { _ in
+            if isPlaylist, path.isEmpty { Task { await load() } }
+        }
         .padding(.horizontal, Theme.Space.lg)
         .padding(.vertical, Theme.Space.md)
     }

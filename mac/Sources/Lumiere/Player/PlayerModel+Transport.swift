@@ -121,7 +121,9 @@ extension PlayerModel {
     /// but the file stays loaded. Stopping it there left nothing to show when
     /// you skipped back from the end — a black picture until reopened.
     func finish(markPlayed: Bool = false, stopEngine: Bool = true) async {
-        guard didStart, let mediaSourceId else {
+        // Before anything awaits: a start still loading checks this.
+        if stopEngine { isClosed = true }
+        guard didStart else {
             if stopEngine { await engine?.stop() }
             return
         }
@@ -135,7 +137,6 @@ extension PlayerModel {
             position: finalPosition, duration: duration,
             outroStarts: segments.filter { $0.isOutro && $0.isWellFormed }.map { ($0.start, $0.end) },
             floorMinutes: Preference.creditsWindowMinutes.value))
-        if markPlayed { try? await client.markPlayed(itemId: itemId, played: true) }
 
         // Locally first, and that ordering is the whole point of this comment.
         //
@@ -151,6 +152,16 @@ extension PlayerModel {
             positionSeconds: markPlayed ? 0 : finalPosition,
             played: markPlayed ? true : nil
         )
+        // A file on this Mac has no server half. Nor does anything without a
+        // media source — nothing to report it against.
+        guard PlaybackSave.plan(started: true, itemId: itemId, mediaSourceId: mediaSourceId).server,
+              let mediaSourceId else {
+            if stopEngine { didStart = false }
+            return
+        }
+        // After the local write, for the reason above: this can block on a
+        // sleeping server too, and it used to sit in front of the save.
+        if markPlayed { try? await client.markPlayed(itemId: itemId, played: true) }
 
         try? await client.reportPlaybackStopped(
             itemId: itemId,

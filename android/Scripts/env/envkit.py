@@ -181,24 +181,31 @@ def cylinder(name, x, z, r, y0, y1, mat=None, segments=24, cap=True):
     return _finish(o, mat, 0, 0, True)
 
 
-def pleated(name, x0, x1, y0, y1, z, depth, folds, mat=None, steps=8, rows=6, sway=0.0):
-    """A curtain hanging in [folds] folds in front of z (toward you), a little fuller at its foot by [sway]."""
+def pleated(name, x0, x1, y0, y1, z, depth, folds, mat=None, steps=8, rows=6, sway=0.0, swags=0, sag=0.0):
+    """A curtain hanging in [folds] folds in front of z (toward you), a little fuller at its foot by [sway].
+    Festooned with [swags]: its foot gathered up at that many points and falling [sag] in scallops between
+    them, less so higher up. Its UVs run across (u) and up from the foot (v), so a trim can follow the hem."""
     me = bpy.data.meshes.new(name)
     bm = bmesh.new()
+    uv = bm.loops.layers.uv.new("UVMap")
     n = folds * steps
     grid = []
     for j in range(rows + 1):
-        y = y0 + (y1 - y0) * j / rows
-        k = 1.0 + sway * (1 - j / rows)
+        t = j / rows
+        k = 1.0 + sway * (1 - t)
         row = []
         for i in range(n + 1):
-            x = x0 + (x1 - x0) * i / n
-            dz = depth * k * 0.5 * (1 - math.cos(2 * math.pi * folds * i / n))
-            row.append(bm.verts.new(P(x, y, z - dz)))
+            u = i / n
+            x = x0 + (x1 - x0) * u
+            drop = sag * (1 - t) ** 1.5 * math.sin(math.pi * ((swags * u) % 1.0)) ** 2 if swags else 0.0
+            dz = depth * k * 0.5 * (1 - math.cos(2 * math.pi * folds * u))
+            row.append((bm.verts.new(P(x, y0 + (y1 - y0) * t - drop, z - dz)), (u, t)))
         grid.append(row)
     for j in range(rows):
         for i in range(n):
-            bm.faces.new((grid[j][i], grid[j][i + 1], grid[j + 1][i + 1], grid[j + 1][i]))
+            quad = (grid[j][i], grid[j][i + 1], grid[j + 1][i + 1], grid[j + 1][i])
+            f = bm.faces.new([v for v, _ in quad])
+            for loop, (_, coords) in zip(f.loops, quad): loop[uv].uv = coords
     bm.to_mesh(me); bm.free()
     o = bpy.data.objects.new(name, me)
     bpy.context.collection.objects.link(o)
@@ -627,8 +634,9 @@ def plain_materials(path):
     open(path, 'wb').write(struct.pack('<4sII', magic, ver, 20 + len(js) + len(rest)) + struct.pack('<II', len(js), ctype) + js + rest)
 
 
-def pano_sky(sky, yaw_deg=0.0):
-    """The world seen by the camera as [sky] (an equirect picture, its middle ahead); the light stays the scene's own."""
+def pano_sky(sky, yaw_deg=0.0, roll_deg=0.0):
+    """The world seen by the camera as [sky] (an equirect picture, its middle ahead); the light stays the scene's own.
+    [roll_deg] banks it about the line ahead: positive lowers what's on your left (the station's planet rising there)."""
     w = bpy.context.scene.world
     nt = w.node_tree
     bg = nt.nodes["Background"]
@@ -636,6 +644,7 @@ def pano_sky(sky, yaw_deg=0.0):
     tex = nt.nodes.new("ShaderNodeTexEnvironment"); tex.image = bpy.data.images.load(sky)
     co = nt.nodes.new("ShaderNodeTexCoord"); mp = nt.nodes.new("ShaderNodeMapping")
     mp.inputs["Rotation"].default_value[2] = math.radians(yaw_deg)
+    mp.inputs["Rotation"].default_value[1] = math.radians(roll_deg)
     nt.links.new(co.outputs["Generated"], mp.inputs["Vector"]); nt.links.new(mp.outputs["Vector"], tex.inputs["Vector"])
     seen = nt.nodes.new("ShaderNodeBackground"); nt.links.new(tex.outputs["Color"], seen.inputs["Color"])
     lp = nt.nodes.new("ShaderNodeLightPath"); mix = nt.nodes.new("ShaderNodeMixShader")
@@ -646,8 +655,9 @@ def pano_sky(sky, yaw_deg=0.0):
 
 def lights_down(level):
     """The house lights down to [level] for a film: every light and lamp face dimmed, the sky with them;
-    what stays lit (glow: — an exit sign, a step light) stays as it is."""
-    for l in bpy.data.lights: l.energy *= level
+    what stays lit (glow: — an exit sign, a step light, a fire and the light it throws) stays as it is."""
+    for l in bpy.data.lights:
+        if not l.name.startswith("glow:"): l.energy *= level
     for m in bpy.data.materials:
         if m.name.startswith("lamp:") and m.node_tree:
             for n in m.node_tree.nodes:
@@ -702,8 +712,29 @@ def see_through_near(near, eye, seat=None):
     bpy.context.scene.cycles.transparent_max_bounces = 16
 
 
+DRAWN = {}
+
+
+def drawn_screen(width, height, middle, face):
+    """The room's own screen as built (seat frame: its size, its middle's height, its face's z). A 360 picture
+    writes it as seen from where it is taken to PANO_SCREEN_OUT: the numbers the app's film screen must match
+    (Place.Drawn, checked by StereoRoomTest), so the film sits on the drawn screen, flat on its wall, and not
+    hung in front of it (the user's words, 2026-11-15)."""
+    DRAWN.update(width=width, height=height, middle=middle, face=face)
+
+
 def panorama(at, aim, path, res=(6144, 3072), samples=96):
-    """A 360° picture from [at] (equirect, its middle toward [aim] levelled), as the Quest shows a room round you."""
+    """A 360° picture from [at] (equirect, its middle toward [aim] levelled), as the Quest shows a room round you.
+    PANO_DRY: only the drawn screen's numbers (PANO_SCREEN_OUT), no picture."""
+    screen_out = os.environ.get("PANO_SCREEN_OUT")
+    if screen_out and DRAWN:
+        with open(screen_out, "w") as f:
+            f.write("# The room's drawn screen from the picture's eye (Scripts/env, drawn_screen): Place.Drawn\n")
+            f.write("width=%.4f\nheight=%.4f\ndistance=%.4f\naboveEyes=%.4f\n" % (
+                DRAWN["width"], DRAWN["height"], DRAWN["face"] - at[2], DRAWN["middle"] - at[1]))
+    if os.environ.get("PANO_DRY"):
+        log("dry run: the drawn screen's numbers only")
+        return
     from mathutils import Vector
     cam = bpy.data.cameras.new("pano"); cam.type = 'PANO'
     try:
@@ -721,7 +752,33 @@ def panorama(at, aim, path, res=(6144, 3072), samples=96):
     s = bpy.context.scene
     s.camera = o
     s.render.resolution_x, s.render.resolution_y = res
+    if os.environ.get("PANO_STEREO"):
+        # One picture per eye, the left above the right (the Quest's StereoMode.UpDown): a flat 360 picture
+        # reads as far off to both eyes, so near things in it read as huge (the cabin's "gigantified"
+        # furniture). Eyes 64 mm apart turning round the middle (omnidirectional stereo), merged into one
+        # toward straight up and down, where no pair of eyes can be right for every way you face.
+        s.render.use_multiview = True
+        s.render.views_format = 'STEREO_3D'
+        cam.stereo.convergence_mode = 'PARALLEL'
+        cam.stereo.interocular_distance = 0.064
+        cam.stereo.use_spherical_stereo = True
+        cam.stereo.use_pole_merge = True
+        cam.stereo.pole_merge_angle_from = math.radians(60)
+        cam.stereo.pole_merge_angle_to = math.radians(75)
+        s.render.image_settings.views_format = 'STEREO_3D'
+        s.render.image_settings.stereo_3d_format.display_mode = 'TOPBOTTOM'
+        s.render.image_settings.stereo_3d_format.use_squeezed_frame = False
+    border = os.environ.get("PANO_BORDER")
+    if border:
+        # Only a patch (x0,y0,x1,y1 as shares of the picture, from its bottom left): grain or the
+        # denoiser judged on the stars in a minute, not on the whole picture in an hour.
+        s.render.use_border = True; s.render.use_crop_to_border = True
+        s.render.border_min_x, s.render.border_min_y, s.render.border_max_x, s.render.border_max_y = (float(v) for v in border.split(","))
     s.cycles.samples = samples
+    if os.environ.get("PANO_DENOISE"):
+        # Fewer samples, the grain taken out after: a pair is two pictures' work.
+        s.cycles.use_denoising = True
+        s.cycles.denoiser = 'OPENIMAGEDENOISE'
     s.cycles.use_adaptive_sampling = True
     s.cycles.adaptive_threshold = float(os.environ.get("PANO_NOISE", "0.03"))
     s.render.image_settings.file_format = 'JPEG'; s.render.image_settings.quality = 90
@@ -731,18 +788,31 @@ def panorama(at, aim, path, res=(6144, 3072), samples=96):
     log("panorama", os.path.basename(path), "in %.0fs" % (time.time() - t))
 
 
+_PREVIEW_DARK = False
+_PREVIEW_SKY = False
+
+
 def preview(at, aim, path, res=(1280, 720), samples=48, lens=18):
     """A Cycles picture from [at] looking at [aim] (seat frame): how the place looks before baking.
     With PANO=<view> set, that one view is made a 360° picture instead (PANO_OUT, PANO_SKY) and the script ends."""
     want = os.environ.get("PANO")
     if want:
         if not os.path.basename(path).startswith(want): return
-        if os.environ.get("PANO_SKY"): pano_sky(os.environ["PANO_SKY"], float(os.environ.get("PANO_SKY_YAW", "0")))
+        if os.environ.get("PANO_SKY"): pano_sky(os.environ["PANO_SKY"], float(os.environ.get("PANO_SKY_YAW", "0")),
+                                                         float(os.environ.get("PANO_SKY_ROLL", "0")))
         if os.environ.get("PANO_DARK"): lights_down(float(os.environ["PANO_DARK"]))
         w, h = (int(v) for v in os.environ.get("PANO_RES", "6144x3072").split("x"))
         panorama(at, aim, os.environ["PANO_OUT"], (w, h), int(os.environ.get("PANO_SAMPLES", "96")))
         import sys as _s; _s.exit(0)
     from mathutils import Vector
+    global _PREVIEW_DARK, _PREVIEW_SKY
+    # A look as the 360 picture will have it: its sky (PANO_SKY), lights down (PANO_DARK), denoised (PANO_DENOISE).
+    if os.environ.get("PANO_SKY") and not _PREVIEW_SKY:
+        pano_sky(os.environ["PANO_SKY"], float(os.environ.get("PANO_SKY_YAW", "0")), float(os.environ.get("PANO_SKY_ROLL", "0")))
+        _PREVIEW_SKY = True
+    if os.environ.get("PANO_DARK") and not _PREVIEW_DARK:
+        lights_down(float(os.environ["PANO_DARK"])); _PREVIEW_DARK = True
+    if os.environ.get("PREVIEW_SAMPLES"): samples = int(os.environ["PREVIEW_SAMPLES"])
     cam = bpy.data.cameras.new("preview"); cam.lens = lens
     o = bpy.data.objects.new("preview", cam)
     bpy.context.collection.objects.link(o)
@@ -754,7 +824,7 @@ def preview(at, aim, path, res=(1280, 720), samples=48, lens=18):
     s.camera = o
     s.render.resolution_x, s.render.resolution_y = res
     s.cycles.samples = samples
-    s.cycles.use_denoising = False
+    s.cycles.use_denoising = bool(os.environ.get("PANO_DENOISE"))
     s.render.filepath = path
     bpy.ops.render.render(write_still=True)
     s.cycles.use_denoising = False

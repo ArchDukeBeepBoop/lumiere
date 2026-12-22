@@ -188,7 +188,8 @@ class Server(val baseUrl: String, private val deviceId: String, var token: Strin
     /** An image URL; images need the token too, which the image loader adds. */
     fun imageUrl(itemId: String, kind: String, tag: String?, maxWidth: Int): String =
         url("Items/$itemId/Images/$kind", mapOf("tag" to tag, "maxWidth" to "${app.lumiere.android.Device.artWidth(maxWidth)}",
-            "quality" to if (app.lumiere.android.Device.lowMemory) "80" else "85")).toString()
+            // The TV is looked at closely on a big picture: 90, where compression stops showing.
+            "quality" to when { app.lumiere.android.Flavor.tv -> "90"; app.lumiere.android.Device.lowMemory -> "80"; else -> "85" })).toString()
 
     companion object {
         const val FIELDS = "Overview,Genres,MediaSources,MediaStreams,Chapters,ParentId,DateCreated"

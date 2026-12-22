@@ -156,7 +156,8 @@ func (e *Enricher) Enrich(ctx context.Context, item Pending) (bool, error) {
 	if err := e.apply(item, details); err != nil {
 		return false, err
 	}
-	if details.PosterPath != "" {
+	if details.PosterPath != "" && store.PosterWins(
+		e.Store.CurrentPosterSource(item.ID), store.SourceTMDB, e.Store.PosterPreference()) {
 		// Best-effort, and after the text: a title named without its poster is
 		// a success with a gap, and failing the whole thing would undo the
 		// naming that already worked.

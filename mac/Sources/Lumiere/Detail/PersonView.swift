@@ -51,6 +51,8 @@ struct PersonView: View {
     /// The shared right-click menu. See `EntryActionState`.
     @State var entryActions = EntryActionState()
     @Environment(AppModel.self) var app: AppModel?
+    /// The titles' order, per room. Not private: the header draws the control.
+    @AppStorage(FilterSort.personKey) var storedSort = FilterSort.personDefault.storage
 
     /// Not private: PersonView+Sections.swift builds the menus, and Swift's `private`
     /// is file-scoped.
@@ -81,7 +83,10 @@ struct PersonView: View {
             refreshRow: { id in await model?.refreshRow(id: id) }
         ))
         .task {
-            let model = model ?? PersonModel(personId: route.id, repository: repository)
+            let model = model ?? PersonModel(
+                personId: route.id, repository: repository,
+                sort: FilterSort(storage: storedSort, fallback: .personDefault)
+            )
             self.model = model
             await model.load()
         }
@@ -103,14 +108,10 @@ struct PersonView: View {
                     empty(model)
                 }
             } else {
-                if !model.titles.isEmpty {
-                    titlesSection(model)
-                }
-                ForEach(model.episodeGroups) { group in
-                    episodeShelf(model, group)
-                }
-                if model.hasMoreEpisodes {
-                    moreEpisodes(model)
+                // "Appears in" first — films, shows and short appearances —
+                // then whatever they made. See `PersonRole`.
+                ForEach(model.sections) { section in
+                    roleSection(model, section)
                 }
             }
         }

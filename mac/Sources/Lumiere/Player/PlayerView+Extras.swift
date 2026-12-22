@@ -5,11 +5,14 @@ import LumiereKit
 extension PlayerView {
     func performExtra(_ command: PlayerCommand, _ model: PlayerModel) {
         switch command {
+        case .skipButton(let forward):
+            Task { await model.skip(by: SkipInterval.offset(SkipInterval.current, forward: forward)) }
         case .episode(let forward):
             if let entry = forward ? model.nextEpisode : model.previousEpisode { play(entry) }
         case .nudgeSpeed(let delta): Task { await model.nudgeSpeed(delta) }
         case .toggleFlip(let horizontal): Task { await model.toggleFlip(horizontal: horizontal) }
         case .screenshot: Task { await model.saveScreenshot() }
+        case .pictureInPicture: togglePictureInPicture()
         case .copyFrame: Task { await model.copyFrame() }
         case .nudgeAudioDelay(let direction):
             Task {
@@ -31,5 +34,17 @@ extension PlayerView {
         case .setAudioDevice(let device): Task { await model.setAudioDevice(device) }
         default: break
         }
+    }
+
+    // MARK: - Picture in Picture
+
+    /// The floating window for every file, whichever engine plays it. See
+    /// `PictureInPicture`.
+    func togglePictureInPicture() {
+        let floating = PictureInPicture.shared
+        if floating.isActive { floating.returnToPlayer(); return }
+        guard let model else { return }
+        if MiniPlayer.isOn { MiniPlayer.toggle() }
+        floating.start(model: model)
     }
 }

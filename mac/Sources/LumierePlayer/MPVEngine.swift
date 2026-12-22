@@ -5,18 +5,22 @@ import LumiereKit
 
 /// The libmpv engine — the one that plays most of a real library.
 ///
-/// Renders through libmpv's OpenGL render API into an `NSOpenGLView`, which is
-/// the only embedding path libmpv supports on macOS. See `MPVVideoView` for why
+/// Draws with Metal by default — mpv renders into `MPVHostView` itself — or,
+/// by choice, through libmpv's OpenGL render API into an `NSOpenGLView`. See
+/// `MPVHostView`, and `MPVVideoView` for why
 /// the simpler-looking `wid` approach silently produces no frames.
 @MainActor
 public final class MPVEngine: PlayerEngine {
 
-    public let view: MPVVideoView
+    public let view: MPVHostView
 
     // Internal rather than private so the C bridge in MPVBridge.swift can reach
     // them; the split is for readability, not encapsulation.
     var handle: OpaquePointer?
     var eventPump: Thread?
+    /// The renderer being closed, for the event thread: the handle may only be
+    /// destroyed once its render context is freed. See `MPVRenderer.stop`.
+    let closing = ClosingRenderer()
 
     var cachedDuration: Double = 0
     var cachedPosition: Double = 0
@@ -28,11 +32,19 @@ public final class MPVEngine: PlayerEngine {
     /// agree on what full volume means.
     var cachedBoost: Double = 100
     var cachedMuted = false
+    /// Audio filter labels currently on. See `AudioFilterPlan`.
+    var activeAudioFilters: Set<String> = []
     /// Seeks waiting for mpv to report the frame they landed on, by ticket.
     /// See `seek(to:precise:)`.
     var seekWaiters: [Int: CheckedContinuation<Void, Never>] = [:]
     var seekTicket = 0
     var cachedAmbientMode = false
+    /// Drops per stretch, zeroed at each file. See `FrameDropLedger`.
+    var frameDrops = FrameDropLedger()
+    /// Which load the smoothness sampler belongs to: one sampler per file, not
+    /// one per press of Play.
+    var loadSerial = 0
+    var sampledSerial = -1
     /// What the picture's software filters need: a flip, deinterlacing. Kept so
     /// either can be changed without undoing the other. See `applyVideoFilters`.
     var cachedFlip: (horizontal: Bool, vertical: Bool) = (false, false)
@@ -43,7 +55,7 @@ public final class MPVEngine: PlayerEngine {
     public var onError: ((Error) -> Void)?
 
     public init() {
-        view = MPVVideoView()
+        view = MPVHostView(metal: Preference.metalVideo.value, offMain: Preference.videoOffMain.value)
     }
 
     // MARK: - State
@@ -118,7 +130,13 @@ public final class MPVEngine: PlayerEngine {
                 Diagnostics.log("[mpv] following \(request.linkedFiles.count) linked segment(s)")
             }
         }
+        // Cleared so the picture check can tell when *this* file has opened:
+        // the next episode in the same player otherwise looked open at once.
+        cachedDuration = 0
         command(["loadfile", request.url.absoluteString, "replace"])
+        loadSerial += 1
+        frameDrops.reset(dropped: await intProperty("frame-drop-count") ?? 0,
+                         delayed: await intProperty("vo-delayed-frame-count") ?? 0)
 
         if let index = request.preferredAudioTrack {
             setProperty("aid", String(index))

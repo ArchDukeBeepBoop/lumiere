@@ -12,8 +12,13 @@ extension AppModel {
     /// Plays what was opened. Files that arrive before the library is ready —
     /// a double-click in Finder is what launched the app — wait in `OpenInbox`
     /// and are played by `openPending()` once it is.
-    func open(_ urls: [URL]) {
+    /// `asking`: a playlist file on its own is offered for import first.
+    func open(_ urls: [URL], asking: Bool = true) {
         guard !urls.isEmpty else { return }
+        if asking, urls.count == 1, let url = urls.first, VLCPlaylist.isImportable(url) {
+            PlaylistImportPrompt.shared.url = url
+            return
+        }
         guard let repository else {
             OpenInbox.shared.pending += urls
             return
@@ -24,11 +29,19 @@ extension AppModel {
                 do {
                     if StreamPlaylist.isStream(url) || StreamPlaylist.isPlaylist(url) {
                         ids += try await repository.openStream(url)
+                    } else if let titled = try? await repository.libraryItemId(forFile: url) {
+                        // The server has this file: play it as that title.
+                        ids.append(titled)
                     } else {
                         ids += try await repository.openLocal([url])
                     }
-                    if url.isFileURL { NSDocumentController.shared.noteNewRecentDocumentURL(url) }
-                    OpenRecents.note(url)
+                    // Not in the room, and not with Remember Recent Files off: macOS's
+                    // Recent Items is outside the window. See `RoomExposure`.
+                    if RoomExposure.recordsRecentFile(remembers: Preference.remembersRecentFiles.value,
+                                                      inRoom: isShowingPrivateLibraries) {
+                        if url.isFileURL { NSDocumentController.shared.noteNewRecentDocumentURL(url) }
+                        OpenRecents.note(url)
+                    }
                 } catch {
                     report("Couldn’t open \(url.lastPathComponent): \(ConnectionState.message(for: error))", actionTitle: "")
                 }
@@ -45,7 +58,12 @@ extension AppModel {
                     if let entry = try? await repository.entry(id: id) { PlayQueue.shared.add([entry]) }
                 }
             }
-            nowPlayingItemId = first
+            // A video already up is replaced in place, as every player does —
+            // see `OpenRouting`.
+            switch OpenRouting.route(opened: first, playing: nowPlayingItemId, previous: playbackReplacement) {
+            case .start(let id): nowPlayingItemId = id
+            case .replace(let request): playbackReplacement = request
+            }
         }
     }
 

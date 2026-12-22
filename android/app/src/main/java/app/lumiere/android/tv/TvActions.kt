@@ -172,6 +172,10 @@ fun TvActions(state: AppState) {
                             state.settings.watchlist = if (item.id in w) w - item.id else listOf(item.id) + w
                         }
                         "notinterested" -> act("You won't see it on Home.") { state.settings.notInterested = state.settings.notInterested + item.id }
+                        "pin" -> act(if (item.id in state.settings.pinnedCollections) "Off Home." else "On Home, as a row of its own.") {
+                            val p = state.settings.pinnedCollections
+                            state.settings.pinnedCollections = if (item.id in p) p - item.id else p + item.id
+                        }
                         "playlist" -> page = Page.Playlist
                         "collection" -> page = Page.Collection
                         "download" -> act("Downloading — see Downloads.") {
@@ -230,6 +234,7 @@ private fun Menu(state: AppState, item: Item, pick: (String) -> Unit) {
         if (item.positionTicks > 0) add("hide" to "Hide from Continue Watching")
         add("playlist" to "Add to Playlist…")
         if (item.type != "BoxSet") add("collection" to "Add to Collection…")
+        else add("pin" to if (item.id in state.settings.pinnedCollections) "Remove from Home" else "Show on Home")
         if (video && state.downloads.find(item.id) == null) add("download" to "Download")
         add("—" to "")
         add("edit" to "Edit Metadata…")

@@ -31,11 +31,8 @@ extension CollectionAuthoringSheet {
                 VStack(alignment: .leading, spacing: Theme.Space.sm) {
                     Button("Search for Artwork…") { isChoosingArtwork = true }
                     SettingsNote(CollectionDraft.needsArtwork(entry)
-                        ? "No poster yet. The search offers whatever your server's "
-                        + "providers return for this name, and takes a file from this "
-                        + "Mac when they return nothing — which for a franchise "
-                        + "collection is common, since providers index titles rather "
-                        + "than franchises."
+                        ? "No poster yet. Search your server’s providers for one, or "
+                        + "choose a file from this Mac."
                         : "A poster is set. Search again to replace it.")
                 }
                 Spacer(minLength: 0)

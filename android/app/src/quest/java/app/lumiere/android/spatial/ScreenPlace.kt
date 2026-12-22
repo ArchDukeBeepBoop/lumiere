@@ -15,17 +15,40 @@ import com.meta.spatial.core.Vector3
 class ScreenPlace(context: Context) {
     private val prefs = context.getSharedPreferences("quest.screen", Context.MODE_PRIVATE)
 
-    /** 0 smallest … TheaterGeometry.SIZE_DEGREES.size - 1 largest. */
-    var size: Int = prefs.getInt("size", TheaterGeometry.DEFAULT_SIZE).coerceIn(0, TheaterGeometry.SIZE_DEGREES.size - 1)
-        set(v) { field = v.coerceIn(0, TheaterGeometry.SIZE_DEGREES.size - 1); prefs.edit().putInt("size", field).apply() }
+    /**
+     * 0 smallest … TheaterGeometry.SIZE_DEGREES.size - 1 largest. Each place keeps its own
+     * (what suits the lake is wrong for the dark); one never set takes the last chosen anywhere.
+     */
+    var size: Int
+        get() = remembered("size", TheaterGeometry.DEFAULT_SIZE).coerceIn(0, TheaterGeometry.SIZE_DEGREES.size - 1)
+        set(v) = remember("size", v.coerceIn(0, TheaterGeometry.SIZE_DEGREES.size - 1))
 
     /** TV Mode's size (TvMode.INCHES), for a screen on your wall or pinned in the air. */
     var tvSize: Int = prefs.getInt("tvSize", TvMode.DEFAULT).coerceIn(0, TvMode.INCHES.lastIndex)
         set(v) { field = v.coerceIn(0, TvMode.INCHES.lastIndex); prefs.edit().putInt("tvSize", field).apply() }
 
-    /** Near, Middle or Far (TheaterGeometry.SEAT_NAMES). */
-    var seat: Int = prefs.getInt("seat", 1).coerceIn(0, TheaterGeometry.SEAT_NAMES.size - 1)
-        set(v) { field = v.coerceIn(0, TheaterGeometry.SEAT_NAMES.size - 1); prefs.edit().putInt("seat", field).apply() }
+    /**
+     * Near, Middle or Far (TheaterGeometry.SEAT_NAMES), each place's own as its size is; in the cinema, its
+     * front, middle or back row (Place.rows), the back until you choose. Kept as Settings keeps it (QuestPlaces.seatOf).
+     */
+    var seat: Int
+        get() = app.lumiere.android.QuestPlaces.seatOf(where.name) { k, d -> prefs.getInt(k, d) }.coerceIn(0, seatNames.lastIndex)
+        set(v) = prefs.edit().apply { app.lumiere.android.QuestPlaces.seatKeys(where.name).forEach { putInt(it, v.coerceIn(0, seatNames.lastIndex)) } }.apply()
+
+    /** The seats here: the cinema's rows, or Near, Middle and Far. */
+    val seatNames: List<String> get() = where.rows?.map { it.label } ?: TheaterGeometry.SEAT_NAMES
+
+    /** Upright, Leaning Back or Reclined (Recline.NAMES): how you sit, the same in every place. Read fresh, as Settings sets it too. */
+    var recline: Int
+        get() = prefs.getInt("recline", Recline.START).coerceIn(0, Recline.NAMES.lastIndex)
+        set(v) = prefs.edit().putInt("recline", v.coerceIn(0, Recline.NAMES.lastIndex)).apply()
+
+    private fun remembered(what: String, otherwise: Int): Int =
+        prefs.getInt(app.lumiere.android.QuestPlaces.key(what, where.name), prefs.getInt(what, otherwise))
+
+    /** For this place, and as the start for any place not yet set. */
+    private fun remember(what: String, v: Int) =
+        prefs.edit().putInt(app.lumiere.android.QuestPlaces.key(what, where.name), v).putInt(what, v).apply()
 
     /** Where films play: your room, or a place round you (Places). */
     var where: Place = Place.named(prefs.getString("place", null))

@@ -10,6 +10,8 @@ struct Shelf<Content: View>: View {
     /// A short second line under the title — item counts, "12 shows". Optional
     /// because most shelves say everything they need to in the title.
     var subtitle: String?
+    /// The curator's note, beside the header. See `CuratorNote`.
+    var note: String? = nil
     var action: (() -> Void)?
     /// See `ShelfTitleCard`.
     var actionTitle: String = "See All"
@@ -43,7 +45,7 @@ struct Shelf<Content: View>: View {
         // between the title and the artwork too. Counted together the gap here is
         // still the 20pt it should be — a shelf title belongs to the row under it.
         VStack(alignment: .leading, spacing: Theme.Space.sm) {
-            ShelfTitleCard(title: title, subtitle: subtitle, action: action,
+            ShelfTitleCard(title: title, subtitle: subtitle, note: note, action: action,
                 actionTitle: actionTitle,
                 actionIcon: actionIcon
             )

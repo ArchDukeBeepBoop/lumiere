@@ -10,24 +10,25 @@ import Foundation
 /// gets the room's, and Settings opened inside the room edits the room's.
 ///
 /// The first time in, the room starts as a copy of the library's settings.
-/// Shared, not swapped: what defines the room itself (its lock, its look,
-/// what it blocks), the app's appearance and theme (the room draws its own),
-/// and bookkeeping such as volume and skip counts.
+/// Every setting is in `keys`, swapped, or in `sharedKeys`, with the reason
+/// both rooms share it; a test holds every setting to one or the other.
 @MainActor
 public enum RoomPreferences {
     public static let keys: [String] = [
         // Preference.*
         "allowsRemoval", "animeDefaultsToJapanese", "autoSkipsIntros", "changeCheckSeconds",
-        "collectionDefaultOrder", "continuesAcrossSeasons", "creditsWindowMinutes",
+        "collectionDefaultOrder", "filterPageSort", "personPageSort", "storageBoard", "historyFilter", "favouritesSort", "continuesAcrossSeasons", "creditsWindowMinutes",
         "episodesFollowFilename", "explainsSpotlight", "followsLinkedChapters", "framesEpisodes",
-        "hidesSingleFilmCollections", "homeFollowsHover", "homeShowsAllShelves", "homeShowsBackdrop",
+        "hidesSingleFilmCollections", "homeFollowsHover", "homeVariedShelves", "curatorNotes", "programmeLabels", "houseLights", "homeShowsAllShelves", "homeShowsBackdrop",
         "includesSpecialsInOrder", "latestIncludesVideos", "leadsWithProgress", "mergesUpNext",
         "offersRecapSkip", "pausesWhileScrubbing", "playsFromDisk", "playsNextAutomatically",
         "remembersFlip", "roundsRatings", "screensaverMinutes", "scrollSeeks", "seekLanding",
         "seekLongStepSeconds", "seekStepSeconds", "separatesExtras", "showsOriginalTitle",
-        "shufflePlaysAtOnce", "stillWatchingAfter", "subtitleSearchLanguage",
+        "shufflePlaysAtOnce", "skipSeconds", "stillWatchingAfter", "subtitleSearchLanguage",
         "subtitleSyncMaxShiftSeconds", "subtitleSyncOnDownload", "subtitleSyncTrustPercent",
         "typeAwareCardLines", "watchedAtCredits", "enhancesDialogue", "reducesLoudSounds", "showsUpNextStage",
+        "doubleClickSidesSkip", "osdShowsShortcut", "smoothMotion", "playerTintsFromArtwork",
+        "synopsisUnderStills", "ranksTopTen",
         // Settings stored under their own names
         "defaultVolumeBoost", "folderModeLibraries", "folderTileShape", "glassBackground",
         "glassOpacity", "gridModeLibraries", "gridTileWidth", "homeLayout", "locksUploadedArtwork",
@@ -35,11 +36,56 @@ public enum RoomPreferences {
         "subtitleFontFamily", "subtitleSize", "subtitleStyle", "titleStyle", "unifiedEpisodeArt",
         "chromeStyle", "discreetArtLibraryChoices", "folderViewMode", "homeSectionOrder",
         "homeHiddenSections", "recentlyAddedLibraryChoices", "shelfRulesByLibrary", "unwatchedMarker",
+        // What was searched for and what was kept from it: the room's searches
+        // name what is in the room, and were listed outside it until 2026-12-15.
+        "recentSearches", "savedSearches",
+        // Studios starred and collections pinned: both name what is in the room.
+        "favouriteStudios", "homePinnedCollections",
     ]
+
+    /// Settings both rooms share, and why. Ten added after the rooms split were
+    /// in neither list, and so were shared without anyone deciding it —
+    /// double-click to skip, changed inside the room, changed outside too.
+    public static let sharedKeys: [String] = [
+        // What defines the room itself: its lock, its look, what it blocks.
+        "roomRequiresUnlock", "roomLockMinutes", "roomClosesOnLock", "roomStaleDays", "roomUsesOwnTheme", "roomThemeWarm", "roomDimsCovers", "roomBlocksCapture",
+        "roomBlursCovers", "roomAmbientGlow", "roomLook", "roomHidesTitles", "roomGlobalHideKey", "roomMasksNowPlaying", "looksUpPrivateLibraries", "widgetShowsResume",
+        // The app's appearance and theme, which the room draws its own over.
+        "appearance", PaperTheme.storageKey, "paperGrain", "paperRules",
+        // Read at launch, which is always outside the room.
+        "showsWhatsNew", "opensComputerWhenOffline",
+        // The Mac's rather than a room's, on the Director's word (2026-11-20):
+        // which player opens files, and music's play counts and mini player.
+        "prefersMPV", "countsMusicPlays", "miniPlayerFloats",
+        "musicEvensVolume", "musicKeepsPlaying", "musicRemembersQueue",
+        // How this Mac's GPU draws video: a fact about the machine, not a taste.
+        "metalVideo", "videoOffMain",
+        // Files opened from disk, and the player sidebar's last tab: bookkeeping.
+        "remembersRecentFiles", "playerSidebarTab",
+        // The server's menu icon (from LumiereControl, 2026-11-23): this Mac's, not a room's.
+        "showInDock", "hasOfferedLoginItem", "notifyWhenServerStops", "backupMirrorPath", "cachePath",
+    ]
+
+    /// Listed in `keys` on 2026-11-19, when snapshots began naming the keys
+    /// they hold. A snapshot from before speaks for every key but these; for
+    /// these, the value both rooms shared until then stays in both.
+    static let listedWithSnapshotRecords: Set<String> = [
+        "doubleClickSidesSkip", "osdShowsShortcut", "smoothMotion", "playerTintsFromArtwork",
+        "synopsisUnderStills", "ranksTopTen",
+    ]
+
+    /// Kept by each room from nothing, never copied across: what was searched
+    /// for and kept names what is in that room. A room starts with none, and a
+    /// snapshot that does not hold one means none — even one written before
+    /// these followed the room. Until 2026-12-16 a room never given its own
+    /// was handed the library's saved searches.
+    public static let startsEmpty: Set<String> = ["recentSearches", "savedSearches"]
 
     private static let activeKey = "roomPreferencesActive"
     private static let libraryKey = "roomPreferences.library"
     private static let roomKey = "roomPreferences.room"
+    /// Inside a snapshot: the keys it speaks for.
+    private static let listedEntry = "roomPreferences.listed"
     private static var defaults: UserDefaults { .standard }
 
     public static var isActive: Bool { defaults.bool(forKey: activeKey) }
@@ -49,12 +95,24 @@ public enum RoomPreferences {
         defaults.set(snapshot(), forKey: libraryKey)
         // A room never entered before starts as a copy: nothing to load.
         if let room = defaults.dictionary(forKey: roomKey) { restore(room) }
+        for key in startsEmpty where defaults.dictionary(forKey: roomKey)?[key] == nil {
+            defaults.removeObject(forKey: key)
+        }
         defaults.set(true, forKey: activeKey)
     }
 
     public static func leave() {
         guard isActive else { return }
-        defaults.set(snapshot(), forKey: roomKey)
+        var room = snapshot()
+        // A copy of the library's carried in before the room kept its own is
+        // the library's, not the room's: it is not kept as the room's.
+        let library = defaults.dictionary(forKey: libraryKey) ?? [:]
+        let earlier = defaults.dictionary(forKey: roomKey) ?? [:]
+        for key in startsEmpty where earlier[key] == nil
+            && (room[key] as? NSObject) != nil && (room[key] as? NSObject) == (library[key] as? NSObject) {
+            room.removeValue(forKey: key)
+        }
+        defaults.set(room, forKey: roomKey)
         restore(defaults.dictionary(forKey: libraryKey) ?? [:])
         defaults.set(false, forKey: activeKey)
     }
@@ -64,14 +122,24 @@ public enum RoomPreferences {
     public static func recoverAtLaunch() { leave() }
 
     private static func snapshot() -> [String: Any] {
-        var out: [String: Any] = [:]
+        var out: [String: Any] = [listedEntry: keys]
         for key in keys { if let value = defaults.object(forKey: key) { out[key] = value } }
         return out
     }
 
+    /// A key the snapshot speaks for and does not hold was unset in that room,
+    /// and goes back to its default — a Reset inside the room stays reset. A
+    /// key listed since the snapshot was written is left as it is: removing it
+    /// put the room's double-click to skip back on, though both rooms had it off.
     private static func restore(_ values: [String: Any]) {
+        let spoken = Set(values[listedEntry] as? [String] ?? keys.filter { !listedWithSnapshotRecords.contains($0) })
+            .union(startsEmpty)
         for key in keys {
-            if let value = values[key] { defaults.set(value, forKey: key) } else { defaults.removeObject(forKey: key) }
+            if let value = values[key] {
+                defaults.set(value, forKey: key)
+            } else if spoken.contains(key) {
+                defaults.removeObject(forKey: key)
+            }
         }
     }
 }

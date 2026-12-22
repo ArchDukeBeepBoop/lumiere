@@ -37,12 +37,13 @@ public enum CollectionOrder: String, Sendable, CaseIterable, Identifiable {
     /// Where a collection's chosen order is kept, per collection.
     public static func storageKey(_ collectionId: String) -> String { "collectionSort.\(collectionId)" }
 
-    /// The order a collection's page is shown in: the one chosen on it, or
-    /// the default from Settings.
-    public static func chosen(for collectionId: String) -> CollectionOrder {
-        let stored = UserDefaults.standard.string(forKey: storageKey(collectionId))
-            ?? Preference.collectionDefaultOrder.value
-        return CollectionOrder(rawValue: stored) ?? .releaseDate
+    /// The order a collection's page is shown in: the one chosen on it; its
+    /// own, when that is a ranking; or the default from Settings.
+    public static func chosen(for collectionId: String, ranked: Bool = false) -> CollectionOrder {
+        if let stored = UserDefaults.standard.string(forKey: storageKey(collectionId)),
+           let order = CollectionOrder(rawValue: stored) { return order }
+        if ranked { return .manual }
+        return CollectionOrder(rawValue: Preference.collectionDefaultOrder.value) ?? .releaseDate
     }
 
     public var title: String {

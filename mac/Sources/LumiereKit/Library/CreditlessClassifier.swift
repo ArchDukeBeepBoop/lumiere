@@ -1,27 +1,11 @@
 import Foundation
 
-/// Recognises creditless openings and endings — NCOP, NCED, textless, clean —
-/// and decides where they sit in a season.
+/// Recognises creditless openings and endings (NCOP, NCED, textless, clean)
+/// and puts them at the end of the season they came with.
 ///
-/// These are the files a BD rip carries alongside the episodes: the opening and
-/// ending without the credits burned over them. Two things go wrong with them here,
-/// and both were confirmed against the real library rather than guessed at:
-///
-/// 1. **They sort to the front.** A creditless file has no season or episode number,
-///    and the episode sort key is season-then-episode, so a null pair collates as
-///    `00000000` — ahead of episode 1. Opening a season played the creditless
-///    opening first and Next Episode walked through all of them before reaching the
-///    show. 85 files sit under a season like this.
-/// 2. **Or they are unreachable entirely.** 38 more, across 17 series, are filed at
-///    the series root with no season at all. Nothing in the app lists them: the
-///    season view reads a season's children, and these are children of nothing.
-///
-/// So this puts them where they belong — at the end of the run they came with, in
-/// the order they were made — and lets the ones with no season join the first one.
-/// A season then plays through and finishes with its creditless versions, which is
-/// what opening the folder in VLC does.
-///
-/// Pure and string-only, so it is testable without a server or a database.
+/// They have no episode number, so they would sort ahead of episode 1. Some sit
+/// at the series root with no season at all, where no season list reaches them;
+/// those join the first season. Pure and string-only.
 public enum CreditlessClassifier {
 
     /// What kind of creditless material a file is, which is also its running order:

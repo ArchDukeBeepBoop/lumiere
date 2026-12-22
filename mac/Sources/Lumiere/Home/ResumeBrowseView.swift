@@ -12,8 +12,6 @@ struct ResumeRoute: Hashable {
     enum Shelf: Hashable {
         case continueWatching
         case forgotten
-        /// What was finished, newest first. Reached from Continue Watching.
-        case history
     }
     var shelf: Shelf = .continueWatching
 }
@@ -83,8 +81,9 @@ struct ResumeBrowseView: View {
                     subtitle: entries.isEmpty ? nil : countText
                 )
                 if shelf == .continueWatching {
-                    NavigationLink(value: ResumeRoute(shelf: .history)) {
-                        Text("Watched lately ›")
+                    // The whole history, its own page since 2026-12-21. See `HistoryView`.
+                    NavigationLink(value: HistoryRoute()) {
+                        Text("History ›")
                             .font(Theme.Font.caption)
                             .foregroundStyle(Theme.Palette.accent)
                     }
@@ -151,7 +150,6 @@ struct ResumeBrowseView: View {
     private var noun: String {
         switch shelf {
         case .forgotten: return "forgotten"
-        case .history: return "watched"
         case .continueWatching: return "unfinished"
         }
     }
@@ -159,7 +157,6 @@ struct ResumeBrowseView: View {
     private var pageTitle: String {
         switch shelf {
         case .forgotten: return "Forgotten"
-        case .history: return "Watched Lately"
         case .continueWatching: return "Continue Watching"
         }
     }
@@ -177,9 +174,7 @@ struct ResumeBrowseView: View {
         guard let index = entries.firstIndex(where: { $0.id == id }),
               let fresh = (try? await repository.entriesById([id]))?.first
         else { return }
-        if shelf == .history {
-            entries[index] = fresh
-        } else if fresh.isPlayed || fresh.userData?.playbackPositionTicks ?? 0 == 0 {
+        if fresh.isPlayed || fresh.userData?.playbackPositionTicks ?? 0 == 0 {
             entries.removeAll { $0.id == id }
         } else {
             entries[index] = fresh
@@ -188,17 +183,12 @@ struct ResumeBrowseView: View {
 
     @ViewBuilder
     private var empty: some View {
-        if shelf == .history {
-            EmptyStateView(reason: .empty(
-                icon: "checkmark.circle", title: "Nothing watched yet",
-                detail: "What you finish appears here, newest first."))
-        } else if shelf == .forgotten {
+        if shelf == .forgotten {
             EmptyStateView(reason: .empty(
                 icon: "clock.arrow.circlepath",
                 title: "Nothing forgotten",
                 detail: "Anything left part-watched for more than \(SpotlightReason.forgottenAfterDays) "
-                      + "days lands here, oldest first — the things Continue Watching "
-                      + "has quietly scrolled past."
+                      + "days is listed here, oldest first."
             ))
         } else {
             EmptyStateView(reason: .empty(
@@ -220,18 +210,18 @@ struct ResumeBrowseView: View {
                 .sorted((try? await repository.libraries()) ?? [], id: \.id)
                 .map { (id: $0.id, name: $0.name) }
         }
-        let hidden = (try? await repository.hiddenShelfIds()) ?? []
-        let rows: [LibraryEntry]
+        // A failed read keeps what is on screen; see NextUpBrowseView.
+        guard let hidden = try? await repository.hiddenShelfIds() else { return }
+        let fetched: [LibraryEntry]?
         switch shelf {
         case .continueWatching:
-            rows = (try? await repository.resumeEntries(limit: Self.limit)) ?? []
-        case .history:
-            rows = (try? await repository.watchedRecently()) ?? []
+            fetched = try? await repository.resumeEntries(limit: Self.limit)
         case .forgotten:
             // Oldest first, as on the shelf: the point is the thing you have
             // not thought about. See `forgottenEntries`.
-            rows = (try? await repository.forgottenEntries(limit: Self.limit)) ?? []
+            fetched = try? await repository.forgottenEntries(limit: Self.limit)
         }
+        guard let rows = fetched else { return }
         entries = rows.filter { !hidden.contains($0.id) }
     }
 }

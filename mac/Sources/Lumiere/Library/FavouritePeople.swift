@@ -20,11 +20,21 @@ final class FavouritePeople {
     private(set) var people: [Person] = []
     private(set) var ids: Set<String> = []
     var failure: String?
+    private var room = 0
 
-    func load(client: JellyfinClient?) async {
-        guard let client else { return }
+    func clearForRoomChange() {
+        room += 1
+        people = []
+        ids = []
+    }
+
+    func load(repository: LibraryRepository?) async {
+        guard let repository else { return }
+        let asked = room
         do {
-            people = try await client.favouritePeople().map {
+            let answer = try await repository.favouritePeople()
+            guard asked == room else { return }
+            people = answer.map {
                 Person(id: $0.id, name: $0.name, imageTag: $0.imageTags?["Primary"], credits: $0.overview)
             }
             ids = Set(people.map(\.id))
@@ -36,7 +46,7 @@ final class FavouritePeople {
 
     /// Stars or unstars someone; the star changes on the click, the server's
     /// list is the truth after it.
-    func toggle(_ route: PersonRoute, client: JellyfinClient?) async {
+    func toggle(_ route: PersonRoute, client: JellyfinClient?, repository: LibraryRepository?) async {
         guard let client else { return }
         let starring = !ids.contains(route.id)
         if starring { ids.insert(route.id) } else { ids.remove(route.id) }
@@ -45,7 +55,7 @@ final class FavouritePeople {
         } catch {
             failure = ConnectionState.message(for: error)
         }
-        await load(client: client)
+        await load(repository: repository)
     }
 }
 
@@ -57,7 +67,7 @@ struct FavouritePersonButton: View {
 
     var body: some View {
         let starred = store.ids.contains(route.id)
-        Button { Task { await store.toggle(route, client: app?.client) } } label: {
+        Button { Task { await store.toggle(route, client: app?.client, repository: app?.repository) } } label: {
             Label(starred ? "Favourite" : "Add to Favourites", systemImage: starred ? "star.fill" : "star")
                 .font(Theme.Font.body.weight(.semibold))
                 .foregroundStyle(starred ? Theme.Palette.accent : Theme.Palette.textPrimary)
@@ -68,7 +78,7 @@ struct FavouritePersonButton: View {
         .buttonStyle(.plain)
         .disabled(app?.client == nil)
         .labelledHelp(starred ? "Remove \(route.name) from Favourites" : "Add \(route.name) to Favourites")
-        .task { if store.people.isEmpty { await store.load(client: app?.client) } }
+        .task { if store.people.isEmpty { await store.load(repository: app?.repository) } }
     }
 }
 
@@ -96,7 +106,7 @@ struct FavouritePeopleRow: View {
                             .contextMenu {
                                 Button("Remove from Favourites") {
                                     Task { await store.toggle(PersonRoute(id: person.id, name: person.name, imageTag: person.imageTag),
-                                                              client: app?.client) }
+                                                              client: app?.client, repository: app?.repository) }
                                 }
                             }
                         }
@@ -105,7 +115,7 @@ struct FavouritePeopleRow: View {
                 }
             }
         }
-        .task { await store.load(client: app?.client) }
+        .task { await store.load(repository: app?.repository) }
     }
 
     private func cell(_ person: FavouritePeople.Person) -> some View {

@@ -12,13 +12,14 @@
 # Apple deprecated OpenGL in 10.14 and libmpv's only supported macOS embedding path
 # is its OpenGL render API. There is no Metal equivalent to migrate to, so these
 # specific deprecations are expected and permanent — in the one file that draws
-# video, and nowhere else.
+# video, and nowhere else. Two files now: MPVRenderer.swift draws and swaps on
+# its own thread, MPVVideoView.swift owns the view and context.
 # `glGetString` and friends are here because the allowlist matched only the Cocoa
 # and CGL wrappers, never the GL entry points themselves — so a real, permanent,
 # expected deprecation in the one file allowed to have them was being reported as an
 # unexpected warning. It went unnoticed because the debug build it was gating had
 # long since compiled that file and had nothing to say about it.
-GL_SYMBOLS="NSOpenGL|MTKView|wantsBestResolutionOpenGLSurface|swapInterval|CGLLockContext|CGLUnlockContext|gl[A-Z][A-Za-z]*"
+GL_SYMBOLS="NSOpenGL|CAOpenGLLayer|MTKView|wantsBestResolutionOpenGLSurface|swapInterval|CGL[A-Za-z]+|kCGL[A-Za-z0-9_]+|gl[A-Z][A-Za-z]*"
 
 check_build_warnings() {
 	local log="$1"
@@ -47,12 +48,12 @@ check_build_warnings() {
 	stray="$(echo "$log" \
 		| grep -E "warning:.*($GL_SYMBOLS).*was deprecated" \
 		| grep -E "^/.*\.swift:" \
-		| grep -v "MPVVideoView.swift" \
+		| grep -Ev "MPVVideoView.swift|MPVRenderer.swift|MPVVideoLayer.swift" \
 		|| true)"
 
 	if [ -n "$stray" ]; then
 		echo "$stray"
-		echo "FAIL: OpenGL deprecation warnings outside MPVVideoView.swift" >&2
+		echo "FAIL: OpenGL deprecation warnings outside MPVVideoView.swift / MPVRenderer.swift / MPVVideoLayer.swift" >&2
 		return 1
 	fi
 

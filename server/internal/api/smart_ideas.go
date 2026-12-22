@@ -39,6 +39,10 @@ type smartIdea struct {
 
 // SmartIdeas is GET /Lumiere/SmartCollections/Ideas.
 func (h CollectionSuggestHandler) SmartIdeas(w http.ResponseWriter, r *http.Request) {
+	if r.URL.Query().Get("Room") == "private" {
+		writeJSON(w, http.StatusOK, map[string]any{"Items": h.roomIdeas()})
+		return
+	}
 	private := h.privateFolders()
 	taken := map[string]bool{}
 	rows, _ := h.Store.DB.Query(`SELECT lower(name) FROM item WHERE type = 'BoxSet'`)

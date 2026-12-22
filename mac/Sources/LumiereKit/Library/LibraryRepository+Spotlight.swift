@@ -1,29 +1,12 @@
 import Foundation
 import GRDB
 
-/// How the home screen's hero picks what to show.
+/// What Home's hero shows: the highest-rated unwatched title in each video
+/// library, one library at a time until it is full.
 ///
-/// The rule, stated once so it can be argued with: **the highest community-rated
-/// unwatched title in each video library, taken one library at a time until the
-/// spotlight is full.** Three decisions are packed into that sentence.
-///
-/// *Community rating* rather than play count, because a play count is a fact about
-/// this household — the things you have played most are precisely the things you
-/// have already seen, and a spotlight of them is a spotlight of reruns. Jellyfin
-/// caches the provider's rating on every row (`ItemRecord.communityRating`), so
-/// "popular" here means "popular with everyone", which is what the word usually
-/// means when a streaming service says it.
-///
-/// *Unwatched*, because the hero's job is to start something. Continue Watching is
-/// still a row of its own and it is better at the other job.
-///
-/// *One library at a time*, because that is what makes anime, films and TV all
-/// appear. Lumiere has no notion of "anime" beyond the library the user filed it
-/// in — there is no genre or provider flag that reliably marks it — so the
-/// library *is* the axis of variety, and round-robin across libraries is the
-/// cheapest honest way to get one of each. A flat "top ten by rating" would be
-/// ten anime on this server, because anime is rated generously and there are
-/// 24,000 of them.
+/// By the provider's rating, not play count, which would pick what has already
+/// been seen. One library at a time so anime, films and TV all appear; ranked
+/// together, anime's generous ratings would take every place.
 public enum Spotlight {
 
     /// How many titles the hero cycles through.
@@ -43,6 +26,18 @@ public enum Spotlight {
     /// rows of an indexed query — and nothing is downloaded until a backdrop is
     /// actually shown, so a deeper pool costs a query and no bytes.
     public static let poolDepth = 30
+
+    /// Each library's candidates, less the empty ones — or nil when every read
+    /// failed (`nil` is a read that failed, not an empty library).
+    ///
+    /// Had a failure counted as an empty library, a cache that could not be read
+    /// would empty the banner and give its room back (`HeroSpace`), and the next
+    /// good load would push the banner in above the shelves again — Home opening
+    /// scrolled past it, the bug the room exists to prevent.
+    public static func answered(_ reads: [[LibraryEntry]?]) -> [[LibraryEntry]]? {
+        if !reads.isEmpty, reads.allSatisfy({ $0 == nil }) { return nil }
+        return reads.compactMap { $0 }.filter { !$0.isEmpty }
+    }
 
     /// Which session this is, as a number that changes every time the app opens.
     ///

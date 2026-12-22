@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"lumiere-server/internal/anilist"
+	"lumiere-server/internal/store"
 )
 
 // Key art from AniList: a franchise collection's poster and backdrop, and the
@@ -122,7 +123,13 @@ func (h CollectionSuggestHandler) showArt(ctx context.Context, nodes map[int]ani
 				{"Primary", n.Cover, item + "-poster.jpg"},
 				{"Backdrop", n.Banner, item + "-backdrop.jpg"},
 			} {
-				if tags[pic.kind] != "" || !strings.HasPrefix(pic.url, "https://") {
+				if !strings.HasPrefix(pic.url, "https://") {
+					continue
+				}
+				// A gap is filled; a poster is replaced only where AniList's is
+				// preferred over TMDB's. See store.PosterWins.
+				if tags[pic.kind] != "" && (pic.kind != "Primary" || !store.PosterWins(
+					h.Store.CurrentPosterSource(item), store.SourceAniList, h.Store.PosterPreference())) {
 					continue
 				}
 				out := filepath.Join(dir, pic.file)

@@ -85,16 +85,16 @@ func (s *Store) hydrateValues(byID map[string]*Item, in string, args []any) erro
 
 func (s *Store) hydrateImages(byID map[string]*Item, in string, args []any) error {
 	rows, err := s.DB.Query(
-		`SELECT item_id, kind, idx, tag FROM image WHERE item_id IN (`+in+`)
+		`SELECT item_id, kind, idx, tag, path FROM image WHERE item_id IN (`+in+`)
 		 ORDER BY idx`, args...)
 	if err != nil {
 		return err
 	}
 	defer rows.Close()
 	for rows.Next() {
-		var id, kind, tag string
+		var id, kind, tag, path string
 		var idx int
-		if err := rows.Scan(&id, &kind, &idx, &tag); err != nil {
+		if err := rows.Scan(&id, &kind, &idx, &tag, &path); err != nil {
 			return err
 		}
 		it, ok := byID[id]
@@ -115,6 +115,9 @@ func (s *Store) hydrateImages(byID map[string]*Item, in string, args []any) erro
 		// no reason.
 		if _, seen := it.Images[kind]; !seen {
 			it.Images[kind] = tag
+			if kind == "Primary" {
+				it.PosterSource = PosterSource(path, tag)
+			}
 		}
 	}
 	if err := rows.Err(); err != nil {

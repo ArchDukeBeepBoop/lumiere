@@ -131,24 +131,10 @@ enum DetailMetrics {
     /// target; ours was the height of a menu button.
     static let playButtonHeight: CGFloat = 52
 
-    /// An episode still. 360 × 202 at 16:9.
-    ///
-    /// The strip is eager and a merged anime series puts a few hundred cells in
-    /// it, so this is a memory decision as much as a visual one. `RemoteImage`
-    /// releases its bitmap on disappear, so the cost is set by how many tiles are
-    /// *visible*, not by how many exist — and the arithmetic between 300 and 360
-    /// is close to a wash: each still costs about 44% more to decode while roughly
-    /// 17% fewer of them fit on screen, so the resident total rises by something
-    /// like a fifth.
-    ///
-    /// Chosen against the page rather than in the abstract. The two neighbours
-    /// that fix the scale are `Theme.Art.shelfPosterWidth` (200) below and
-    /// `Theme.Art.continueCardWidth` (384) on Home: an episode still is the
-    /// largest tile on this page and it should look it, but a strip built from
-    /// full continue-cards fits barely three across a laptop window and reads as a
-    /// second hero rather than as a season. 360 puts three and a half stills in a
-    /// 1440pt window — the TV app's own count — which is also what makes the
-    /// paging chevrons land on a sensible stride.
+    /// An episode still, 360 × 202. Between the 200pt posters below it and
+    /// Home's 384pt cards: three and a half fit a 1440pt window. A merged anime
+    /// season has hundreds of these; `RemoteImage` frees a still when it leaves
+    /// the screen, so memory follows how many are visible.
     static let episodeWidth: CGFloat = 360
 
     /// The block of type under an episode still: one line of `cardTitleLarge`, the

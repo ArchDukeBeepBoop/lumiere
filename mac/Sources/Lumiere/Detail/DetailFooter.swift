@@ -47,10 +47,7 @@ struct DetailFooter: View {
         .padding(.horizontal, Theme.Space.shelfInset)
         .padding(.vertical, Theme.Space.md)
         .frame(maxWidth: .infinity, alignment: .leading)
-        // Tinted with the page: this bar is pinned to the window's foot, over
-        // the page most of the time and the hero's dark artwork at the top,
-        // and untinted it went a muddy grey there with its text lost.
-        .liquidGlass(Rectangle(), tint: Theme.Palette.canvas.opacity(0.72))
+        .barSurface()
         .overlay(alignment: .top) {
             Rectangle()
                 .fill(Theme.Palette.border)

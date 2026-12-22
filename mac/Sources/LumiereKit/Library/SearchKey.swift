@@ -41,14 +41,33 @@ public enum SearchKey {
     /// track, and for a show the original title. Anime is the case that forces
     /// this: half a library is better known by a romaji or Japanese name that
     /// appears nowhere in the display title.
+    ///
+    /// `path` adds the file's own name (a show's, its folder's): a title the
+    /// server renamed to its official English name was unfindable by the name on
+    /// disk — 4,487 episodes, 182 shows and 49 films on the real library had
+    /// file-name words nowhere in their key (2026-12-15).
     public static func key(
-        name: String, seriesName: String?, alternative: String? = nil
+        name: String, seriesName: String?, alternative: String? = nil, path: String? = nil
     ) -> String {
-        [name, seriesName, alternative]
+        let parts = [name, seriesName, alternative]
             .compactMap { $0 }
             .map(normalize)
             .filter { !$0.isEmpty }
-            .joined(separator: " ")
+        let base = parts.joined(separator: " ")
+        // Only when it says something the names do not, so most keys stay as they were.
+        guard let file = path.map(fileStem).map(normalize), !file.isEmpty,
+              !base.contains(file) else { return base }
+        return base.isEmpty ? file : base + " " + file
+    }
+
+    /// The last part of a path without its extension. A folder's dot is kept:
+    /// "Mr. Robot" is a name, not "Mr" with a " Robot" extension.
+    public static func fileStem(_ path: String) -> String {
+        let last = path.split(whereSeparator: { $0 == "/" || $0 == "\\" }).last.map(String.init) ?? ""
+        guard let dot = last.lastIndex(of: ".") else { return last }
+        let ext = last[last.index(after: dot)...]
+        let isExtension = (1...5).contains(ext.count) && ext.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber) }
+        return isExtension ? String(last[..<dot]) : last
     }
 
     /// The words a term is looking for, in no particular order.

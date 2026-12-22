@@ -34,11 +34,11 @@ extension PlayerModel {
     func copyFrame() async {
         let url = FileManager.default.temporaryDirectory
             .appendingPathComponent("lumiere-frame-\(UUID().uuidString).png")
+        defer { try? FileManager.default.removeItem(at: url) }
         guard await engineRef?.saveScreenshot(to: url) == true,
               let image = NSImage(contentsOf: url) else { NSSound.beep(); return }
         NSPasteboard.general.clearContents()
         NSPasteboard.general.writeObjects([image])
-        try? FileManager.default.removeItem(at: url)
         NSSound(named: "Pop")?.play()
         say("Frame copied")
         Diagnostics.log("[player] frame copied")
@@ -59,11 +59,11 @@ extension PlayerModel {
         switch abLoop {
         case (nil, _):
             abLoop = (position, nil)
-            say("Loop from \(Self.timecode(position))")
+            say("Loop from \(Timecode.string(position))")
         case (let a?, nil) where position > a:
             abLoop = (a, position)
             await engineRef?.setABLoop(a: a, b: position)
-            say("Looping \(Self.timecode(a))–\(Self.timecode(position))")
+            say("Looping \(Timecode.string(a))–\(Timecode.string(position))")
         default:
             abLoop = (nil, nil)
             await engineRef?.setABLoop(a: nil, b: nil)
@@ -98,7 +98,7 @@ extension PlayerModel {
             .urls(for: .picturesDirectory, in: .userDomainMask).first else { return }
         let folder = pictures.appendingPathComponent("Lumiere", isDirectory: true)
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        let stamp = Self.timecode(position).replacingOccurrences(of: ":", with: ".")
+        let stamp = Timecode.string(position).replacingOccurrences(of: ":", with: ".")
         let name = (title.isEmpty ? "Lumiere" : title)
             .replacingOccurrences(of: "/", with: "-")
         let url = folder.appendingPathComponent("\(name) \(stamp).png")

@@ -1,4 +1,6 @@
 import Foundation
+import Synchronization
+import LumiereKit
 
 /// The private room's palette: the dark theme with its colour taken out.
 ///
@@ -10,10 +12,10 @@ import Foundation
 enum RoomTheme {
     nonisolated(unsafe) static var isOn = false
 
-    static func map(_ hex: UInt32) -> UInt32 {
-        let r = Double((hex >> 16) & 0xFF), g = Double((hex >> 8) & 0xFF), b = Double(hex & 0xFF)
-        let y = (0.2126 * r + 0.7152 * g + 0.0722 * b) * 0.88
-        let rr = UInt32(max(0, min(255, y - 2))), gg = UInt32(max(0, min(255, y))), bb = UInt32(max(0, min(255, y + 6)))
-        return (rr << 16) | (gg << 8) | bb
-    }
+    /// Warm (the default) or the cool grey it began as. Set by `RoomChrome.apply`
+    /// from `Preference.roomThemeWarm`; read wherever a colour resolves.
+    static let warm = Atomic<Bool>(true)
+
+    static func map(_ hex: UInt32) -> UInt32 { RoomTint.map(hex, warm: warm.load(ordering: .relaxed)) }
+
 }

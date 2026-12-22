@@ -78,12 +78,7 @@ final class MergedSeriesModel {
         defer { isApplying = false; progress = nil }
 
         let writer = EpisodeRepairWriter(
-            client: client, repository: repository, refreshesThumbnails: refreshesThumbnails,
-            runtimes: Dictionary(
-                uniqueKeysWithValues: found.flatMap(\.changes).compactMap { change in
-                    change.runtimeSeconds.map { (change.id, $0) }
-                }
-            )
+            client: client, repository: repository, refreshesThumbnails: refreshesThumbnails
         )
         var repaired = 0
 

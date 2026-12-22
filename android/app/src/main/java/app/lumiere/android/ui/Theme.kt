@@ -63,8 +63,9 @@ object Palette {
     val surfaceRaised get() = RoomTheme.map(if (TvLook.on) 0xFF2D3150 else if (PhoneLook.on) 0xFF262A47 else 0xFF2D3150)
     val border get() = RoomTheme.map(if (PhoneLook.on) 0xFF343957 else 0xFF2A2E4A)
     val textPrimary get() = RoomTheme.map(if (PhoneLook.on) 0xFFFFFFFF else 0xFFF3F4FA)
-    val textSecondary get() = RoomTheme.map(if (PhoneLook.on) 0xFFA6A9C2 else 0xFFADB0C6)
-    val textMuted get() = RoomTheme.map(if (PhoneLook.on) 0xFF71758F else 0xFF7A7E9A)
+    // The TV's a step brighter than the Quest's: a projector's lens softens low-contrast grey first.
+    val textSecondary get() = RoomTheme.map(if (PhoneLook.on) 0xFFA6A9C2 else if (app.lumiere.android.Flavor.tv) 0xFFBEC1D5 else 0xFFADB0C6)
+    val textMuted get() = RoomTheme.map(if (PhoneLook.on) 0xFF71758F else if (app.lumiere.android.Flavor.tv) 0xFF9195AF else 0xFF7A7E9A)
     /** The icon's edge light, #9296FF; a softer periwinkle after 10 pm. */
     val accent get() = MaterialYou.accent?.takeIf { !RoomTheme.isOn } ?: RoomTheme.map(if (Night.on) 0xFF7A7FD6 else 0xFF9296FF)
     val onAccent get() = RoomTheme.map(0xFF13162A)

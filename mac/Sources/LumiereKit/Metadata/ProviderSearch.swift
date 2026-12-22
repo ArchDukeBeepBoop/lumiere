@@ -10,6 +10,9 @@ public struct ProviderMatch: Sendable, Identifiable, Hashable {
     public let year: Int?
     public let overview: String?
     public let posterURL: URL?
+    /// Other providers' ids the source already knows for this title — TVmaze
+    /// carries TheTVDB's and IMDb's — sent along so the server learns them too.
+    public let otherIds: [String: String]
 
     public init(
         provider: MetadataProvider,
@@ -18,7 +21,8 @@ public struct ProviderMatch: Sendable, Identifiable, Hashable {
         originalTitle: String? = nil,
         year: Int? = nil,
         overview: String? = nil,
-        posterURL: URL? = nil
+        posterURL: URL? = nil,
+        otherIds: [String: String] = [:]
     ) {
         self.provider = provider
         self.providerId = providerId
@@ -27,6 +31,7 @@ public struct ProviderMatch: Sendable, Identifiable, Hashable {
         self.year = year
         self.overview = overview
         self.posterURL = posterURL
+        self.otherIds = otherIds
     }
 
     /// Provider *and* id: the same number means different titles at TMDB and TheTVDB.
@@ -39,6 +44,7 @@ public struct ProviderMatch: Sendable, Identifiable, Hashable {
         case .tvdb: return "Tvdb"
         case .myAnimeList: return "AniList"
         case .imdb: return "Imdb"
+        case .tvmaze: return "TvMaze"
         }
     }
 }
@@ -52,7 +58,7 @@ public struct ProviderMatch: Sendable, Identifiable, Hashable {
 /// for the same library.
 public enum ProviderSearch {
 
-    private static let session: URLSession = {
+    static let session: URLSession = {
         let config = URLSessionConfiguration.ephemeral
         // A search runs while someone waits on it, so it fails fast.
         config.timeoutIntervalForRequest = 10
@@ -82,10 +88,15 @@ public enum ProviderSearch {
         query: String,
         isSeries: Bool
     ) async throws -> [ProviderMatch] {
+        if provider == .tvmaze {
+            return try await searchTVmaze(query: query, isSeries: isSeries)
+        }
         guard let key = MetadataCredentials.key(for: provider) else {
             throw SearchError.noCredential(provider)
         }
         switch provider {
+        case .tvmaze:
+            return []  // answered above: no key to look up
         case .tmdb:
             return try await searchTMDB(query: query, isSeries: isSeries, token: key)
         case .imdb:

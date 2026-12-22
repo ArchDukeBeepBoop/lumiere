@@ -149,11 +149,16 @@ internal fun TvLibraryGrid(state: AppState, view: Item, q: LibraryQuery, entry: 
                         }
                         .focusRequester(entry)
                         .focusCard({ focused = lead }, { state.push(Screen.Detail(lead.id)) })) {
-                        AsyncImage(imageFor(lead, server, CardShape.Wide, 1200), lead.name, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                        AsyncImage(imageFor(lead, server, CardShape.Wide, 1920), lead.name, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
                         androidx.compose.foundation.layout.Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(listOf(Color.Black.copy(alpha = 0.7f), Color.Transparent))))
                         Column(Modifier.align(Alignment.BottomStart).padding(20.dp)) {
                             Text("New in ${view.name}", style = app.lumiere.android.ui.TvType.meta)
-                            Text(lead.seriesName ?: lead.name, style = app.lumiere.android.ui.TvType.strip)
+                            // The title's own logo where the Mac has one, as Apple's banners show it; else its name.
+                            val logo = if (lead.isEpisode) lead.seriesId?.let { id -> lead.seriesLogoTag?.let { id to it } } else lead.logoTag?.let { lead.id to it }
+                            if (logo != null) AsyncImage(server.imageUrl(logo.first, "Logo", logo.second, 600), lead.seriesName ?: lead.name,
+                                contentScale = ContentScale.Fit, alignment = Alignment.BottomStart,
+                                modifier = Modifier.padding(vertical = 4.dp).height(64.dp).width(300.dp))
+                            else Text(lead.seriesName ?: lead.name, style = app.lumiere.android.ui.TvType.strip)
                             if (leads.size > 1) Row(Modifier.padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                                 repeat(leads.size) { i -> androidx.compose.foundation.layout.Box(Modifier.size(6.dp).clip(androidx.compose.foundation.shape.CircleShape)
                                     .background(Color.White.copy(alpha = if (i == featured % leads.size) 1f else 0.35f))) }

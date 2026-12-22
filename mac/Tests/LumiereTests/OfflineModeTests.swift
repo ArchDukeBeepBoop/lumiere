@@ -107,6 +107,22 @@ func registerOfflineModeTests(_ t: TestRunner) {
             // asleep for a day would come back with an hours-long interval and the
             // server would look unreachable long after it was not.
             t.expectEqual(ConnectionState.retryDelay(attempt: 40), 120)
+        }
+
+        t.test("regression: a server on this Mac is asked every two seconds while it starts") {
+            // After a login or an install the app sat Offline for 35 seconds —
+            // five, ten, twenty between asks — with its own server long since up.
+            for attempt in 0..<30 {
+                t.expectEqual(ConnectionState.retryDelay(attempt: attempt, serverOnThisMac: true), 2)
+            }
+        }
+
+        t.test("after a minute a server on this Mac backs off like any other") {
+            t.expectEqual(ConnectionState.retryDelay(attempt: 30, serverOnThisMac: true),
+                          ConnectionState.retryDelay(attempt: 0))
+            t.expectEqual(ConnectionState.retryDelay(attempt: 200, serverOnThisMac: true), 120)
+            t.expectEqual(ConnectionState.retryDelay(attempt: 3, serverOnThisMac: false),
+                          ConnectionState.retryDelay(attempt: 3))
             t.expectEqual(ConnectionState.retryDelay(attempt: 5), 120)
         }
 

@@ -106,19 +106,13 @@ struct EditMetadataSheet: View {
             subtitle: "Otherwise the next refresh overwrites them"
         ) {
             Toggle("Lock the fields I changed", isOn: $locksEditedFields)
-            SettingsNote("The server will leave the name and overview alone on every "
-                       + "future scrape, from any client — including this app's own "
-                       + "Refresh and Replace All.")
+            SettingsNote("Future scans, from any app, will leave the name and overview alone.")
 
             Toggle("Lock everything about this item", isOn: $locksEverything)
             // Said plainly because it is the part that surprises people: Jellyfin has
             // no per-field lock for sort name, year or premiere date. The whole-item
             // lock is the only thing that holds them.
-            SettingsNote("Sort name and year have no lock of their own — the server only "
-                       + "offers per-field locks for name, overview, genres, studios, "
-                       + "tags, cast, runtime and rating. Locking the whole item is the "
-                       + "only way to hold the rest, at the cost of never picking up "
-                       + "new artwork or cast from a provider again.")
+            SettingsNote("Sort name and year can only be held by locking everything, which also stops new artwork and cast arriving.")
         }
     }
 

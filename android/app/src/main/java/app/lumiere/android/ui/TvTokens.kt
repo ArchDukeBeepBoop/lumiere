@@ -15,9 +15,10 @@ object TvType {
     val title = TextStyle(fontSize = 22.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
     val strip = TextStyle(fontSize = 20.sp, fontWeight = FontWeight.Bold, color = Color.White)
     val row = TextStyle(fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = Color.White.copy(alpha = 0.92f))
-    val body = TextStyle(fontSize = 13.5.sp, lineHeight = 19.sp, color = Color.White.copy(alpha = 0.85f))
-    val meta = TextStyle(fontSize = 12.5.sp, fontWeight = FontWeight.Medium, color = Color.White.copy(alpha = 0.7f))
-    val badge = TextStyle(fontSize = 10.sp, fontWeight = FontWeight.SemiBold, color = Color.White.copy(alpha = 0.8f))
+    val body = TextStyle(fontSize = 13.5.sp, lineHeight = 19.sp, color = Color.White.copy(alpha = 0.9f))
+    // Faint text a step brighter than on a monitor: a projector's lens softens low contrast first.
+    val meta = TextStyle(fontSize = 12.5.sp, fontWeight = FontWeight.Medium, color = Color.White.copy(alpha = 0.8f))
+    val badge = TextStyle(fontSize = 10.sp, fontWeight = FontWeight.SemiBold, color = Color.White.copy(alpha = 0.88f))
     val caption = TextStyle(fontSize = 12.sp, color = Color.White.copy(alpha = 0.9f))
     val button = TextStyle(fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = Color.Black)
 }

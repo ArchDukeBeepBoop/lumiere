@@ -94,6 +94,8 @@ extension FolderBrowserView {
                 fileCell(entry)
             }
             .buttonStyle(.plain)
+            // Its page and Move live here: a click goes straight to the player.
+            .modifier(MetadataContextMenu(actions: actions(for: entry)))
         }
     }
 
@@ -130,28 +132,10 @@ extension FolderBrowserView {
         )
     }
 
-    /// What a loose video file is called here: the name on disk.
-    ///
-    /// Not the user's title setting, and not a switch — automatic, because in these
-    /// libraries the item's name is not an identifier. Nothing scrapes them, so
-    /// Jellyfin's name is whatever its filename cleaner made of the filename, and
-    /// the cleaner is built for `Movie.Title.2019.1080p.mkv`. Given a file named for
-    /// the site it came from it stops at the first separator, so on the real "My
-    /// Videos" library eleven different files are all called "EXAMPLE.COM -" — one
-    /// name, one tile after another, no way to tell them apart or to find the one
-    /// you want. The filename is the only thing that distinguishes them.
-    ///
-    /// Files only. A folder's name already *is* its name on disk, so there is
-    /// nothing to recover, and `TitleFormatter` has no path for a folder anyway.
-    ///
-    /// `.originalFilename` for the name, minus the extension.
-    ///
-    /// The container is dropped here and only here. `.originalFilename` keeps it,
-    /// which is right for the global title setting — someone who picks "Original
-    /// filename" is asking what the file is called on disk, and `.mkv` is part of
-    /// that. On these walls it is noise: every tile in the library ends in the same
-    /// three or four letters, so the extension is a column of repeated text stealing
-    /// room from the part of the name that differs.
+    /// A loose video's name here: the filename without its extension, whatever
+    /// the title setting says. Nothing matches these files, and the server's
+    /// cleaned-up name can stop at the first separator, giving many files the
+    /// same one. Folders keep their own name.
     func fileTitle(_ entry: LibraryEntry) -> String {
         let name = TitleFormatter.title(for: entry.item, style: .originalFilename)
         return (name as NSString).deletingPathExtension
@@ -210,7 +194,12 @@ extension FolderBrowserView {
         EntryActionContext(
             app: app,
             repository: repository,
-            refreshRow: { _ in await load() }
+            // The changed title in its own place: reloading the folder re-sorted
+            // it by its new name. See `InPlace`.
+            refreshRow: { id in
+                guard let fresh = try? await repository.entry(id: id) else { return }
+                InPlace.swap(fresh, in: &entries)
+            }
         )
     }
 
@@ -229,7 +218,9 @@ extension FolderBrowserView {
                 // 3D and My Videos are files on a disk, not titles a scraper
                 // knows — so Refresh, Identify and Collections are not commands
                 // that could work here. Absent rather than present and shrugging.
-                allowsMetadata: false
+                allowsMetadata: false,
+                showDetails: FolderMove.detailTarget(entry.item) == nil ? nil : { showDetails($0) },
+                moveTo: app?.client == nil || !FolderMove.canMove(entry.item) ? nil : { beginMove([$0]) }
             )
         )
     }
@@ -242,11 +233,7 @@ extension FolderBrowserView {
     func generateThumbnail(for entry: LibraryEntry) async {
         guard let app, let client = app.client else { return }
         do {
-            try await GeneratedThumbnail.apply(
-                itemId: entry.id,
-                runtimeSeconds: entry.item.runtimeSeconds,
-                client: client
-            )
+            try await GeneratedThumbnail.apply(itemId: entry.id, client: client)
             try? await repository.refreshItem(itemId: entry.id)
             await load()
         } catch {

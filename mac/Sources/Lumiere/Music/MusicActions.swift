@@ -35,7 +35,7 @@ struct AddToPlaylistSheet: View {
             if isLoading {
                 ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
             } else if playlists.isEmpty {
-                Text("No playlists yet — create one above.")
+                Text("No playlists yet. Create one above.")
                     .font(Theme.Font.caption)
                     .foregroundStyle(Theme.Palette.textMuted)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)

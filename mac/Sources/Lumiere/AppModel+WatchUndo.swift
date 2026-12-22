@@ -21,7 +21,7 @@ extension AppModel {
         }
         await change()
         let what = watched ? "watched" : "unwatched"
-        report("\(entry.item.name) marked \(what) — \(snapshot.states.count) episodes.") { [weak self] in
+        report("\(entry.item.name) marked \(what), \(snapshot.states.count) episodes.") { [weak self] in
             guard let self else { return }
             if await repository.restore(snapshot) == false {
                 self.report("Some episodes could not be put back on the server.")

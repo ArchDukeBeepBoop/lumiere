@@ -123,3 +123,30 @@ func TestARestoreRehearsalPassesOnAGoodCopyAndFailsOnABadOne(t *testing.T) {
 		t.Error("a broken newest backup passed its rehearsal")
 	}
 }
+
+// Regression: the second copy was written 0644 into whatever folder was chosen —
+// often an external drive — and a backup holds the account's password hash and
+// its session hashes. Owner-only, and copies already there are tightened too.
+func TestRegressionMirroredBackupsAreOwnerOnly(t *testing.T) {
+	src := filepath.Join(t.TempDir(), "library-2026-12-09T00-00-00.db")
+	if err := os.WriteFile(src, []byte("db"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	mirror := t.TempDir()
+	old := filepath.Join(mirror, "library-2026-12-08T00-00-00.db")
+	if err := os.WriteFile(old, []byte("old"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := Mirror(src, mirror); err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range []string{filepath.Join(mirror, filepath.Base(src)), old} {
+		info, err := os.Stat(p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if mode := info.Mode().Perm(); mode != 0o600 {
+			t.Errorf("%s is %o, want 600", filepath.Base(p), mode)
+		}
+	}
+}

@@ -47,7 +47,6 @@ struct DetailView: View {
     @State var identifySeason: LibraryEntry?
     /// A collection's Identify sheet. See `CollectionSeriesSheet`.
     @State var identifyingCollection = false
-    @State var isScanningCollection = false
     /// An episode about to leave the library, and by which door.
     @State var removalTarget: RemovalTarget?
     // Not private: DetailView+Modals.swift leaves the page after a delete, since
@@ -169,8 +168,14 @@ struct DetailView: View {
                                 )
                             }
 
-                            if !model.similar.isEmpty {
-                                similarShelf(model.similar, model: model)
+                            // The franchise's other shows lead Related, in release
+                            // order. See `FranchiseOrdering.related`.
+                            let related = FranchiseOrdering.related(
+                                similar: model.similar,
+                                franchise: model.franchise?.parts.map(\.entry) ?? [],
+                                currentId: entry.id)
+                            if !related.isEmpty {
+                                similarShelf(related, model: model)
                             }
 
                             if let chapters = displayedChapters(for: model), chapters.count > 1 {
@@ -183,6 +188,7 @@ struct DetailView: View {
                                 capabilities: capabilities,
                                 folderLibraryIds: folderLibraryIds
                             )
+                            DetailTags(model: model)
                         }
                     }
                 }

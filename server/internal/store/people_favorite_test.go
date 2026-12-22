@@ -18,7 +18,7 @@ func TestFavoritePeopleAreTheStarredOnesWithTheirPhotos(t *testing.T) {
 	s.SetFavorite("shaft", true)
 	s.SetFavorite("other", true)
 	s.SetFavorite("other", false)
-	got, err := s.FavoritePeople()
+	got, err := s.FavoritePeople(PeopleScope{})
 	if err != nil {
 		t.Fatal(err)
 	}

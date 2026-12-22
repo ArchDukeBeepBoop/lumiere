@@ -31,7 +31,7 @@ struct SetupGuide: View {
 
         var icon: String {
             switch self {
-            case .welcome: return "sparkles"
+            case .welcome: return "film.stack"
             case .libraries: return "books.vertical"
             case .rooms: return "door.left.hand.open"
             case .details: return "photo.on.rectangle"

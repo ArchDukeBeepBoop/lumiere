@@ -45,17 +45,35 @@ struct RootView: View {
         // background is layered above the one glassBackground adds below it.
         .background { PaperGrainLayer().ignoresSafeArea() }
         // Paper is opaque stock: no desktop showing through it.
-        .glassBackground(isGlass && theme != PaperTheme.paper, opacity: glassOpacity)
-        .preferredColorScheme(theme == PaperTheme.paper ? .light : nil)
+        // Nor Black: glass would put the desktop where the black should be.
+        .glassBackground(isGlass && BlackTheme.allowsGlass(theme), opacity: glassOpacity)
+        .preferredColorScheme(theme == PaperTheme.paper ? .light : theme == BlackTheme.black ? .dark : nil)
         // Files opened from Finder, the Dock or a drop. See `OpenInbox`.
         .onOpenURL { url in
             if url.isFileURL || StreamPlaylist.isStream(url) { OpenInbox.shared.receive([url]) }
         }
         .dropDestination(for: URL.self) { urls, _ in
-            let playable = urls.filter { !$0.isFileURL || LocalLibrary.isPlayable($0) || $0.hasDirectoryPath }
+            let playable = urls.filter {
+                !$0.isFileURL || LocalLibrary.isPlayable($0) || $0.hasDirectoryPath || VLCPlaylist.isImportable($0)
+            }
             guard !playable.isEmpty else { return false }
             OpenInbox.shared.receive(playable)
             return true
+        }
+        // A dropped or opened playlist file: saved as a playlist, or played once.
+        .confirmationDialog(
+            "Import “\(PlaylistImportPrompt.shared.url?.deletingPathExtension().lastPathComponent ?? "")”?",
+            isPresented: Binding(get: { PlaylistImportPrompt.shared.url != nil },
+                                 set: { if !$0 { PlaylistImportPrompt.shared.url = nil } })
+        ) {
+            if let url = PlaylistImportPrompt.shared.url {
+                Button("Import as Playlist") { Task { await app.importPlaylist(from: url) } }
+                Button("Play Now") { app.open([url], asking: false) }
+            }
+        } message: {
+            Text(app.isShowingPrivateLibraries
+                 ? "Its titles from the private room are saved as a playlist kept in the room."
+                 : "Its titles from your library are saved as a playlist. Files not in the library are skipped.")
         }
         .task(id: app.repository == nil) {
             OpenInbox.shared.handler = { [app] in app.open($0) }

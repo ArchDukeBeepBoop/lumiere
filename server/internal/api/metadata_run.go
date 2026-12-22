@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"lumiere-server/internal/background"
 	"time"
 
 	"lumiere-server/internal/media"
@@ -76,6 +77,10 @@ func (h *MetadataHandler) run(token string) {
 // nameAll names one batch; true when the pass must stop.
 func (h *MetadataHandler) nameAll(ctx context.Context, enricher *metadata.Enricher, token string, pending []metadata.Pending) bool {
 	for _, item := range pending {
+		// A pass already running when a film starts pauses between titles.
+		if !background.WaitWhileWatching() {
+			return true
+		}
 		h.mu.Lock()
 		h.progress.Current = item.Name
 		h.mu.Unlock()

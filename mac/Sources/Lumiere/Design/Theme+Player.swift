@@ -18,10 +18,6 @@ public extension Theme {
 
         // MARK: Surfaces
 
-        /// The transport bar and the floating panels, as a wash rather than a flat
-        /// fill: a slab with a lighter top edge reads as a physical control surface,
-        /// where a single opacity reads as a rectangle someone forgot to style.
-        public static let surfaceTop = Color.black.opacity(0.52)
         public static let surfaceBottom = Color.black.opacity(0.68)
         /// The hairline that separates the slab from the picture. Without it the
         /// bar has no edge at all over a dark scene.
@@ -68,9 +64,6 @@ public extension Theme {
         public static let primaryFill = Color.white
         public static let primaryGlyph = Color.black
 
-        /// A menu row under the pointer.
-        public static let rowHover = Color.white.opacity(0.10)
-        public static let rowSelected = Color.white.opacity(0.06)
     }
 
     /// Fixed sizes for the transport. Points, all of them.
@@ -102,17 +95,10 @@ public extension Theme {
         public static let volumeTrackHeight: CGFloat = 4
         public static let volumeHandle: CGFloat = 10
 
-        /// The trickplay card. Wider than the 176 it was, because it is now a card
-        /// with a timecode rather than a thumbnail with a chip under it.
-        public static let trickplayWidth: CGFloat = 208
-        /// Paused, the preview is the thing being looked at — larger, as on
-        /// Apple TV when you scrub with the picture stopped.
-        public static let trickplayWidthPaused: CGFloat = 400
-        public static func trickplayWidth(playing: Bool) -> CGFloat { playing ? trickplayWidth : trickplayWidthPaused }
-        /// How far the card floats above the scrub bar.
-        public static let trickplayLift: CGFloat = 14
+        /// How far the scrub card floats above the scrub bar.
+        public static let scrubCardLift: CGFloat = 14
 
-        /// The width of the card when it holds only a timecode.
+        /// The width of the scrub card: a timecode.
         ///
         /// Fixed rather than intrinsic so the label stays centred on the pointer as
         /// the digits change — `1:02:03` and `59:59` are different widths, and a
@@ -141,13 +127,6 @@ public extension Theme {
         public static func panelWidth(in size: CGSize) -> CGFloat {
             guard size.width > 0 else { return panelWidth }
             return min(max(panelWidth, size.width * 0.28), 520)
-        }
-
-        /// The settings panel. The arithmetic — and the reasoning — is in
-        /// `PlayerPanelSize`, where it can be tested against window sizes this
-        /// machine does not have.
-        public static func settingsPanelSize(in size: CGSize) -> CGSize {
-            PlayerPanelSize.settingsPanel(in: size)
         }
 
         /// One row of a player panel: a line of text with its own padding.
@@ -201,10 +180,6 @@ public extension Theme {
         /// `WindowChrome`) and sit in the top ~28pt of the window. A title at the
         /// usual inset lands on top of them.
         public static let titleTopInset: CGFloat = 44
-        /// The logo in the title bar. Smaller than the hero's: it names what is
-        /// playing rather than selling it, and sits over a picture in motion.
-        public static let titleLogoWidth: CGFloat = 220
-        public static let titleLogoHeight: CGFloat = 64
         /// Same problem, other corner: the statistics HUD would otherwise open
         /// under the Close button.
         public static let hudTopInset: CGFloat = 88
@@ -217,11 +192,11 @@ public extension Theme {
         public static let promptInset: CGFloat = 20
 
         /// The transport bar's real height, summed from its own parts rather than
-        /// guessed: bottom inset, padding, the play button, the gap, the scrub hit
-        /// area, top padding. 146pt as these stand.
+        /// guessed: bottom inset, padding, the row of buttons, the gap, the scrub hit
+        /// area, top padding — the play button now one of the row (2026-12-20).
         public static let barHeight: CGFloat =
-            barInset + Theme.Space.md + primaryButton
-            + Theme.Space.md + scrubHitHeight + Theme.Space.lg
+            barInset + Theme.Space.xs + secondaryButton
+            + Theme.Space.xs + scrubHitHeight + Theme.Space.sm
 
         /// How far the skip / next-episode prompt sits above the bottom edge.
         ///
@@ -248,13 +223,8 @@ public extension Theme {
 // MARK: - Additions to the shared scales
 
 public extension Theme.Radius {
-    /// The transport bar. `pill` (12) was drawn for a 60pt-high slab; the bar is
-    /// now half again as tall, and corner radius is not scale-free — the same
-    /// reasoning as `posterLarge`.
-    static let playerBar: CGFloat = 20
-    /// A floating player panel: the tracks list, the trickplay card.
-    static let playerPanel: CGFloat = 14
-    static let trickplay: CGFloat = 10
+    /// The time card over the scrub bar.
+    static let scrubCard: CGFloat = 10
 }
 
 public extension Theme.Font {
@@ -269,7 +239,7 @@ public extension Theme.Font {
     static let playerTimecode = SwiftUI.Font.system(size: 13, weight: .medium, design: .monospaced)
     static let playerTab = SwiftUI.Font.system(size: 12, weight: .semibold)
     static let playerRow = SwiftUI.Font.system(size: 13, weight: .regular)
-    static let trickplayTimecode = SwiftUI.Font.system(size: 12, weight: .semibold, design: .monospaced)
+    static let scrubTimecode = SwiftUI.Font.system(size: 12, weight: .semibold, design: .monospaced)
 }
 
 public extension Theme.Motion {

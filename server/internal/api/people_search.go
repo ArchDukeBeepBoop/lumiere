@@ -14,11 +14,14 @@ import (
 func (h ItemsHandler) Persons(w http.ResponseWriter, r *http.Request) {
 	get := caseInsensitive(r.URL.Query())
 	// ?IsFavorite=true: the people starred, for Favourites' Cast & Crew.
+	// ?LibraryIds= / ?ExcludeLibraryIds=: the private room's libraries, so
+	// people are offered only where their titles are. See store.PeopleScope.
+	scope := store.ParsePeopleScope(get("LibraryIds"), get("ExcludeLibraryIds"))
 	search := func() ([]store.PersonMatch, error) {
-		return h.Store.SearchPeople(get("searchTerm"), atoiOr(get("Limit"), 8))
+		return h.Store.SearchPeople(get("searchTerm"), atoiOr(get("Limit"), 8), scope)
 	}
 	if strings.EqualFold(get("IsFavorite"), "true") {
-		search = h.Store.FavoritePeople
+		search = func() ([]store.PersonMatch, error) { return h.Store.FavoritePeople(scope) }
 	}
 	people, err := search()
 	if err != nil {

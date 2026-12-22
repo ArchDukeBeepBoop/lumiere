@@ -118,7 +118,7 @@ extension DetailView {
             ) {
                 ForEach(Array(chapters.enumerated()), id: \.offset) { index, chapter in
                     HStack(spacing: Theme.Space.md) {
-                        Text(timecode(chapter.startSeconds))
+                        Text(Timecode.string(chapter.startSeconds))
                             .font(Theme.Font.timecode)
                             .foregroundStyle(Theme.Palette.accent)
                         Text(chapter.name ?? "Chapter \(index + 1)")
@@ -134,11 +134,6 @@ extension DetailView {
                 }
             }
         }
-    }
-
-    /// Forwards to the one implementation. See `Timecode`.
-    func timecode(_ seconds: Double) -> String {
-        Timecode.string(seconds)
     }
 
     // MARK: - Similar

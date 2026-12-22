@@ -25,11 +25,9 @@ func (s *Store) libraryScope(parentID string) (string, []any) {
 // and the plays take over as they come. One id per name; "Various Artists"
 // is a label, not an artist, and is left out.
 //
-// Two flat reads and a tally in Go, with the matching rule the SQL had: the
-// album artist exactly, or the name anywhere in the artist tag — which is what
-// credits Rihanna on "JAŸ-Z + Rihanna + Ye", where no separator would. The
-// single query it replaces joined every artist to every track with instr()
-// and took two seconds — twenty beside an artwork pass — for a shelf of ten.
+// Two flat reads and a tally in Go, by the one rule for who a track credits
+// (creditNames). It used to look for the name anywhere in the tag, which
+// counted "Hole" on "Black Hole Sun Band" and ranked "A feat. B" beside A.
 func (s *Store) TopArtists(parentID string, limit int) ([]string, error) {
 	in, scope := s.libraryScope(parentID)
 	rows, err := s.DB.Query(`
@@ -86,21 +84,22 @@ func rankArtists(tracks []creditedTrack, artists map[string]artistRow, limit int
 		key           string
 		plays, tracks int
 	}
+	counts := map[string]*tally{}
 	var ranked []*tally
-	for key, a := range artists {
-		switch key {
-		case "various artists", "various", "va":
-			continue
-		}
-		t := &tally{key: key}
-		for _, tr := range tracks {
-			if tr.albumArtist == a.name || strings.Contains(tr.artists, a.name) {
-				t.plays += tr.plays
-				t.tracks++
+	for _, tr := range tracks {
+		for _, key := range creditNames(tr.albumArtist, tr.artists) {
+			a, ok := artists[key]
+			if _, led := artists[leadArtist(a.name)]; !ok || led || isVarious(key) {
+				continue
 			}
-		}
-		if t.tracks > 0 {
-			ranked = append(ranked, t)
+			t := counts[key]
+			if t == nil {
+				t = &tally{key: key}
+				counts[key] = t
+				ranked = append(ranked, t)
+			}
+			t.plays += tr.plays
+			t.tracks++
 		}
 	}
 	sort.Slice(ranked, func(i, j int) bool {

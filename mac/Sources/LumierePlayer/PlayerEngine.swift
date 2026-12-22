@@ -56,7 +56,7 @@ public protocol PlayerEngine: AnyObject, Sendable {
     /// seconds apart → could land where it started, or behind it.
     func step(by seconds: Double, from: Double) async
     /// Apple TV's two audio switches: lift speech, and even out the loud
-    /// moments. Whether this engine can do them at all — see `audioFilters`.
+    /// moments. Whether this engine can do them at all — see `supportsAudioFilters`.
     func setAudioFilters(enhanceDialogue: Bool, reduceLoud: Bool) async
     var supportsAudioFilters: Bool { get }
     func setRate(_ rate: Double) async
@@ -162,6 +162,11 @@ public struct MediaTrack: Sendable, Identifiable, Equatable {
     public let channels: Int?
     public let isDefault: Bool
     public let isForced: Bool
+    /// Whether the engine is playing this track right now. Read back rather
+    /// than assumed, so the menus can tick what is actually on — a file with one
+    /// audio and one subtitle language showed neither ticked, because the
+    /// player only knew about tracks someone had picked by hand.
+    public let isSelected: Bool
 
     public init(
         id: Int,
@@ -170,11 +175,13 @@ public struct MediaTrack: Sendable, Identifiable, Equatable {
         codec: String? = nil,
         channels: Int? = nil,
         isDefault: Bool = false,
-        isForced: Bool = false
+        isForced: Bool = false,
+        isSelected: Bool = false
     ) {
         self.id = id
         self.title = title
         self.language = language
+        self.isSelected = isSelected
         self.codec = codec
         self.channels = channels
         self.isDefault = isDefault
@@ -183,7 +190,7 @@ public struct MediaTrack: Sendable, Identifiable, Equatable {
 }
 
 /// Everything an engine needs to start playing. Built by `StreamBuilder` from a
-/// `PlaybackPlan`, so the engine itself makes no decisions.
+/// `PlaybackDecision`, so the engine itself makes no decisions.
 public struct PlaybackRequest: Sendable, Equatable {
     public let url: URL
     /// Where to resume from, in seconds.

@@ -112,6 +112,13 @@ version, commit, pid, parent process, database item count.
 
 ## Phase 1 — Supervision and operability
 
+Done 2026-11-09 (server e6c0762, LumiereControl ee19b37 + its settings-first fix). Exit
+tests run on the real install: with the controller quit the server served on; after
+`kill -9` launchd had it back in 2 s; stopped by SIGTERM it stayed stopped (exit 0) and
+`kickstart` brought it back; About shows the build. Every background goroutine goes
+through `internal/background`; slow requests are in `report.sh`; `-debug-addr` serves
+vars and pprof.
+
 | Item | Practice | Exit test |
 |---|---|---|
 | Run the server as a **launchd agent** via `SMAppService.agent`, `KeepAlive` on crash. The controller becomes a view and a switch — reversing `ServerProcess`'s documented trade, because its cost (the server dies with the menu app, and only the menu app can revive it) is the 0.4 bug class. | Apple's supported way to keep a helper alive | Quit the controller: still serving. `kill -9` the server: back within 10 s |

@@ -24,16 +24,34 @@ public enum PlayerVolume {
     /// rather than `double(forKey:)` because that returns 0 for a missing key,
     /// and 0 is a level someone can genuinely mean — the two have to stay
     /// distinguishable or muting the app once makes it silent for ever.
+    /// The music player's level, kept apart from video's: an album and a film
+    /// are not listened to at the same loudness.
+    public static let musicStorageKey = "musicVolume"
+
     public static func remembered(
-        in defaults: UserDefaults = .standard
+        in defaults: UserDefaults = .standard, key: String = storageKey
     ) -> Double {
-        guard let stored = defaults.object(forKey: storageKey) as? Double else {
+        guard let stored = defaults.object(forKey: key) as? Double else {
             return defaultLevel
         }
         return max(0, min(1, stored))
     }
 
-    public static func remember(_ level: Double, in defaults: UserDefaults = .standard) {
-        defaults.set(max(0, min(1, level)), forKey: storageKey)
+    public static func remember(_ level: Double, in defaults: UserDefaults = .standard,
+                                key: String = storageKey) {
+        defaults.set(max(0, min(1, level)), forKey: key)
+    }
+
+    /// The gain a slider position means, on the same curve mpv uses.
+    ///
+    /// mpv maps its volume cubically, so each step of the slider sounds like the
+    /// same step. AVPlayer takes the number as a plain amplitude, so the music
+    /// player and AVPlayer-played video put nearly all the audible change in the
+    /// bottom fifth of the slider and the top half did almost nothing — the same
+    /// control behaving differently by which engine happened to play the file.
+    /// Everything that hands AVPlayer a volume goes through this.
+    public static func gain(forSlider level: Double) -> Float {
+        let clamped = max(0, min(1, level))
+        return Float(clamped * clamped * clamped)
     }
 }

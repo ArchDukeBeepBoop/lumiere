@@ -122,6 +122,21 @@ public extension LibraryRepository {
     /// Checked rather than trusted. An external drive that is not mounted leaves
     /// every path intact and every file gone, and a player that spins on a missing
     /// file explains nothing.
+    /// Records a local file's length once the engine has read it.
+    ///
+    /// Opening a file never probes it, so the row has no runtime — and without
+    /// one a file abandoned in its credits, or watched to the end, reopened on its
+    /// last frame. Local rows only: a server row's runtime is the server's to set.
+    func recordLocalRuntime(itemId: String, seconds: Double) async throws {
+        guard LocalLibrary.isLocal(itemId: itemId), seconds > 0, seconds.isFinite else { return }
+        try await database.writer.write { db in
+            try db.execute(
+                sql: "UPDATE item SET runTimeTicks = ? WHERE id = ?",
+                arguments: [Int64(seconds * 10_000_000), itemId]
+            )
+        }
+    }
+
     func localFile(for itemId: String) async throws -> URL? {
         guard LocalLibrary.isLocal(itemId: itemId) else { return nil }
         let path: String? = try await database.writer.read { db in

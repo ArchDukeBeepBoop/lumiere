@@ -13,12 +13,12 @@ struct GlassBackgroundRows: View {
         if theme == PaperTheme.paper {
             caption("Paper is opaque stock, so the window is never see-through while "
                   + "it is the theme. Switch to Standard for the glass background.")
+        } else if theme == BlackTheme.black {
+            caption("Black is opaque, so the window is never see-through while it is "
+                  + "the theme. Switch to Standard for the glass background.")
         } else {
             Toggle("Glass background", isOn: $isGlass)
-            caption("Blurs the desktop through the window, the way the sidebar and "
-                  + "the menu bar already do. Turn it off for a flat, opaque "
-                  + "background — worth doing if you read subtitles or synopses "
-                  + "over a busy wallpaper.")
+            caption("The desktop blurred through the window. Off, a flat background, easier to read over a busy wallpaper.")
             if isGlass {
                 HStack(spacing: Theme.Space.sm) {
                     Text("Tint").font(Theme.Font.caption)

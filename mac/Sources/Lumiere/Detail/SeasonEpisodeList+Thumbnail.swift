@@ -6,12 +6,10 @@ import LumiereKit
 ///
 /// Split from SeasonEpisodeList.swift for the project's 300-line limit.
 ///
-/// What it says, and what it deliberately does not: the TV app's episode row shows
-/// number, title, duration, watched state and a synopsis. The first four are here.
-/// The synopsis is not, because this strip is horizontal and the hero directly
-/// above it is already showing the selected episode's own synopsis in full — the
-/// whole reason selecting a cell does not navigate anywhere. Repeating two clamped
-/// lines of it in every tile would be the same text twice at a worse size.
+/// The TV app's episode row: number, title, duration, watched state, and — with
+/// Settings › Details › Synopsis under each episode, on by default — the synopsis,
+/// three lines under the still. The backdrop above then describes the show. Off,
+/// the backdrop describes the selected episode and the tiles carry no text.
 struct EpisodeThumbnail: View {
     let entry: LibraryEntry
     let isSelected: Bool
@@ -27,6 +25,8 @@ struct EpisodeThumbnail: View {
     @AppStorage("showsUnwatchedBadges") private var showsUnwatchedBadges = true
     /// Off by default. See `ImageRequest.backdrop`.
     @AppStorage("unifiedEpisodeArt") private var unifiedEpisodeArt = false
+    @AppStorage(Preference.synopsisUnderStills.name) private var synopsisUnderStills
+        = Preference.synopsisUnderStills.defaultValue
 
     /// 360 — the memory arithmetic, and the reasoning against the rest of the
     /// page, are in `DetailMetrics.episodeWidth`.
@@ -138,6 +138,19 @@ struct EpisodeThumbnail: View {
             // pulls its whole tile up by a line and the strip goes ragged. Grown
             // with the type on it — at 14 a 12pt line was clipped at the descender.
             .frame(height: 17, alignment: .leading)
+
+            // The episode's synopsis, as the TV app sets it under each still.
+            // Three lines reserved whether or not there is text, so every tile in
+            // the strip is the same height and the stills stay on one line.
+            if synopsisUnderStills {
+                Text(entry.item.overview ?? "")
+                    .font(Theme.Font.caption)
+                    .foregroundStyle(Theme.Palette.textSecondary)
+                    .lineLimit(3, reservesSpace: true)
+                    .multilineTextAlignment(.leading)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.top, Theme.Space.xxs)
+            }
         }
     }
 

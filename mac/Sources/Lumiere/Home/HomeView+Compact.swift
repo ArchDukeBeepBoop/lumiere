@@ -28,6 +28,7 @@ struct CompactHomeView: View {
     /// For resolving the section order against the libraries that exist.
     var libraries: [LibraryRecord] = []
 
+    @AppStorage(Preference.programmeLabels.name) var programmeLabels = Preference.programmeLabels.defaultValue
     @AppStorage(HomeOrder.storageKey) private var storedOrder = ""
 
     /// How much of a section Compact shows before deferring to its See All.
@@ -59,6 +60,7 @@ struct CompactHomeView: View {
                 // whole app rather than three.
                 ForEach(sections, id: \.id) { section in
                     view(for: section)
+                        .programmeLabel(for: section, shown: programmeLabels)
                 }
 
                 // Always last, and not part of the order: the paging wall is what

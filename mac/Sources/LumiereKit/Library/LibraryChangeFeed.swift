@@ -1,31 +1,7 @@
 import Foundation
 
-/// A broadcast that something in the cache changed.
-///
-/// The fourth attempt at "the home screen does not update", and the first one that
-/// is not a list of call sites to keep in step. `AppModel.contentDidChange` already
-/// argued that the refresh belongs with the *write* rather than with each surface
-/// that triggers one — but it was still wired by hand, and only five places ever
-/// called it. Meanwhile thirty places write watch state: every right-click menu, the
-/// detail page, the batch bars, the folder walls, search. Every one of them was a
-/// way to change what belongs in Continue Watching without Continue Watching hearing
-/// about it.
-///
-/// So the announcement moves into `LibraryRepository`'s own write paths. Nothing has
-/// to remember to post it, a new surface inherits it, and the failure mode this has
-/// had four times — a caller that forgot — is no longer possible.
-///
-/// An actor rather than `NotificationCenter` because the writes happen inside an
-/// actor and the listener is `@MainActor`: a typed `AsyncStream` crosses that
-/// boundary without an `@unchecked Sendable` anywhere.
-/// What changed, and where.
-///
-/// The id is the point of carrying anything at all. A page holding a paged grid
-/// cannot answer "something changed" by re-querying from offset zero — that
-/// throws away the reader's place, which is a worse bug than the stale tick it
-/// fixes. Given the id it can re-read one row and leave the rest alone. Nil where
-/// the change is not about one item — clearing the whole hidden list, say — and
-/// then a listener has no choice but to reload.
+/// What changed. With an id, a page re-reads one row and keeps its place; with
+/// none, it has to reload.
 public struct LibraryChange: Sendable, Equatable {
     public let reason: String
     public let itemId: String?
@@ -45,6 +21,12 @@ public struct LibraryChange: Sendable, Equatable {
     }
 }
 
+/// Announces that something in the cache changed.
+///
+/// Posted by `LibraryRepository`'s own writes, not by callers: thirty places
+/// write watch state, and Home went stale four times because one forgot. An
+/// actor with an `AsyncStream`, since the writes happen on an actor and the
+/// listeners on the main one.
 public actor LibraryChangeFeed {
 
     /// One feed. The repository is constructed in several places — the app, the

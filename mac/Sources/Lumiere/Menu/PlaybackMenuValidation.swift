@@ -40,6 +40,9 @@ extension PlaybackMenuController {
             switch command {
             case .togglePlayPause:
                 item.title = menuState.isPlaying ? "Pause" : "Play"
+            case .skipButton(let forward):
+                // Says the interval Settings chose; the jump reads it on firing.
+                item.title = SkipInterval.menuTitle(SkipInterval.current, forward: forward)
             case .toggleMute:
                 item.title = menuState.isMuted ? "Unmute" : "Mute"
             case .setSpeed(let speed):
@@ -86,7 +89,7 @@ extension PlaybackMenuController {
         }
         for (index, chapter) in menuState.chapters.enumerated() {
             let name = chapter.name ?? "Chapter \(index + 1)"
-            let title = "\(PlayerModel.timecode(chapter.startSeconds))  \(name)"
+            let title = "\(Timecode.string(chapter.startSeconds))  \(name)"
             menu.addItem(menuItem(title, .seek(chapter.startSeconds)))
         }
     }

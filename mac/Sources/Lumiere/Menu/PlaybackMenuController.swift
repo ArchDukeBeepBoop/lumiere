@@ -82,8 +82,11 @@ final class PlaybackMenuController: NSObject, NSMenuItemValidation, NSMenuDelega
         // bare keys through its own key handling; the menus take ⌘ combinations.
         menu.addItem(menuItem("Play", .togglePlayPause, key: "p", modifiers: [.command, .shift]))
         menu.addItem(.separator())
-        menu.addItem(menuItem("Skip Back 15 Seconds", .skip(-15), key: "[", modifiers: .command))
-        menu.addItem(menuItem("Skip Forward 15 Seconds", .skip(15), key: "]", modifiers: .command))
+        // The skip buttons' interval, retitled whenever the menu opens. See `SkipInterval`.
+        for forward in [false, true] {
+            menu.addItem(menuItem(SkipInterval.menuTitle(SkipInterval.current, forward: forward),
+                                  .skipButton(forward: forward), key: forward ? "]" : "[", modifiers: .command))
+        }
         menu.addItem(.separator())
         // ⌥⌘, not ⌘: plain ⌘, is Settings everywhere on a Mac, and it won.
         // The unmodified keys are the player's own — see the note above about

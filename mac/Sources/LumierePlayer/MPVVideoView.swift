@@ -16,17 +16,15 @@ public final class MPVVideoView: NSOpenGLView {
 
     // Not private: the context lifecycle lives in MPVVideoView+Context.swift to
     // keep this file under the line limit, and Swift scopes `private` to the file.
-    var renderContext: OpaquePointer?
-    /// The +1 handed to mpv's update callback, released when the context goes.
-    var callbackContext: UnsafeMutableRawPointer?
 
-    /// Counts frames actually drawn. mpv can initialise, accept a file and report
-    /// playback while never producing a picture — that failure mode is invisible
-    /// without a screen, so under `LUMIERE_MPV_TRACE` this is the proof the
-    /// decode path is really rendering.
-    // Not private: MPVVideoView+Blank.swift reports on it, and Swift scopes
-    // `private` to the file.
-    var drawCount = 0
+    /// Draws the frames, off the main thread. See `MPVRenderer`.
+    // Not private: created and stopped with the render context in
+    // MPVVideoView+Context.swift.
+    var renderer: MPVRenderer?
+
+    /// Frames drawn so far — the proof the decode path is really rendering,
+    /// since mpv can play with no picture at all. See MPVVideoView+Blank.swift.
+    var drawCount: Int { renderer?.frameCount ?? 0 }
 
     /// Fires once the view is in a window and its GL context is usable.
     public var onReady: (() -> Void)?
@@ -91,8 +89,17 @@ public final class MPVVideoView: NSOpenGLView {
     // explicitly, and it must happen before the mpv handle is destroyed anyway.
     // Freeing from a nonisolated deinit would also race the render callback.
 
+    /// Leaving the window — the player closing, or moving to Picture in
+    /// Picture: drawing stops while the surface is still valid. A frame swapped
+    /// into a surface being torn down is what blocked the render thread.
+    public override func viewWillMove(toWindow newWindow: NSWindow?) {
+        if newWindow == nil { renderer?.suspend() }
+        super.viewWillMove(toWindow: newWindow)
+    }
+
     public override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
+        if window != nil { renderer?.resume() }
         guard window != nil, !isReady else { return }
         isReady = true
         onReady?()
@@ -110,79 +117,38 @@ public final class MPVVideoView: NSOpenGLView {
 
     // MARK: - Drawing
 
-    // Not fileprivate: mpv's update callback lives beside its registration in
-    // MPVVideoView+Context.swift, and calls this from the main queue.
-    func renderIfNeeded() {
-        guard let renderContext else { return }
-        let flags = mpv_render_context_update(renderContext)
-        guard flags & UInt64(MPV_RENDER_UPDATE_FRAME.rawValue) != 0 else { return }
-        draw()
+    // Drawing happens on the renderer's thread. The main thread only tells it
+    // the size, and holds the context's lock whenever AppKit touches the context.
+
+    /// The drawable in backing pixels, not points: on Retina these differ by 2x,
+    /// and getting it wrong renders a quarter of the frame.
+    func pixelSize() -> (Int32, Int32) {
+        let scale = window?.backingScaleFactor ?? 2
+        return (Int32(bounds.width * scale), Int32(bounds.height * scale))
     }
 
     public override func draw(_ dirtyRect: NSRect) {
-        draw()
-    }
-
-    private func draw() {
-        guard let openGLContext, let renderContext else { return }
-        openGLContext.makeCurrentContext()
-        CGLLockContext(openGLContext.cglContextObj!)
-        defer {
-            CGLUnlockContext(openGLContext.cglContextObj!)
-        }
-
-        // Backing pixels, not points: on Retina these differ by 2x and getting
-        // it wrong renders a quarter of the frame.
-        let scale = window?.backingScaleFactor ?? 2
-        var fbo = mpv_opengl_fbo(
-            fbo: 0,
-            w: Int32(bounds.width * scale),
-            h: Int32(bounds.height * scale),
-            internal_format: 0
-        )
-        // mpv's origin is top-left, OpenGL's is bottom-left.
-        var flipY: CInt = 1
-
-        // Same lifetime rule as the context params above: these pointers must
-        // outlive the render call, not just the array literal.
-        withUnsafeMutablePointer(to: &fbo) { fboPointer in
-            withUnsafeMutablePointer(to: &flipY) { flipPointer in
-                var params = [
-                    mpv_render_param(
-                        type: MPV_RENDER_PARAM_OPENGL_FBO,
-                        data: UnsafeMutableRawPointer(fboPointer)
-                    ),
-                    mpv_render_param(
-                        type: MPV_RENDER_PARAM_FLIP_Y,
-                        data: UnsafeMutableRawPointer(flipPointer)
-                    ),
-                    mpv_render_param(type: MPV_RENDER_PARAM_INVALID, data: nil),
-                ]
-                mpv_render_context_render(renderContext, &params)
-            }
-        }
-        openGLContext.flushBuffer()
-        mpv_render_context_report_swap(renderContext)
-
-        drawCount += 1
-        if drawCount == 1 {
-            // The first frame, always, not only under a trace flag.
-            //
-            // A picture that never arrives is the hardest failure this app has to
-            // explain, because everything else looks healthy: mpv initialises, the
-            // file loads, the clock runs, the controls work and the audio plays.
-            // The one fact that separates "decoding into a black window" from
-            // "playing normally" is whether a frame was ever drawn, and it costs a
-            // single line to say so.
-            Diagnostics.log("[mpv] first frame drawn")
-        } else if drawCount % 300 == 0 {
-            Diagnostics.log("[mpv] drew \(drawCount) frames")
-        }
+        let (w, h) = pixelSize()
+        renderer?.resize(width: w, height: h)
     }
 
     public override func reshape() {
-        super.reshape()
-        draw()
+        lockedContext { super.reshape() }
+        let (w, h) = pixelSize()
+        renderer?.resize(width: w, height: h)
+    }
+
+    /// AppKit updating the context — a resize, a move to another window, such as
+    /// Picture in Picture's — while the render thread may be drawing with it.
+    public override func update() {
+        lockedContext { super.update() }
+    }
+
+    private func lockedContext(_ body: () -> Void) {
+        guard let cgl = openGLContext?.cglContextObj else { body(); return }
+        CGLLockContext(cgl)
+        defer { CGLUnlockContext(cgl) }
+        body()
     }
 
     /// Resolves GL entry points for mpv. `dlsym` on the OpenGL framework bundle

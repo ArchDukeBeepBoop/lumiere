@@ -2,9 +2,7 @@ package media
 
 import (
 	"context"
-	"crypto/sha256"
 	"database/sql"
-	"encoding/hex"
 	"fmt"
 	"log/slog"
 	"os"
@@ -123,9 +121,13 @@ func Frames(db *sql.DB, ffmpeg, imageDir string, limit int, log *slog.Logger) (i
 		SELECT id, path, COALESCE(runtime_ticks, 0) FROM item
 		WHERE is_folder = 0 AND path IS NOT NULL AND path <> ''
 		  AND type IN ('Video', 'Movie', 'Episode')
-		  AND NOT EXISTS (
+		  AND (NOT EXISTS (
 			SELECT 1 FROM image g WHERE g.item_id = item.id AND g.kind = 'Primary'
-		  )
+		  ) OR EXISTS (
+			-- Another episode's still, from a provider that numbers the show
+			-- differently. See store.CorrectProviderTitles.
+			SELECT 1 FROM item_value v WHERE v.item_id = item.id AND v.kind = 'still:other-episode'
+		  ))
 		ORDER BY date_created DESC
 		LIMIT ?`, limit)
 
@@ -166,21 +168,14 @@ func Frames(db *sql.DB, ffmpeg, imageDir string, limit int, log *slog.Logger) (i
 			continue
 		}
 		out := filepath.Join(imageDir, "frames", f.id+".jpg")
-		if err := ExtractFrame(ffmpeg, f.path, float64(f.ticks)/10_000_000, out); err != nil {
+		if err := extractFrame(ffmpeg, f.path, float64(f.ticks)/10_000_000, out); err != nil {
 			// Said once per version of the file, then left alone until it
 			// changes: the same broken download logged thirty-five times.
 			log.Info("frames: could not extract", "path", f.path, "error", err)
 			setFrameValue(db, f.id, "frame:failed", failureMark(fingerprint))
 			continue
 		}
-		setFrameValue(db, f.id, "frame:source", fingerprint)
-		setFrameValue(db, f.id, "frame:failed", "")
-		sum := sha256.Sum256([]byte(out + time.Now().String()))
-		tag := hex.EncodeToString(sum[:8])
-		if _, err := db.Exec(`
-			INSERT INTO image (item_id, kind, idx, path, tag) VALUES (?, 'Primary', 0, ?, ?)
-			ON CONFLICT(item_id, kind, idx) DO UPDATE SET path = excluded.path, tag = excluded.tag`,
-			f.id, out, tag); err != nil {
+		if err := recordFrame(db, f.id, out, fingerprint); err != nil {
 			log.Info("frames: could not record", "id", f.id, "error", err)
 			continue
 		}

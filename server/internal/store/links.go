@@ -90,3 +90,19 @@ func (s *Store) IsContainer(id string) bool {
 	err := s.DB.QueryRow(`SELECT type FROM item WHERE id = ?`, id).Scan(&kind)
 	return err == nil && (kind == "BoxSet" || kind == "Playlist")
 }
+
+// OrderLinks puts a collection's members in the order given.
+func (s *Store) OrderLinks(parentID string, childIDs []string) error {
+	tx, err := s.DB.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	for i, child := range childIDs {
+		if _, err := tx.Exec(`UPDATE link SET position = ? WHERE parent_id = ? AND child_id = ?`,
+			i, parentID, child); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
+}

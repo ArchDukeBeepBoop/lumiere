@@ -66,18 +66,10 @@ public struct TrackPreference: Codable, Sendable, FetchableRecord, PersistableRe
         guard let language, !language.isEmpty else {
             return tracks.first(where: \.isDefault)?.id ?? tracks.first?.id
         }
-        // Case- and region-insensitive: servers report "jpn", "ja" and "Japanese"
-        // for the same thing depending on the file.
-        let wanted = language.lowercased()
-        if let exact = tracks.first(where: { $0.language?.lowercased() == wanted }) {
-            return exact.id
-        }
-        if let prefix = tracks.first(where: {
-            guard let value = $0.language?.lowercased() else { return false }
-            return value.hasPrefix(String(wanted.prefix(2)))
-                || wanted.hasPrefix(String(value.prefix(2)))
-        }) {
-            return prefix.id
+        // Servers and engines report "jpn", "ja" and "Japanese" for the same
+        // thing depending on the file. See `LanguageCode`.
+        if let same = tracks.first(where: { LanguageCode.same($0.language, language) }) {
+            return same.id
         }
         // The remembered language is not in this file at all — the default is a
         // better answer than silently picking something unrelated.
@@ -102,13 +94,7 @@ public struct TrackPreference: Codable, Sendable, FetchableRecord, PersistableRe
         // no use to someone who asked for Spanish.
         var candidates = tracks
         if let language, !language.isEmpty {
-            let wanted = language.lowercased()
-            let sameLanguage = tracks.filter {
-                guard let value = $0.language?.lowercased() else { return false }
-                return value == wanted
-                    || value.hasPrefix(String(wanted.prefix(2)))
-                    || wanted.hasPrefix(String(value.prefix(2)))
-            }
+            let sameLanguage = tracks.filter { LanguageCode.same($0.language, language) }
             if !sameLanguage.isEmpty { candidates = sameLanguage }
         }
 

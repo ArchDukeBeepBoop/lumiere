@@ -43,12 +43,12 @@ public struct ItemRecord: Codable, Sendable, Identifiable, Hashable,
     public var productionYear: Int?
     public var premiereDate: Date?
     public var dateCreated: Date?
-    /// When the newest watchable thing under this row arrived. See the
-    /// `v18_content_date` migration for why it is stored rather than computed.
-    ///
-    /// Written as the row's own date here and refined for series rows at the end of
-    /// each library's sync, so a row inserted mid-sync never sorts as NULL.
+    /// When the newest watchable thing under this row arrived (`v18_content_date`).
+    /// The row's own date here, refined for series at the end of each library's sync.
     public var contentDate: Date?
+    /// When it came out: its premiere, or a show with none its first episode's.
+    /// What Release date sorts and groups by. See `refreshReleaseDates`.
+    public var releaseDate: Date?
     public var officialRating: String?
     public var communityRating: Double?
     public var runTimeTicks: Int64?
@@ -80,10 +80,9 @@ public struct ItemRecord: Codable, Sendable, Identifiable, Hashable,
     public var artists: String?
     /// Newline-joined studio names, for the library grid's studio filter.
     public var studios: String?
-    /// Newline-joined country codes, for the grid's country filter.
-    public var countries: String?
-    /// The title in romaji, from AniList via Lumiere Server. See `LibraryTitleOrder`.
-    public var romajiTitle: String?
+    public var countries: String?  // Newline-joined codes, for the country filter.
+    public var romajiTitle: String?  // From AniList via Lumiere Server; see `LibraryTitleOrder`.
+    public var posterSource: String?  // Where the poster came from; see `PosterSource`.
 
     public var isFolder: Bool
     public var collectionType: String?
@@ -97,9 +96,8 @@ public struct ItemRecord: Codable, Sendable, Identifiable, Hashable,
         self.name = item.name
         self.sortName = Self.sortKey(for: item)
         self.originalTitle = item.originalTitle
-        self.searchKey = SearchKey.key(
-            name: item.name, seriesName: item.seriesName, alternative: item.originalTitle
-        )
+        self.searchKey = SearchKey.key(name: item.name, seriesName: item.seriesName, alternative: item.originalTitle,
+                                       path: item.path ?? item.mediaSources?.first?.path)
         self.parentId = item.parentId
         self.seriesId = item.seriesId
         self.seriesName = item.seriesName
@@ -112,6 +110,7 @@ public struct ItemRecord: Codable, Sendable, Identifiable, Hashable,
         self.premiereDate = item.premiereDate
         self.dateCreated = item.dateCreated
         self.contentDate = item.dateCreated
+        self.releaseDate = item.premiereDate
         self.officialRating = item.officialRating
         self.communityRating = item.communityRating
         self.runTimeTicks = item.runTimeTicks
@@ -120,6 +119,7 @@ public struct ItemRecord: Codable, Sendable, Identifiable, Hashable,
         self.studios = studioNames.isEmpty ? nil : studioNames.joined(separator: "\n")
         self.countries = (item.productionLocations ?? []).filter { !$0.isEmpty }.joined(separator: "\n").nilIfEmpty
         self.romajiTitle = item.romajiTitle?.nilIfEmpty
+        self.posterSource = item.lumierePosterSource?.nilIfEmpty
         self.primaryTag = item.imageTags?["Primary"]
         self.backdropTag = item.backdropImageTags?.first
         self.thumbTag = item.imageTags?["Thumb"]
@@ -137,29 +137,13 @@ public struct ItemRecord: Codable, Sendable, Identifiable, Hashable,
         self.childCount = item.childCount
         self.syncedAt = syncedAt
 
-        // The server's own ExtraType wins where it set one. Where it did not — which
-        // on a real library is nearly always, since every row of a 44,000-item cache
-        // came back null — fall back to the folder the file sits in. Without this,
-        // four featurettes in a `Bonus/` folder arrive as ordinary Movie items and
-        // stand in the grid next to the films they belong to.
+        // The server's ExtraType where it set one, else the folder the file sits
+        // in, or the featurettes in `Bonus/` would stand in the grid as films.
+        // Episodes are exempt: anime specials live in `Specials/` and are content.
         //
-        // Episodes are exempt on purpose. They belong to a season and series the
-        // server already models, and their folder names are not a reliable signal:
-        // anime specials and OVAs live in `Specials/` and are content someone means
-        // to watch. Classifying by path there would have hidden 519 of them from
-        // their own episode lists.
-        // Recovers the numbering the server misread.
-        //
-        // Jellyfin scans a whole filename for a number and can take the wrong one:
-        // `Sky Wizards Academy - 1x01 - Fireteam E601.mkv` came back as episode 601
-        // with no season at all, so it was not a child of Season 1 and the first
-        // episode of the show never appeared in its own episode list. The `1x01` was
-        // right there in the name the whole time.
-        //
-        // Only ever fills a gap. A season the server did state is left alone —
-        // it has the .nfo files and the folder structure, and this has a string.
-        // A missing season on an episode is the shape that actually breaks a
-        // listing, so that is the only case worth stepping into.
+        // Then fills in a season and number the server missed, from a `1x01` in the
+        // name: `Sky Wizards Academy - 1x01 - Fireteam E601.mkv` came back as
+        // episode 601 with no season. A season the server did state is left alone.
         if self.itemType == .episode,
            self.parentIndexNumber == nil,
            let recovered = EpisodeNumbering.parse(path: self.path) {

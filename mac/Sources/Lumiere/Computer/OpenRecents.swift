@@ -11,7 +11,13 @@ import LumiereKit
 @MainActor
 enum OpenRecents {
     static let key = "openRecents"
-    static let limit = 40
+    static let limit = 300
+    static let datesKey = "openRecentsDates"
+
+    /// When each was last opened, for the list's Opened column.
+    static var dates: [String: Date] {
+        (UserDefaults.standard.dictionary(forKey: datesKey) as? [String: Date]) ?? [:]
+    }
 
     static var all: [URL] {
         (UserDefaults.standard.stringArray(forKey: key) ?? []).compactMap(URL.init(string:))
@@ -21,7 +27,11 @@ enum OpenRecents {
         guard Preference.remembersRecentFiles.value else { return }
         var list = all.filter { $0 != url }
         list.insert(url, at: 0)
-        UserDefaults.standard.set(list.prefix(limit).map(\.absoluteString), forKey: key)
+        let kept = list.prefix(limit).map(\.absoluteString)
+        UserDefaults.standard.set(kept, forKey: key)
+        var when = dates.filter { kept.contains($0.key) }
+        when[url.absoluteString] = Date()
+        UserDefaults.standard.set(when, forKey: datesKey)
         NotificationCenter.default.post(name: .openRecentsChanged, object: nil)
     }
 
@@ -32,6 +42,7 @@ enum OpenRecents {
 
     static func clear() {
         UserDefaults.standard.removeObject(forKey: key)
+        UserDefaults.standard.removeObject(forKey: datesKey)
         NSDocumentController.shared.clearRecentDocuments(nil)
         NotificationCenter.default.post(name: .openRecentsChanged, object: nil)
     }

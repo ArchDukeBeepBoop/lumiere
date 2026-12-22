@@ -34,10 +34,18 @@ extension PlayerModel {
         let markers = Task { (try? await client.mediaSegments(itemId: itemId)) ?? [] }
         defer { Task { @MainActor in self.segments = await markers.value } }
 
-        guard let entry = try? await repository.entry(id: itemId),
-              entry.item.itemType == .episode,
-              let seriesId = entry.item.seriesId
-        else { return }
+        guard let entry = try? await repository.entry(id: itemId) else { return }
+        // A clip in a folder library: the folder's other files are Next,
+        // Previous and the queue, as a season's episodes are for a show.
+        guard entry.item.itemType == .episode, let seriesId = entry.item.seriesId else {
+            let siblings = (try? await repository.folderSiblings(of: itemId)) ?? []
+            guard let index = siblings.firstIndex(where: { $0.id == itemId }) else { return }
+            queue = siblings
+            queueIndex = index
+            previousEpisode = index > 0 ? siblings[index - 1] : nil
+            nextEpisode = index + 1 < siblings.count ? siblings[index + 1] : nil
+            return
+        }
 
         // Learned per season: a show's opening usually changes with the season,
         // and a skip learned on season one's landed mid-song on season two's.
@@ -130,6 +138,11 @@ extension PlayerModel {
             .map(\.start).min() ?? .infinity
         if let next = nextEpisode, duration > 0, position > min(duration - 45, creditsStart) {
             prompts.append(.nextEpisode(title: next.item.name))
+            // The next episode is the way past the credits; one offer, not two.
+            prompts.removeAll {
+                if case .skip(let label, _) = $0 { return !EndOfEpisodeOffer.showsSkip(label: label, nextOffered: true) }
+                return false
+            }
         }
         return prompts
     }

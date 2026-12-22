@@ -49,11 +49,4 @@ public extension LibraryRepository {
             return merged
         }
     }
-
-    /// Forgets what was learned about a series.
-    func forgetIntro(seriesId: String) async throws {
-        _ = try await database.writer.write { db in
-            try IntroSkipRecord.deleteOne(db, key: seriesId)
-        }
-    }
 }

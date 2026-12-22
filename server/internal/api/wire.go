@@ -72,6 +72,7 @@ func ToWire(it store.Item, serverID string) jellyfin.BaseItem {
 		Genres:                  it.Genres,
 		Tags:                    it.Tags,
 		ImageTags:               it.Images,
+		LumierePosterSource:     it.PosterSource,
 		BackdropImageTags:       it.Backdrops,
 		Album:                   it.Album,
 		AlbumArtist:             it.AlbumArtist,

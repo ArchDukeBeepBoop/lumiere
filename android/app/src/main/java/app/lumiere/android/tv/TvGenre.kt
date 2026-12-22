@@ -41,7 +41,7 @@ fun GenreScreen(state: AppState, genre: String) {
             }
             lead?.let { l -> androidx.compose.foundation.layout.Box(Modifier
                 .fillMaxWidth().height(200.dp).clip(androidx.compose.foundation.shape.RoundedCornerShape(16.dp))) {
-                coil.compose.AsyncImage(app.lumiere.android.ui.imageFor(l, server, app.lumiere.android.ui.CardShape.Wide, 1200), null,
+                coil.compose.AsyncImage(app.lumiere.android.ui.imageFor(l, server, app.lumiere.android.ui.CardShape.Wide, 1920), null,
                     contentScale = androidx.compose.ui.layout.ContentScale.Crop, modifier = Modifier.fillMaxSize())
                 androidx.compose.foundation.layout.Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Brush.horizontalGradient(
                     listOf(androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.7f), androidx.compose.ui.graphics.Color.Transparent))))

@@ -12,6 +12,8 @@ struct PlayerView: View {
     let itemId: String
     /// The version chosen on the detail page, if any.
     var preferredSourceId: String?
+    /// A file opened from Finder while this player is up. See `OpenRouting`.
+    var replacement: PlaybackReplacement?
     let client: JellyfinClient
     let repository: LibraryRepository
     let pipeline: ImagePipeline
@@ -29,8 +31,6 @@ struct PlayerView: View {
 
     @State var model: PlayerModel?
     @State var showsChrome = true
-    /// Keep Watching pressed on this item's Up Next. See `UpNextStage`.
-    @State var upNextDismissedFor: String?
     /// The time and a line of progress, kept a few seconds after the controls go.
     @State var showsGlance = false
     @State var showsSettings = false
@@ -97,23 +97,13 @@ struct PlayerView: View {
             if let model {
                 Group {
                     videoSurface(for: model)
-                        // Up Next: the picture steps back into the corner.
-                        .frame(width: upNext(model) == nil ? nil : playerSize.width * 0.4,
-                               height: upNext(model) == nil ? nil : playerSize.height * 0.4)
-                        .clipShape(RoundedRectangle(cornerRadius: upNext(model) == nil ? 0 : 14,
-                                                    style: .continuous))
-                        .padding(upNext(model) == nil ? 0 : 48)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-                        .animation(Theme.Motion.fade, value: upNext(model)?.id)
-                    if let next = upNext(model) {
-                        UpNextStage(
-                            next: next, pipeline: pipeline, serverURL: client.session.serverURL,
-                            isPlaying: model.isPlaying,
-                            onPlayNow: { playNextEpisode(model) },
-                            onKeepWatching: { upNextDismissedFor = model.itemId }
-                        )
-                        .transition(.opacity)
-                    }
+                    // The credits: the house lights come up a little. The
+                    // picture keeps the screen; the Next card sits over the bar.
+                    Theme.Palette.onArtwork
+                        .opacity(upNext(model) == nil ? 0 : HouseLights.creditsOpacity(enabled: Preference.houseLights.value))
+                        .ignoresSafeArea()
+                        .allowsHitTesting(false)
+                        .animation(Theme.Motion.houseLights(.up, reduceMotion: false), value: upNext(model)?.id)
 
                     // Outside the switch: in `.preparing` the whole chrome was absent,
                     // and with it the only Close button — a file that never started
@@ -147,6 +137,14 @@ struct PlayerView: View {
             }
         }
         .frame(minWidth: 720, minHeight: 420)
+        // The picture is floating: the player steps aside — unseen, and clicks
+        // pass through to the library — but stays alive, because it is still
+        // what is playing. See `PictureInPicture`.
+        .opacity(isFloating ? 0 : 1)
+        .allowsHitTesting(!isFloating)
+        .onChange(of: model.map { ObjectIdentifier($0.mpvEngine ?? $0.avEngine ?? NSNull()) }) {
+            if isFloating, let model { PictureInPicture.shared.replaceVideo(for: model) }
+        }
         .background(KeyCaptureView(
             onKey: { key in handle(key) },
             onScroll: { seconds in handleScroll(seconds: seconds) },
@@ -167,7 +165,11 @@ struct PlayerView: View {
             }
         }
         .onReceive(NotificationCenter.default.publisher(for: .sleepTimerFired)) { _ in onClose() }
-        .onDisappear { if MiniPlayer.isOn { MiniPlayer.toggle() } }
+        .onDisappear {
+            if MiniPlayer.isOn { MiniPlayer.toggle() }
+            // The player closed: its picture has nowhere to float from.
+            if isFloating { PictureInPicture.shared.stop() }
+        }
         .onChange(of: bridge.token) {
             guard let command = bridge.pending else { return }
             perform(command)
@@ -193,9 +195,15 @@ struct PlayerView: View {
             self.model = model
             let engineAvailable = await mpvReady?() ?? mpvAvailable
             await model.start(mpvAvailable: engineAvailable)
+            // regression: closed while starting, the loops outlived it (2026-11-18).
+            guard !Task.isCancelled else { return }
             startStatisticsPolling()
             startBridgePublishing()
             wakeChrome()
+        }
+        .onChange(of: replacement) { _, request in
+            guard let request else { return }
+            Task { if let entry = try? await repository.entry(id: request.itemId) { play(entry) } }
         }
         .onDisappear {
             idleTask?.cancel()
@@ -214,10 +222,20 @@ struct PlayerView: View {
         }
     }
 
+    /// Whether this player's picture is in the floating window.
+    var isFloating: Bool {
+        let pip = PictureInPicture.shared
+        return pip.isActive && pip.model != nil && pip.model === model
+    }
+
     @ViewBuilder
     private func videoSurface(for model: PlayerModel) -> some View {
         Group {
-            if let engine = model.avEngine {
+            // Not drawn while floating: mpv's view belongs to one window at a
+            // time, and drawing it here would pull it out of the floating one.
+            if isFloating {
+                Color.black.ignoresSafeArea()
+            } else if let engine = model.avEngine {
                 VideoSurface(player: engine.player, pip: pip).ignoresSafeArea()
                     .id(ObjectIdentifier(engine))
             } else if let engine = model.mpvEngine {

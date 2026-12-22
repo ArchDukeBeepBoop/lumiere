@@ -59,34 +59,6 @@ private struct WindowTransparency: NSViewRepresentable {
 }
 
 extension View {
-    /// The sidebar's own backing, heavier than the content area's.
-    ///
-    /// The window is clear now, and a bare `List` has no background of its own, so
-    /// the whole column went see-through — including the strip behind the traffic
-    /// lights, where whatever app sits underneath shows through the icons. A
-    /// sidebar has to stay legible at a glance while your eye is somewhere else,
-    /// so it gets AppKit's `.sidebar` material and a much heavier scrim: frosted
-    /// rather than clear.
-    func sidebarBackground(_ isGlass: Bool) -> some View {
-        background {
-            if isGlass {
-                ZStack {
-                    GlassBackground(material: .sidebar)
-                    // Deliberately not the content tint. Text and icons sit
-                    // directly on this, and it is a fixed narrow column rather
-                    // than something you scroll art through.
-                    Theme.Palette.canvas.opacity(0.86)
-                }
-                .ignoresSafeArea()
-            } else {
-                ZStack {
-                    Theme.Palette.canvas
-                    PaperGrainLayer()
-                }
-                .ignoresSafeArea()
-            }
-        }
-    }
 
     /// The app's background: glass where it is turned on, the flat canvas where it
     /// is not.

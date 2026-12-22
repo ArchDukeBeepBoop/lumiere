@@ -30,32 +30,16 @@ extension LibraryRepository {
         }
     }
 
-    /// Deletes cached rows that no sync can ever reach, and that nothing reads.
+    /// Deletes cached rows that no sync can reach and nothing reads.
     ///
-    /// The library sweep in `syncLibrary` matches on `libraryId`, so a row with none
-    /// is invisible to it — permanently, however many full syncs run. `adoptOrphanedRows`
-    /// above closes that gap for anything a library pass actually saw, and on a real
-    /// library it left 3,234 rows behind that no pass ever will:
+    /// The sweep in `syncLibrary` matches on `libraryId`, so rows without one stay
+    /// for good, mostly music, which is browsed live and cached only to join watch
+    /// state. They turned up in search, Continue Watching and favourites as
+    /// blank posters for files long gone.
     ///
-    /// - 3,204 music and playlist rows (MusicArtist, MusicAlbum, Audio). Music is
-    ///   never synced — `LibraryRepository+MusicPaging` says why, and every screen of
-    ///   it is a live request — so these are written only so `entriesById` can join
-    ///   watch state onto a page that has already arrived. Nothing ever reads them
-    ///   back. 1,181 of them pointed at files that no longer exist on disk, some
-    ///   cached a week earlier, and they leaked into the places that *don't* filter
-    ///   on `libraryId`: search, `resumeEntries`, favourites, `folderChildren`. With
-    ///   no artwork tag — 469 of them had none — a poster request resolves to nothing
-    ///   and the tile draws empty, which is the "deleted files show up as an empty
-    ///   poster" report.
-    /// - 27 extras, which are legitimate: they are cached deliberately by
-    ///   `extras(itemId:)` so a detail page seen once still lists them offline, and
-    ///   they are excluded below.
-    ///
-    /// Three guards, each earning its place. Extras are kept because something reads
-    /// them. Anything carrying history — played, starred, part-watched, downloaded,
-    /// ranked inside a collection, hidden from a shelf — is kept because losing that
-    /// is unrecoverable and a stale row is not. And a row cached in the last hour is
-    /// kept because the music browser may be looking at it right now.
+    /// Kept: extras, which detail pages read offline; anything with history
+    /// (played, starred, part-watched, downloaded, ranked in a collection, hidden);
+    /// and rows cached in the last hour, which the music browser may be showing.
     ///
     /// Returns how many went, for the log.
     @discardableResult

@@ -22,12 +22,7 @@ extension SettingsView {
             }
         ) {
             if hiddenCollections.isEmpty {
-                caption("Nothing hidden. Right-click a collection and choose Hide to "
-                      + "keep it out of Lumiere. Worth knowing: the server's TMDB "
-                      + "scraper creates a collection for every film that belongs to "
-                      + "one and re-creates them on each library scan, so deleting "
-                      + "those on the server does not make them stay gone — hiding "
-                      + "does.")
+                caption("Nothing hidden. Right-click a collection and choose Hide. Hiding lasts; deleting a scraped collection on the server does not, as the next scan recreates it.")
             } else {
                 ForEach(hiddenCollections) { collection in
                     HStack {

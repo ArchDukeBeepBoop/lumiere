@@ -19,14 +19,13 @@ extension HomeModel {
         guard let fresh = try? await repository.entry(id: itemId) else { return }
         defer {
             // The number the user feels: from the change being announced to
-            // the card showing it. Read from ~/Library/Logs/Lumiere.
+            // the card showing it. Read by Scripts/timings.sh.
             Diagnostics.log(String(format: "[home] card updated %.0f ms after the change",
                                    Date().timeIntervalSince(since) * 1000))
         }
-        func swap(_ list: inout [LibraryEntry]) {
-            if let i = list.firstIndex(where: { $0.id == itemId }), list[i] != fresh { list[i] = fresh }
-        }
+        func swap(_ list: inout [LibraryEntry]) { InPlace.swap(fresh, in: &list) }
         swap(&resume)
+        swap(&leftAWhile)
         swap(&recentlyAdded)
         swap(&nextUp)
         swap(&finishSeason)
@@ -37,6 +36,17 @@ extension HomeModel {
         for i in libraryShelves.indices {
             swap(&libraryShelves[i].entries)
         }
+        swap(&topFilms)
+        swap(&topSeries)
+        swap(&topAnime)
+    }
+
+    /// Continue Watching as read. In the room, split by the days chosen in
+    /// Settings: what was played lately stays on top, the rest moves beneath.
+    func takeResume(_ fresh: [LibraryEntry]) {
+        let parts = StaleResume.split(fresh, days: inRoom ? Preference.roomStaleDays.value : 0)
+        resume = parts.current
+        leftAWhile = parts.older
     }
 
     // MARK: - Next Up, remembered
@@ -46,6 +56,22 @@ extension HomeModel {
     /// others had settled. The last answer is kept as ids and shown from the
     /// cache at once; the server's reply replaces it when it comes.
     private static let rememberedNextUpKey = "rememberedNextUp"
+
+    /// The server's answer, or nil when it gave none in time.
+    ///
+    /// No answer is not an empty answer. Replacing the list with nothing on a
+    /// timeout is what left Up Next showing one title some of the time — the
+    /// film "Continue the Series" adds — while a reload a minute later, with the
+    /// server less busy, showed the whole row again. The last good list stays
+    /// until the server says otherwise.
+    func takeNextUp(_ fresh: [LibraryEntry]?) {
+        guard let fresh else {
+            Diagnostics.log("[home] Next Up: no answer in time — keeping the last \(nextUp.count)")
+            if nextUp.isEmpty { showRememberedNextUp() }
+            return
+        }
+        nextUp = fresh
+    }
 
     func rememberNextUp() {
         // Never the room's: the saved copy is redrawn on whichever Home opens
@@ -58,8 +84,13 @@ extension HomeModel {
         guard !inRoom, let ids = UserDefaults.standard.stringArray(forKey: Self.rememberedNextUpKey),
               !ids.isEmpty else { return }
         Task { @MainActor [weak self] in
-            guard let self, self.nextUp.isEmpty,
-                  let entries = try? await self.repository.entriesById(ids) else { return }
+            // Only while the database answers for the regular room, and through
+            // `visible`: the ids are the regular room's. See `RoomScope`.
+            guard let self, self.nextUp.isEmpty, !self.inRoom,
+                  RoomScope.matches(inRoom: false, databaseRoom: await self.repository.roomLibraryIds),
+                  let read = try? await self.repository.entriesById(ids) else { return }
+            let entries = await self.repository.visible(read)
+            guard !self.inRoom else { return }
             // In the remembered order, and never over a real answer that
             // arrived while this was reading.
             let byId = Dictionary(uniqueKeysWithValues: entries.map { ($0.id, $0) })
@@ -75,7 +106,7 @@ extension HomeModel {
     func clearForRoomChange(inRoom: Bool) {
         self.inRoom = inRoom
         generation += 1
-        resume = []; recentlyAdded = []; finishSeason = []; forgotten = []
+        resume = []; leftAWhile = []; recentlyAdded = []; finishSeason = []; forgotten = []
         continueSeries = []; libraryShelves = []; becauseYouWatched = nil
         wallEntries = []; spotlight = []; spotlightReasons = [:]
         topFilms = []; topSeries = []; topAnime = []

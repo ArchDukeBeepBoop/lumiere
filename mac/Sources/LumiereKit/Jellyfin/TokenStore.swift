@@ -1,24 +1,14 @@
 import Foundation
 
-/// Where the Jellyfin access token and any provider keys are kept, now that the
-/// Keychain is gone.
+/// Where the server's access token and any provider keys are kept.
 ///
-/// **This is a deliberate downgrade in protection, and it should be understood as
-/// one.** A Keychain item is encrypted at rest and its ACL is bound to the signing
-/// identity of the binary that created it; a file is neither. Anything running as
-/// this user account can read this file. What that bought, in practice, was a
-/// modal password prompt on *every rebuild* — a re-signed binary is a different
-/// identity to the ACL, so the app stopped dead behind a system dialog several
-/// times a day and twice sat there while a sync it had already started went stale.
+/// Files, not the Keychain, which is weaker on purpose: anything running as
+/// this user can read them. A Keychain item is bound to the binary's signature,
+/// so every rebuild raised a password prompt that blocked launch. The token is
+/// good for one server on the local network and can be revoked there.
 ///
-/// The exposure that remains is bounded by what the token is: a session for a media
-/// server on the local network, revocable from Jellyfin's own dashboard, granting
-/// nothing beyond that server. Weighed against a prompt that blocked the app from
-/// starting, keeping it in a file the owner alone can read is the trade taken.
-///
-/// `0o600` and inside the app's own Application Support directory, so it is not
-/// world-readable and not in a shared location. Excluded from backups for the same
-/// reason a Keychain item would not be copied around casually.
+/// Mode 0600, in the app's own Application Support folder, kept out of
+/// backups.
 public enum TokenStore {
 
     /// One file per purpose, keyed like the Keychain accounts it replaces.

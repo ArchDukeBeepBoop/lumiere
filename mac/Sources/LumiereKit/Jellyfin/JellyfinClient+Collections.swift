@@ -91,46 +91,18 @@ public extension JellyfinClient {
         Diagnostics.log("[collections] removed \(itemIds.count) from \(collectionId)")
     }
 
-    /// Artists in a music library.
+    /// Artists come from the songs' tags, so `/Items` has none: only `/Artists` does.
     ///
-    /// Its own endpoint, and it has to be: `/Items?IncludeItemTypes=MusicArtist`
-    /// returns nothing on a normal Jellyfin install. Artists are not stored as
-    /// ordinary children of the library the way albums are — they are derived from
-    /// the tags on the tracks — so only `/Artists` knows about them. Asking `/Items`
-    /// for them is why the Artists tab came back empty.
-    /// An artist's albums.
-    ///
-    /// Also not a parent/child lookup: an artist has no children, so browsing into
-    /// one means asking for albums *credited* to them. `ArtistIds` is how that is
-    /// expressed.
-    func artistAlbums(artistId: String, limit: Int = 200) async throws -> [JellyfinItem] {
-        let response = try await send(
-            ItemsResponse.self,
-            path: "Items",
-            query: [
-                URLQueryItem(name: "userId", value: session.userId),
-                URLQueryItem(name: "ArtistIds", value: artistId),
-                URLQueryItem(name: "IncludeItemTypes", value: "MusicAlbum"),
-                URLQueryItem(name: "Recursive", value: "true"),
-                URLQueryItem(name: "SortBy", value: "PremiereDate,SortName"),
-                URLQueryItem(name: "Limit", value: String(limit)),
-                URLQueryItem(name: "Fields", value: FieldSet.list.value),
-                URLQueryItem(name: "EnableImageTypes", value: "Primary,Backdrop,Thumb,Logo"),
-            ]
-        )
-        return response.items
-    }
-
     /// Returns the response rather than the items, so a caller can page: the total
     /// is the only thing that says whether there is more, and a bare array cannot
     /// carry it.
     func artists(
-        parentId: String, startIndex: Int = 0, limit: Int = 500
+        parentId: String, startIndex: Int = 0, limit: Int = 500, searchTerm: String? = nil
     ) async throws -> ItemsResponse {
         try await send(
             ItemsResponse.self,
             path: "Artists",
-            query: [
+            query: (searchTerm.map { [URLQueryItem(name: "SearchTerm", value: $0)] } ?? []) + [
                 URLQueryItem(name: "userId", value: session.userId),
                 URLQueryItem(name: "ParentId", value: parentId),
                 URLQueryItem(name: "StartIndex", value: String(startIndex)),

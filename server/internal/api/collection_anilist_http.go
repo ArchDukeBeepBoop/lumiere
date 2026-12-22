@@ -4,7 +4,9 @@ import (
 	"context"
 	"encoding/json"
 	"io"
+	"lumiere-server/internal/background"
 	"net/http"
+	"sort"
 	"strings"
 	"time"
 
@@ -40,17 +42,23 @@ func (h CollectionSuggestHandler) AniListStatus(w http.ResponseWriter, r *http.R
 		anilistRunning.Unlock()
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"Libraries": out, "Checked": checked,
-		"Matched": matched, "Franchises": franchises, "Running": running, "Art": h.Store.AniListArtOn()})
+		"Matched": matched, "Franchises": franchises, "Running": running, "Art": h.Store.AniListArtOn(),
+		"Women": h.Store.WomenCreatorsOn(), "WomenStaff": sortedIDs(h.Store.WomenStaff())})
 }
 
 // SetAniListLibraries is POST /Lumiere/Collections/AniList {"Libraries": [ids],
-// "Art": bool}. An empty list turns lookups off; the default returns only by
+// "Art": bool, "Women": bool}. An empty list turns lookups off; the default returns only by
 // clearing it in the database, which no button does. Art, when sent, chooses
-// AniList's key art (true) or the four-poster mosaic (false).
+// AniList's key art (true) or the four-poster mosaic (false); Women keeps
+// or takes away the collection of anime by women creators.
 func (h CollectionSuggestHandler) SetAniListLibraries(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		Libraries []string
 		Art       *bool
+		Women     *bool
+		// WomenStaff replaces the authors counted as women whatever AniList
+		// records, by AniList staff id.
+		WomenStaff *[]int
 	}
 	if err := json.NewDecoder(io.LimitReader(r.Body, 16<<10)).Decode(&body); err != nil {
 		writeJSON(w, http.StatusBadRequest, errorBody{"unreadable body"})
@@ -62,6 +70,16 @@ func (h CollectionSuggestHandler) SetAniListLibraries(w http.ResponseWriter, r *
 			art = "off"
 		}
 		h.Store.SetMeta(store.MetaAniListArt, art)
+	}
+	if body.Women != nil {
+		women := "on"
+		if !*body.Women {
+			women = "off"
+		}
+		h.Store.SetMeta(store.MetaWomenCreators, women)
+	}
+	if body.WomenStaff != nil {
+		h.Store.SetWomenStaff(*body.WomenStaff)
 	}
 	value := strings.Join(body.Libraries, ",")
 	if value == "" {
@@ -88,10 +106,19 @@ func (h CollectionSuggestHandler) SetFranchiseNames(w http.ResponseWriter, r *ht
 // RunAniList is POST /Lumiere/Collections/AniList/Run: a pass in the
 // background, answered at once — the first one can take a while.
 func (h CollectionSuggestHandler) RunAniList(w http.ResponseWriter, r *http.Request) {
-	go func() {
+	background.Go("anilist", func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 60*time.Minute)
 		defer cancel()
 		h.AniListFranchises(ctx, 4000)
-	}()
+	})
 	w.WriteHeader(http.StatusAccepted)
+}
+
+func sortedIDs(set map[int]bool) []int {
+	out := make([]int, 0, len(set))
+	for id := range set {
+		out = append(out, id)
+	}
+	sort.Ints(out)
+	return out
 }

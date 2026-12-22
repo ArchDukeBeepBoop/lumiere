@@ -34,10 +34,7 @@ struct TopShelvesCard: View {
                 ForEach(LibraryKinds.Kind.allCases, id: \.self) { kind in
                     row(for: kind)
                 }
-                SettingsNote("Left alone, each row is guessed from your library "
-                           + "names — anything named \"anime\" feeds the anime row, "
-                           + "the rest split by film and television. Tick anything "
-                           + "here and the guess stops applying to that row.")
+                SettingsNote("Untouched, rows are guessed from library names. Tick a library to choose a row's sources yourself.")
             }
         }
         .id(revision)

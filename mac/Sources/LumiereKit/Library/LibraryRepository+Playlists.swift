@@ -6,7 +6,12 @@ public extension LibraryRepository {
     /// Playlists, for a picker. Audio-only by default, since the music side is
     /// where adding to one is offered.
     func audioPlaylists() async throws -> [LibraryEntry] {
-        let fetched = try await client.playlists(mediaType: "Audio")
+        var fetched = try await client.playlists(mediaType: "Audio")
+        // Each room offers its own: the room's playlists are never offered
+        // outside it, and only they are offered inside.
+        let room = Set((try await client.roomPlaylists()).map(\.id))
+        let inRoom = !roomLibraryIds.isEmpty
+        fetched = fetched.filter { room.contains($0.id) == inRoom }
         try await cache(items: fetched)
         return try await entriesById(fetched.map(\.id))
     }
@@ -38,28 +43,6 @@ public extension LibraryRepository {
         try await client.removeFromPlaylist(playlistId: playlistId, entryIds: entryIds)
     }
 
-    /// A playlist's contents, alongside the entry id of each row.
-    ///
-    /// The two come back together rather than the entry id being folded into
-    /// `LibraryEntry`, because it belongs to this playlist's membership and not to
-    /// the track: the same track in two playlists has two different ones, and a
-    /// cached row can only hold one truth.
-    func playlistChildren(
-        playlistId: String
-    ) async throws -> (entries: [LibraryEntry], entryIds: [String: String]) {
-        let result = try await playlistChildrenPage(playlistId: playlistId, limit: 2_000)
-        return (result.page.entries, result.entryIds)
-    }
-
-    /// Favourite tracks, albums and artists.
-    ///
-    /// Read live rather than from the cache: music is never synced — recursing a
-    /// music library pulls every track — so there are no local rows to filter. The
-    /// server already knows which items are starred, which makes this one query
-    /// rather than a walk.
-    func favouriteAudio(limit: Int = 500) async throws -> [LibraryEntry] {
-        try await favouriteAudioPage(limit: limit).entries
-    }
 }
 
 public extension LibraryRepository {

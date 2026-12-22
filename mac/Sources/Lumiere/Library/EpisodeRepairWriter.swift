@@ -18,11 +18,8 @@ struct EpisodeRepairWriter {
     let repository: LibraryRepository
     /// Whether to replace each episode's thumbnail with a frame from its own file.
     /// The expensive half: renumbering is one small request per episode, a
-    /// thumbnail is a tile sheet fetched, cropped and uploaded.
+    /// thumbnail is a frame the server takes from the file.
     var refreshesThumbnails: Bool
-    /// Runtimes, so the frame can be taken a fifth of the way in rather than at
-    /// zero. Missing runtimes still work; they just take the opening frame.
-    var runtimes: [String: Double] = [:]
 
     enum Outcome {
         case done
@@ -39,15 +36,14 @@ struct EpisodeRepairWriter {
             // series, because the listing the scraper matched has one still and all
             // sixteen files were told they were that episode.
             //
-            // Failing here is not failing the repair. The numbering is the point; a
-            // server with no trickplay data still gets its episodes put right, and
-            // the thumbnails stay as they were.
+            // Failing here is not failing the repair. The numbering is the point; an
+            // episode whose file cannot be read still gets put right, and its
+            // thumbnail stays as it was.
             var thumbnailLanded = false
             if refreshesThumbnails {
                 do {
                     try await GeneratedThumbnail.apply(
                         itemId: proposal.id,
-                        runtimeSeconds: runtimes[proposal.id],
                         client: client,
                         // Folded into the edit below instead: one write per episode
                         // rather than two, across a sweep of several hundred.
@@ -77,8 +73,7 @@ struct EpisodeRepairWriter {
                     // Only where a frame actually replaced the still. LockData is
                     // the only image lock Jellyfin has and it freezes the whole
                     // item, so an episode whose thumbnail never arrived must not
-                    // pay for one — on a server without trickplay that would be
-                    // every episode in the sweep.
+                    // pay for one.
                     lockAll: thumbnailLanded
                 )
             )

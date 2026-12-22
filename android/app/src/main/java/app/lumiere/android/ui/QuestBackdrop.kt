@@ -16,6 +16,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.dp
 import app.lumiere.android.api.Item
 import coil.compose.AsyncImage
+import kotlinx.coroutines.launch
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
@@ -33,7 +34,8 @@ import androidx.compose.ui.graphics.Color
  */
 @Composable
 fun Modifier.questGround(): Modifier {
-    val glow by androidx.compose.animation.animateColorAsState(QuestGround.section ?: QuestGround.tint ?: Palette.accent,
+    val glow by androidx.compose.animation.animateColorAsState(
+        GlowOrder.of(QuestGround.pointed, QuestGround.section, QuestGround.tint, Palette.accent),
         tween(app.lumiere.android.Motion.ms(900)), label = "glow")
     val canvas = Palette.canvas
     return drawBehind {
@@ -44,9 +46,39 @@ fun Modifier.questGround(): Modifier {
     }
 }
 
+/**
+ * Which colour the Quest's ground glows in: the card pointed at, then the section's
+ * page, then the spotlight or title, then the app's own. Pure, so it's tested.
+ */
+object GlowOrder {
+    fun <C> of(pointed: C?, section: C?, tint: C?, fallback: C): C = pointed ?: section ?: tint ?: fallback
+}
+
 /** The colour the Quest's ground leans to: Home's spotlight title's, from its artwork. */
 object QuestGround {
     var tint by mutableStateOf<Color?>(null)
+    /** The card pointed at, once the pointer has rested on it (the Mac's Home follows a hovered card the same way). */
+    var pointed by mutableStateOf<Color?>(null)
+
+    private var settling: kotlinx.coroutines.Job? = null
+    private val scope by lazy { kotlinx.coroutines.MainScope() }
+
+    /**
+     * A card took the pointer: after a short rest (so a sweep along a shelf doesn't flick
+     * through every colour) the ground takes its colour. Off in Settings › Headset.
+     */
+    fun point(item: Item?) {
+        settling?.cancel()
+        val state = app.lumiere.android.OpenApp.state
+        val server = state?.server
+        if (item == null || server == null || !app.lumiere.android.Flavor.quest || !state.settings.questGlowFollows) { if (item == null) pointed = null; return }
+        settling = scope.launch {
+            kotlinx.coroutines.delay(SETTLE_MS)
+            ArtColour.of(server, item)?.let { pointed = glowOf(it) }
+        }
+    }
+    const val SETTLE_MS = 280L
+
     /** A section's own colour while its page is open (the rail sets it): Movies warm, TV Shows cool. */
     var section by mutableStateOf<Color?>(null)
 

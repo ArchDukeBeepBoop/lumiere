@@ -35,12 +35,19 @@ struct HomeView: View {
     @State private var entryState = EntryActionState()
 
     @State private var model: HomeModel?
+    /// Bumped by every menu command that changes a title, so the room's Home,
+    /// which reads its own wall, re-reads it too. See `RoomHomeView.reloadToken`.
+    @State private var roomReload = 0
 
     private var entryContext: EntryActionContext {
         EntryActionContext(
             app: app,
             repository: repository,
-            refreshRow: { _ in await model?.load(libraries: libraries, layout: layout) }
+            refreshRow: { id in
+                roomReload += 1
+                // The card in place; see `InPlace`.
+                await model?.patch(itemId: id)
+            }
         )
     }
 
@@ -60,9 +67,15 @@ struct HomeView: View {
         )
     }
 
+    @AppStorage(Preference.roomLook.name) private var roomLook = Preference.roomLook.defaultValue
+
     var body: some View {
         Group {
-            if let model {
+            if let app, RoomLook.usesRoomHome(inRoom: app.isShowingPrivateLibraries,
+                                              look: RoomLook(rawValue: roomLook) ?? .discreet) {
+                RoomHomeView(repository: repository, pipeline: pipeline, serverURL: serverURL, app: app,
+                             reloadToken: roomReload, actions: { shelfActions(for: $0) })
+            } else if let model {
                 if model.isLoading && model.resume.isEmpty && model.recentlyAdded.isEmpty {
                     loadingOrEmpty
                 } else {
@@ -151,8 +164,13 @@ struct HomeView: View {
         // shelf. Nothing in this view's own inputs changes when that happens — the
         // queries simply start returning different rows — so without a key here the
         // home screen would keep showing the answer from before.
+        .onDisappear { model?.isOnScreen = false }
         .task(id: app?.homeReloadToken ?? 0) {
-            let model = model ?? HomeModel(repository: repository)
+            let inRoom = app?.isShowingPrivateLibraries ?? false
+            let model = model ?? HomeModel(repository: repository, inRoom: inRoom)
+            // A kept model that missed the switch is cleared, never left drawing
+            // the other room. See `HomeModel.init`.
+            if model.inRoom != inRoom { model.clearForRoomChange(inRoom: inRoom) }
             self.model = model
             // So a finished sync can re-read the shelves without going through this
             // view's inputs. See `HomeModel.refresh`.
@@ -161,7 +179,13 @@ struct HomeView: View {
             // private libraries out of the charts either way — see
             // `LibraryKinds.libraryIds`.
             model.privateLibraryIds = app?.privateLibraryIds ?? []
-            await model.load(libraries: libraries, layout: layout, reason: "home appeared")
+            model.isOnScreen = true
+            // Changes missed while away: a named load, which always reads, never a
+            // lifecycle one, which may be skipped as identical to the last.
+            let missed = model.missedRefresh
+            model.missedRefresh = nil
+            await model.load(libraries: libraries, layout: layout,
+                             reason: missed == nil ? "home appeared" : "after changes while away")
             // What the launch screen waits for. Every service being up is not the
             // same as there being something to look at, and this is the moment the
             // first screen actually has its content.

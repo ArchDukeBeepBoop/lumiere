@@ -27,7 +27,7 @@ if [ ! -d "$SERVER_SRC" ]; then
 	exit 1
 fi
 # Built for this machine only. There is one deployment and it is this Mac.
-(cd "$SERVER_SRC" && go build -ldflags "-X main.commit=$(git rev-parse --short HEAD)$(git diff --quiet || echo +)" -o "$ROOT/build/lumiered" ./cmd/lumiered)
+(cd "$SERVER_SRC" && go build -ldflags "-X main.commit=$(git rev-parse --short HEAD)$(git diff --quiet || echo +) -X main.built=$(date +%Y-%m-%d)" -o "$ROOT/build/lumiered" ./cmd/lumiered)
 
 echo "==> Rendering the icon"
 # Drawn from source at every size rather than downsampled from one. A 32px icon
@@ -35,9 +35,8 @@ echo "==> Rendering the icon"
 # which is the size that actually appears in System Settings and the Finder list.
 ICONS="$ROOT/build/icons"
 rm -rf "$ICONS" && mkdir -p "$ICONS"
-swiftc -O "$ROOT/Tools/RenderIcon.swift" "$ROOT/Sources/LumiereControl/PrismArt.swift" \
-	-o "$ROOT/build/rendericon"
-"$ROOT/build/rendericon" "$ICONS"
+swiftc -O -parse-as-library "$ROOT/Tools/RenderIcon.swift" -o "$ROOT/build/rendericon"
+"$ROOT/build/rendericon" "$ICONS" "$ROOT/Resources/AppIcon.png"
 
 SET="$ROOT/build/LumiereControl.iconset"
 rm -rf "$SET" && mkdir -p "$SET"
@@ -50,10 +49,13 @@ iconutil -c icns -o "$ROOT/build/LumiereControl.icns" "$SET"
 
 echo "==> Assembling $APP"
 rm -rf "$APP"
-mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
+mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources" "$APP/Contents/Library/LaunchAgents"
 
 cp "$BIN" "$APP/Contents/MacOS/LumiereControl"
 cp "$ROOT/build/lumiered" "$APP/Contents/Resources/lumiered"
+# The server's launchd job, where SMAppService.agent looks for it. See
+# ServerAgent.swift.
+cp "$ROOT/Resources/com.lumiere.server.plist" "$APP/Contents/Library/LaunchAgents/com.lumiere.server.plist"
 cp "$ROOT/Resources/Info.plist" "$APP/Contents/Info.plist"
 cp "$ROOT/build/LumiereControl.icns" "$APP/Contents/Resources/LumiereControl.icns"
 printf 'APPL????' > "$APP/Contents/PkgInfo"

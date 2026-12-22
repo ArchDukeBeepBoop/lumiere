@@ -61,28 +61,13 @@ public extension LibraryRepository {
 }
 
 public extension LibraryRepository {
-    /// The immediate children of a folder, or of a library when `parentId` is its id.
+    /// The immediate children of a folder, or of a library when `parentId` is
+    /// its id. Folders first, then files, each by name.
     ///
-    /// For libraries that hold loose files rather than matched titles — a "3D" or
-    /// "My Videos" folder — where the metadata grid is the wrong shape entirely: it
-    /// hides the folders the user organised things into and flattens 530 items into one
-    /// alphabetical wall.
-    ///
-    /// Folders first, then files, each alphabetically. That is how every file browser
-    /// on the platform behaves, and the point of this mode is to look like the folders
-    /// on disk.
-    /// Keyed on the *path* where the folder has one, and on `parentId` only where
-    /// it does not.
-    ///
-    /// Jellyfin's ParentId is not always the folder the file is in — see `FolderTree`
-    /// for the measurements. The path is what the user organised and what this mode
-    /// exists to show, so it wins wherever it is known, and directories the server
-    /// never gave an item for are synthesised rather than losing the files inside
-    /// them.
-    ///
-    /// A synthetic folder's id *is* its path, which is how a second call can list it
-    /// without a row to look up. Absolute paths start with a separator and Jellyfin
-    /// ids do not, so the two can never be confused.
+    /// Matched on path where the folder has one: the server's ParentId is not
+    /// always the folder a file is in (see `FolderTree`). Directories the server
+    /// never gave an item are made up here, with their path as the id. Paths start
+    /// with a separator and server ids don't, so the two can't be confused.
     func folderChildren(parentId: String) async throws -> [LibraryEntry] {
         let entries: [LibraryEntry] = try await database.writer.read { db in
             let folder: String
@@ -223,11 +208,4 @@ public extension LibraryRepository {
         }
     }
 
-    /// Whether anything is cached below this point, so the UI can tell "empty folder"
-    /// from "not synced yet" — they look identical and need different messages.
-    func hasFolderChildren(parentId: String) async throws -> Bool {
-        try await database.writer.read { db in
-            try ItemRecord.filter(Column("parentId") == parentId).fetchCount(db) > 0
-        }
-    }
 }

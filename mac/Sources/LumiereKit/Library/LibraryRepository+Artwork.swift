@@ -6,29 +6,11 @@ import GRDB
 /// Split out of LibraryRepository.swift to bring it under the project's
 /// 300-line limit.
 public extension LibraryRepository {
-    /// Every item worth having artwork for, as prefetch targets.
+    /// Everything worth having artwork for offline, as prefetch targets, in the
+    /// order the byte budget is spent: posters, logos, backdrops, episode stills. A
+    /// missing still falls back to `GeneratedThumb`, so those go last.
     ///
-    /// Series and movies only. Episodes fall back to their series' poster in the UI,
-    /// so fetching per-episode artwork would multiply the work by twenty for images
-    /// nothing displays.
-    /// Everything the library is made of looking at, in the order it is worth
-    /// having offline.
-    ///
-    /// It used to be posters alone, for series, films and box sets. That is why
-    /// browsing offline looked broken rather than merely stale: the home hero had no
-    /// backdrop, every detail header was an empty slab, and every episode in
-    /// Continue Watching, Next Up and a season list was a blank card — 37,646 of
-    /// them on this library against 5,017 posters.
-    ///
-    /// Ordered by kind, then by id, and both parts matter. The order is what the
-    /// byte budget spends itself along, so the ranking is a statement about value:
-    /// posters first because they are how you find anything; logos next because a
-    /// missing one changes a page's typography rather than leaving a gap; backdrops
-    /// after that, few in number and the largest thing on any page; episode stills
-    /// last because they are the bulk and degrade most gracefully — a missing one
-    /// draws `GeneratedThumb`, which is a real card rather than a hole. Ordering
-    /// within a kind is by id because the resume cursor is a position in this list,
-    /// and a list that reorders between runs would skip or repeat arbitrary items.
+    /// By id within a kind, because the resume cursor is a position in this list.
     func artworkTargets() async throws -> [ArtworkPrefetcher.Target] {
         try await database.writer.read { db in
             let posters = try ItemRecord
@@ -164,7 +146,8 @@ public extension LibraryRepository {
         updated.searchKey = SearchKey.key(
             name: updated.name,
             seriesName: updated.seriesName,
-            alternative: updated.originalTitle
+            alternative: updated.originalTitle,
+            path: updated.path
         )
         let record = updated
         try await database.writer.write { db in try record.save(db) }

@@ -10,7 +10,8 @@ extension AppModel {
 
     func refreshDownloads() async {
         guard let downloads else { return }
-        downloadRecords = (try? await downloads.records()) ?? []
+        // A failed read keeps what is shown: no answer is not nothing.
+        if let fresh = try? await downloads.records() { downloadRecords = fresh }
     }
 
     func download(itemId: String) async {
@@ -60,19 +61,19 @@ extension AppModel {
         await contentDidChange("after unhide")
     }
 
-    func clearHiddenFromShelves() async {
-        try? await repository?.clearHiddenShelfItems()
-        await contentDidChange()
-    }
-
     /// Erases the watch history of everything on the hidden list, then empties it.
     func clearHiddenWatchHistory() async {
         try? await repository?.clearWatchHistoryForHiddenItems()
     }
 
     /// Erases one item's watch history — position and played state, server and cache.
-    func clearWatchHistory(itemId: String) async {
-        await repository?.clearWatchHistory(itemId: itemId)
+    /// Says so when the server refuses, and returns false.
+    @discardableResult
+    func clearWatchHistory(itemId: String) async -> Bool {
+        guard let repository else { return false }
+        if await repository.clearWatchHistory(itemId: itemId) { return true }
+        report("The server wouldn’t remove that from your history.", actionTitle: "")
+        return false
     }
 
     func hiddenShelfEntries() async -> [LibraryEntry] {

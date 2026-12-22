@@ -50,10 +50,7 @@ struct LibraryHealthCard: View {
             .font(Theme.Font.caption)
             .disabled(isWorking)
 
-            caption("Scan and Repair re-reads the folders: it folds duplicate "
-                  + "shows, drops empty ones and takes frames for tiles with no "
-                  + "picture. Name and Credit asks TMDB for titles and cast. "
-                  + "An unreadable file has to be replaced by hand.")
+            caption("Scan and Repair re-reads the folders and tidies duplicates and empty shows. Name and Credit looks up titles and cast. Unreadable files need replacing by hand.")
             if let status { caption(status) }
         }
         .task { await load() }
@@ -212,6 +209,7 @@ struct LibraryHealthCard: View {
         case "UnnamedEpisodes": return "Episodes named after their file"
         case "MissingEpisodes": return "Episodes missing from a season"
         case "DuplicateFilms": return "Films in more than one file"
+        case "DuplicateCopies": return "Videos stored twice"
         case "LibraryShrank": return "Library shrank overnight"
         case "MisfiledEpisodes": return "Episodes in the wrong season folder"
         case "BackupUnusable": return "Newest backup can't be restored"
@@ -239,8 +237,12 @@ struct LibraryHealthCard: View {
         // walkthrough can show every fix. See `LibraryHealthIssue.demo`.
         if app.isDemo { issues = LibraryHealthIssue.demo; return }
         do {
-            issues = try await app.client?.libraryHealth()
-            if let issues { LibraryHealthWatch.shared.acknowledge(issues) }
+            let report = try await app.client?.libraryHealth()
+            if let report { LibraryHealthWatch.shared.acknowledge(report) }
+            // Examples from the room only in the room. See `LibraryHealthIssue.scoped`.
+            issues = report.map {
+                LibraryHealthIssue.scoped($0, privateIds: app.privateLibraryIds, inRoom: app.isShowingPrivateLibraries)
+            }
         } catch {
             issues = []
             status = "This server does not report library health."

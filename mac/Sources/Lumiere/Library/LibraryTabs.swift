@@ -38,7 +38,7 @@ struct LibraryTabBar: View {
                     let current = tab == selection
                     Button { selection = tab } label: {
                         Text(tab.title)
-                            .font(.system(size: 14, weight: current ? .semibold : .medium))
+                            .font(Theme.Font.pill(current: current))
                             .foregroundStyle(current ? Theme.Palette.canvas : Theme.Palette.textPrimary)
                             .padding(.horizontal, Theme.Space.md)
                             .padding(.vertical, 7)

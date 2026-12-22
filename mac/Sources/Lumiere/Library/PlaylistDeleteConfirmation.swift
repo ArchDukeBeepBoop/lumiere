@@ -32,9 +32,7 @@ extension ServerBrowserView {
             } message: {
                 // Same reassurance a collection gets, and needed for the same reason: a
                 // playlist is an ordering of tracks, not a place they are kept.
-                Text("Removes the playlist from your server. Every track in it stays in "
-                   + "your library exactly where it is — a playlist is an order to play "
-                   + "things in, not a place they are stored. Nothing is deleted from disk.")
+                Text("Removes the playlist from your server. Its tracks stay in your library.")
             }
     }
 }

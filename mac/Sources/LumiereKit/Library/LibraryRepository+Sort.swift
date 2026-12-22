@@ -28,7 +28,7 @@ public extension LibraryRepository {
             case .title: return "sortName"
             case .dateAdded: return "dateCreated"
             case .latestContent: return "contentDate"
-            case .releaseDate: return "premiereDate"
+            case .releaseDate: return "releaseDate"
             case .rating: return "communityRating"
             case .runtime: return "runTimeTicks"
             case .watched: return "childCount"
@@ -71,6 +71,13 @@ public extension LibraryRepository {
             // By the name the library's tiles show. See `LibraryTitleOrder.titleSortSQL`.
             return request.order(sql: titleOrder.titleSortSQL + (descending ? " DESC" : " ASC") + ", item.sortName")
         }
+        if sort == .releaseDate {
+            // A title with only a year sorts by its year; one with no date at all
+            // goes last whichever way — ascending put every undated title first.
+            let key = "COALESCE(item.releaseDate, printf('%04d-07-01 00:00:00.000', item.productionYear))"
+            return request.order(sql: "(item.releaseDate IS NULL AND item.productionYear IS NULL), "
+                                 + key + (descending ? " DESC" : " ASC") + ", item.sortName")
+        }
         guard sort == .watched else {
             let column = Column(sort.column)
             return request.order(descending ? column.desc : column.asc)
@@ -99,6 +106,9 @@ public extension LibraryRepository {
             "parentBackdropItemId", "parentBackdropTag", "productionYear",
             "runTimeTicks", "indexNumber", "parentIndexNumber", "childCount",
             "path", "extraType",
+            // The season headings of an anime library sorted by release date are
+            // read from it; left out, every title read as undated (2026-12-19).
+            "releaseDate",
         ]
     }
 }

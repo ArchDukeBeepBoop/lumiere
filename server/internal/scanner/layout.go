@@ -101,6 +101,20 @@ func Describe(root, path string) Layout {
 		}
 	}
 
+	// A file that names itself a special, in a numbered season folder: season
+	// 0, its own number. Only there — a folder someone named "OVA" or "Picture
+	// Drama" is their own grouping, and at depth two a film's folder holding
+	// "OVA 1" would turn the film into a show. See store.ParseSpecial.
+	if len(parts) >= 3 && seasonFolder.MatchString(parts[len(parts)-2]) {
+		if number, ok := store.ParseSpecial(path); ok {
+			series, year := CleanTitle(parts[0])
+			return Layout{
+				Kind: KindEpisode, Series: series, SeriesPath: filepath.Join(root, parts[0]),
+				Season: 0, Episode: number, Title: series, Year: year,
+			}
+		}
+	}
+
 	// A season folder above the file — not only immediately above. The
 	// creditless openings in `Show/Season 3/Extras/NCOP1.mkv` belong to
 	// season 3, and reading only the folder next to the file saw "Extras",

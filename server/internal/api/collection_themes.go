@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"strings"
 	"time"
@@ -39,63 +40,120 @@ func (h CollectionSuggestHandler) ThemeCollections(ctx context.Context, lookups 
 				continue
 			}
 			words, err := tmdb.Keywords(ctx, t[1] == "Series", t[2])
-			if err != nil {
+			if mark, stop := keywordOutcome(err); stop {
 				break
+			} else if mark && err != nil {
+				// TMDB has no such title: an answer, not an outage.
+				h.Store.SetItemValue(t[0], "keywords:checked", "1")
+				continue
 			}
 			h.Store.AddTags(t[0], words)
 			h.Store.SetItemValue(t[0], "keywords:checked", "1")
 		}
 	}
-	for _, theme := range h.Store.Themes() {
-		if !theme.Enabled {
-			for _, id := range h.Store.ThemeCollections(theme.Slug) {
-				h.Store.DeleteContainer(id)
-			}
+	// Each room builds from its own list, from its own titles (2026-12-20).
+	for _, private := range []bool{false, true} {
+		themes, ok := h.Store.ThemesFor(private)
+		if !ok {
+			// An unreadable list would read as every built-in theme switched
+			// on: no pass for this room until it reads again.
+			h.Log.Warn("collections: themes unreadable", "private", private)
 			continue
 		}
-		byRoom := map[bool][]string{false: nil, true: nil}
-		for _, m := range h.Store.ThemeMembers(theme) {
-			library := h.Store.ItemLibrary(m)
-			if rooms.Excluded[library] {
-				continue
-			}
-			byRoom[rooms.Private[library]] = append(byRoom[rooms.Private[library]], m)
-		}
-		for private, members := range byRoom {
-			existing := h.Store.ThemeCollectionFor(theme.Slug, private, rooms)
-			if len(members) < minThemeSize {
-				if existing != "" {
-					h.Store.DeleteContainer(existing)
-				}
-				continue
-			}
-			if existing != "" {
-				h.reclaim(existing, theme)
-				if a, r := h.Store.SyncLinks(existing, members); a+r > 0 {
-					changed++
-				}
-				h.themeArt(existing, theme, members)
-				continue
-			}
-			library := ""
-			if private {
-				library = h.Store.ItemLibrary(members[0])
-			}
-			id, err := h.Store.CreateCollectionIn(theme.Name, library, members)
-			if err != nil {
-				continue
-			}
-			h.Store.SetItemValue(id, "theme", theme.Slug)
-			h.Store.SetItemValue(id, "auto:collection", "1")
-			h.Store.DB.Exec(`UPDATE item SET overview = ? WHERE id = ?`, themeOverview(theme), id)
-			h.themeArt(id, theme, members)
-			made++
-		}
+		m, c := h.roomThemes(private, themes, rooms)
+		made += m
+		changed += c
 	}
 	if made+changed > 0 {
 		h.Log.Info("collections: themes", "made", made, "changed", changed)
 	}
 	return made, changed
+}
+
+// roomThemes keeps one room's theme collections in step with its list.
+func (h CollectionSuggestHandler) roomThemes(private bool, themes []store.Theme, rooms store.LibraryRooms) (made, changed int) {
+	listed := map[string]bool{}
+	for _, t := range themes {
+		listed[t.Slug] = true
+	}
+	// A theme removed from this room's list takes its collection with it.
+	// Unreadable, every theme would look as though it had no collection yet and
+	// a second one would be made.
+	all, ok := h.Store.AllThemeCollections()
+	if !ok {
+		h.Log.Warn("collections: theme collections unreadable", "private", private)
+		return 0, 0
+	}
+	collectionOf := map[string]string{}
+	for _, c := range all {
+		if inRoom := c.Library != "" && rooms.Private[c.Library]; inRoom != private {
+			continue
+		}
+		if !listed[c.Slug] {
+			h.Store.DeleteContainer(c.ID)
+		} else if collectionOf[c.Slug] == "" {
+			collectionOf[c.Slug] = c.ID
+		}
+	}
+	for _, theme := range themes {
+		existing := collectionOf[theme.Slug]
+		members, read := roomMembers(h.Store, theme, private, rooms)
+		if theme.Enabled && !read {
+			// A failed read is not an empty theme: its collection stays.
+			h.Log.Warn("collections: theme titles unreadable", "theme", theme.Slug, "private", private)
+			continue
+		}
+		if !theme.Enabled || len(members) < minThemeSize {
+			if existing != "" {
+				h.Store.DeleteContainer(existing)
+			}
+			continue
+		}
+		if existing != "" {
+			h.reclaim(existing, theme)
+			if a, r := h.Store.SyncLinks(existing, members); a+r > 0 {
+				changed++
+			}
+			if theme.Rule != "" {
+				h.Store.OrderLinks(existing, members)
+				h.Store.DB.Exec(`UPDATE item SET overview = ? WHERE id = ? AND overview = ?`,
+					themeOverview(theme), existing, aboutTheme(theme))
+			}
+			h.themeArt(existing, theme, members)
+			continue
+		}
+		library := ""
+		if private {
+			library = h.Store.ItemLibrary(members[0])
+		}
+		id, err := h.Store.CreateCollectionIn(theme.Name, library, members)
+		if err != nil {
+			continue
+		}
+		h.Store.SetItemValue(id, "theme", theme.Slug)
+		h.Store.SetItemValue(id, "auto:collection", "1")
+		h.Store.DB.Exec(`UPDATE item SET overview = ? WHERE id = ?`, themeOverview(theme), id)
+		h.themeArt(id, theme, members)
+		made++
+	}
+	return made, changed
+}
+
+// roomMembers are the titles a theme finds in one room, 3D and My Videos left out.
+// ok is false when they could not be read.
+func roomMembers(s *store.Store, theme store.Theme, private bool, rooms store.LibraryRooms) (out []string, ok bool) {
+	found, ok := s.ThemeMembers(theme)
+	for _, m := range found {
+		library := s.ItemLibrary(m)
+		if rooms.Excluded[library] || rooms.Private[library] != private {
+			continue
+		}
+		out = append(out, m)
+		if theme.Limit > 0 && len(out) == theme.Limit {
+			break // a ranked rule: its best, counted in this room
+		}
+	}
+	return out, ok
 }
 
 // themeView is a theme with how many titles it finds.
@@ -104,17 +162,29 @@ type themeView struct {
 	Count int `json:"Count"`
 }
 
-// Themes is GET /Lumiere/Collections/Themes.
+// Themes is GET /Lumiere/Collections/Themes: the main room's list, or the
+// private room's with ?private=1 (level 18), each with what it finds there.
 func (h CollectionSuggestHandler) Themes(w http.ResponseWriter, r *http.Request) {
+	private := r.URL.Query().Get("private") == "1"
+	themes, ok := h.Store.ThemesFor(private)
+	if !ok {
+		// Never the defaults in place of a list that failed to read: the app
+		// would save them back over it.
+		writeJSON(w, http.StatusInternalServerError, errorBody{"could not read the themes"})
+		return
+	}
+	rooms := h.Store.LibraryRooms(h.privateViews())
 	out := []themeView{}
-	for _, t := range h.Store.Themes() {
-		out = append(out, themeView{t, len(h.Store.ThemeMembers(t))})
+	for _, t := range themes {
+		found, _ := roomMembers(h.Store, t, private, rooms)
+		out = append(out, themeView{t, len(found)})
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"Themes": out})
 }
 
-// SetThemes is POST /Lumiere/Collections/Themes {"Themes": [...]}: the whole
-// list, built-in and custom, then a pass so the change shows at once.
+// SetThemes is POST /Lumiere/Collections/Themes {"Themes": [...]}: one room's
+// whole list (?private=1 for the private room's, level 18), built-in and
+// custom, then a pass so the change shows at once.
 func (h CollectionSuggestHandler) SetThemes(w http.ResponseWriter, r *http.Request) {
 	var body struct{ Themes []store.Theme }
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10)).Decode(&body); err != nil {
@@ -128,7 +198,7 @@ func (h CollectionSuggestHandler) SetThemes(w http.ResponseWriter, r *http.Reque
 			t.Custom = true
 		}
 	}
-	if err := h.Store.SaveThemes(body.Themes); err != nil {
+	if err := h.Store.SaveThemesFor(r.URL.Query().Get("private") == "1", body.Themes); err != nil {
 		writeJSON(w, http.StatusInternalServerError, errorBody{"could not save"})
 		return
 	}
@@ -141,4 +211,21 @@ func (h CollectionSuggestHandler) RunThemes(w http.ResponseWriter, r *http.Reque
 	defer cancel()
 	made, changed := h.ThemeCollections(ctx, 20)
 	writeJSON(w, http.StatusOK, map[string]int{"Made": made, "Changed": changed})
+}
+
+// keywordOutcome decides what one keyword request's error means for the
+// backlog. A title TMDB does not have is an answer: marked checked, and the
+// pass moves on. It used to stop the whole pass, and the same missing title
+// came first every night, so 2,500 titles never got keywords (2026-11-29).
+// Anything else (no network, rate limit) stops the pass to retry tomorrow,
+// without marking: no answer is not "no keywords".
+func keywordOutcome(err error) (markChecked, stop bool) {
+	switch {
+	case err == nil:
+		return true, false
+	case errors.Is(err, metadata.ErrNotFound):
+		return true, false
+	default:
+		return false, true
+	}
 }

@@ -41,40 +41,6 @@ func registerRememberedVolumeTests(_ t: TestRunner) {
     }
 }
 
-/// The settings panel takes a share of the player.
-@MainActor
-func registerSettingsPanelSizeTests(_ t: TestRunner) {
-
-    t.suite("Player settings panel size") { t in
-
-        t.test("a small window never has the panel cover it") {
-            // The minimum window is 720 wide, and every control in the panel is
-            // judged against the picture behind it — a panel covering the frame
-            // defeats the reason it is not a sheet.
-            let size = PlayerPanelSize.settingsPanel(
-                in: CGSize(width: 720, height: 420)
-            )
-            t.expect(size.width <= 720 * 0.9, "panel is \(size.width) wide in a 720 window")
-            t.expect(size.height <= 420 * 0.8, "panel is \(size.height) tall in a 420 window")
-        }
-
-        t.test("a large display does not leave it stranded at dialog size") {
-            let size = PlayerPanelSize.settingsPanel(
-                in: CGSize(width: 2560, height: 1440)
-            )
-            t.expect(size.width > 640, "panel should grow past the old constant, got \(size.width)")
-            // And still bounded: a panel half the width of a 5K display is a wall.
-            t.expect(size.width <= 820, "panel is \(size.width) wide")
-        }
-
-        t.test("before the first layout it falls back rather than collapsing") {
-            let size = PlayerPanelSize.settingsPanel(in: .zero)
-            t.expectEqual(size.width, 640)
-            t.expectEqual(size.height, 420)
-        }
-    }
-}
-
 /// The two shelves that answer what Continue Watching and Next Up don't.
 @MainActor
 func registerNewShelfTests(_ t: TestRunner) {

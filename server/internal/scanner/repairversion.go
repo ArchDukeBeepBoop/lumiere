@@ -2,6 +2,7 @@ package scanner
 
 import (
 	"log/slog"
+	"lumiere-server/internal/background"
 	"strconv"
 	"time"
 
@@ -15,7 +16,11 @@ import (
 //
 //	1  seating episodes that had no season (seat.go)
 //	5  remakes filed apart from their originals (splityears.go)
-const RepairVersion = 5
+//	6  named specials into Specials; files' titles over shifted ones (specialsreseat.go)
+//	7  seasons identification renamed after their show (store/seasonnames.go)
+//	8  absolute numbers the import misread (absolute.go); a Season folder's
+//	   strays named for an earlier season (followfolders.go)
+const RepairVersion = 8
 
 const metaRepairVersion = "repair_version"
 
@@ -24,14 +29,20 @@ const metaRepairVersion = "repair_version"
 // announced to the app the way a scan's are, so it re-reads what moved.
 func RepairIfNew(db *store.Store, log *slog.Logger) {
 	// Containers named by their extension, checked once. See containers.go.
-	go RecheckContainers(db, log)
+	background.Go("repairs", func() { RecheckContainers(db, log) })
 	// Chapters the import carried and the database lost. See chapters.go.
-	go ReadMissingChapters(db, log)
+	background.Go("repairs", func() {
+		// Reading chapters opens every new file; it waits for use like the
+		// rest of the drive work. See background.InUse.
+		if background.WaitUntilInUse() {
+			ReadMissingChapters(db, log)
+		}
+	})
 	done, _ := db.Meta(metaRepairVersion)
 	if n, err := strconv.Atoi(done); err == nil && n >= RepairVersion {
 		return
 	}
-	go func() {
+	background.Go("repairs", func() {
 		changed, err := Repair(db.DB, log)
 		if err != nil {
 			log.Error("startup repair failed", "error", err)
@@ -42,19 +53,5 @@ func RepairIfNew(db *store.Store, log *slog.Logger) {
 		}
 		db.SetMeta(metaRepairVersion, strconv.Itoa(RepairVersion))
 		log.Info("startup repair complete", "version", RepairVersion, "changed", changed)
-	}()
-}
-
-// RepairAfterImport runs the repair pass after a Jellyfin re-import, which
-// writes back the rows the pass had fixed. See importer.WatchJellyfin.
-func RepairAfterImport(db *store.Store, log *slog.Logger) {
-	changed, err := Repair(db.DB, log)
-	if err != nil {
-		log.Error("repair after import failed", "error", err)
-		return
-	}
-	// No repaired_at stamp: that sends every client into a full re-read, and
-	// what this repairs is what the import undid moments ago — the state
-	// clients already hold.
-	log.Info("repair after import", "changed", changed)
+	})
 }

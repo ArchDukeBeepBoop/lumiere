@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"lumiere-server/internal/background"
 	"net/http"
 	"sync/atomic"
 	"time"
@@ -100,7 +101,7 @@ func (h *MetadataHandler) Frames(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusAccepted)
 		return
 	}
-	go func() {
+	background.Go("episode orders", func() {
 		defer framesRunning.Store(false)
 		taken, err := media.Frames(h.Store.DB, media.FindFFmpeg(), h.ImageDir, 500, h.Log)
 		if err != nil {
@@ -108,7 +109,7 @@ func (h *MetadataHandler) Frames(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		h.Log.Info("frames: on-demand pass complete", "taken", taken)
-	}()
+	})
 	w.WriteHeader(http.StatusAccepted)
 }
 

@@ -3,15 +3,12 @@ import LumiereKit
 
 /// Everything starred, across every library.
 ///
-/// Reads straight from the cache: favourites are watch state, which the sync
-/// already keeps current, so this needs no server call of its own and works
-/// offline like the rest of browsing.
+/// Read from the cache, so it works offline. Opens on shelves worth coming
+/// back to (`FavouritesShelvesView`); the wall below is titles only.
 struct FavouritesView: View {
     let repository: LibraryRepository
     let pipeline: ImagePipeline
     let serverURL: URL
-    /// For the actions a tile carries — unstarring from here especially, which is
-    /// the one place someone always wants it and the only grid that never had it.
     var app: AppModel?
 
     /// The collection a deletion has been asked for, held while it is confirmed.
@@ -28,23 +25,27 @@ struct FavouritesView: View {
     @State private var isLoadingPage = false
     private let pageSize = 120
     @State private var isLoading = true
+    @State private var shelves = FavouriteShelves()
+    /// The wall's order, per room. Titles only: episodes have their shelf.
+    @AppStorage("favouritesSort") private var sort: LibraryRepository.Sort = .title
+    static let wallTypes = ["Series", "Movie", "BoxSet", "Folder"]
 
+    /// The same posters, at the same size and spacing, as every other wall.
     private let columns = [
-        GridItem(.adaptive(minimum: 140, maximum: 180), spacing: Theme.Space.lg, alignment: .top)
+        GridItem(.adaptive(minimum: Theme.Art.shelfPosterWidth), spacing: Theme.Space.tileGap, alignment: .top)
     ]
 
     var body: some View {
         Group {
             if isLoading {
                 ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
-            } else if entries.isEmpty {
+            } else if entries.isEmpty && shelves.keepGoing.isEmpty && shelves.moments.isEmpty {
                 empty
             } else {
                 grid
             }
         }
-        // Deliberately no canvas fill: the root supplies the background — glass or
-        // flat — and repainting it here is what hid it.
+        // No canvas fill: the root supplies the background.
         .task { await load() }
         // Starring something elsewhere puts it on this page, so an id we do not
         // already hold means reload. One we do hold is refreshed where it sits,
@@ -78,6 +79,14 @@ struct FavouritesView: View {
                     totalCount: shelfFilter.isEmpty && entries.count < total ? total : nil
                 )
                 Spacer()
+                Picker("Sort", selection: $sort) {
+                    Text("A–Z").tag(LibraryRepository.Sort.title)
+                    Text("Recently Added").tag(LibraryRepository.Sort.dateAdded)
+                    Text("Newest").tag(LibraryRepository.Sort.releaseDate)
+                    Text("Highest Rated").tag(LibraryRepository.Sort.rating)
+                }
+                .labelsHidden().frame(width: 150)
+                .onChange(of: sort) { Task { await load() } }
                 Button { selection.isActive ? selection.end() : selection.begin() } label: {
                     Image(systemName: selection.isActive
                           ? "checkmark.circle.fill" : "checkmark.circle")
@@ -87,7 +96,7 @@ struct FavouritesView: View {
                                  ? Theme.Palette.accent : Theme.Palette.textSecondary)
                 .labelledHelp("Select several and act on all of them")
             }
-            .padding(.horizontal, Theme.Space.xxl)
+            .padding(.horizontal, Theme.Space.shelfInset)
             .padding(.top, Theme.Space.md)
 
             ScrollViewReader { proxy in
@@ -95,7 +104,7 @@ struct FavouritesView: View {
                     // Overlaid, so the poster wall is the same width with the rail
                     // as without it.
                     .overlay(alignment: .trailing) {
-                        if visibleEntries.count > 30 {
+                        if visibleEntries.count > 30, sort == .title {
                             AlphabetRail(
                                 destinations: AlphabetIndex.firstIds(
                                     in: visibleEntries,
@@ -166,14 +175,19 @@ struct FavouritesView: View {
     private var gridBody: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: Theme.Space.xl) {
+                if shelfFilter.isEmpty, !selection.isActive {
+                    FavouritesShelvesView(shelves: shelves, serverURL: serverURL, pipeline: pipeline,
+                                          app: app, actions: actions(for:))
+                }
                 FavouritePeopleRow(app: app, serverURL: serverURL, pipeline: pipeline)
+                FavouriteStudiosRow(repository: repository)
                 ForEach(sections) { section in
                     // Only when there is more than one: a heading over the single
                     // group it describes is a label saying what you can already see.
-                    if sections.count > 1 {
+                    if sections.count > 1 || shelfFilter.isEmpty {
                         ShelfTitleCard(
-                            title: section.name,
-                            subtitle: "\(section.entries.count) starred"
+                            title: sections.count > 1 ? section.name : "Everything Starred",
+                            subtitle: sections.count > 1 ? "\(section.entries.count) starred" : "All starred"
                         )
                     }
                     grid(section.entries)
@@ -212,15 +226,12 @@ struct FavouritesView: View {
                     .task { await loadMoreIfNeeded(entry) }
                 }
             }
-            .padding(.horizontal, Theme.Space.xxl)
+            .padding(.horizontal, Theme.Space.shelfInset)
         }
     }
 
-    /// The shared menu, plus the two commands only this shelf can honour.
-    ///
-    /// It used to build its own, three commands short — no Identify, no Edit, no
-    /// Collections — so a wrongly-scraped favourite was one of the few tiles in the
-    /// app you had to leave the page to fix. See `EntryActionState`.
+    /// The shared menu, plus the two commands only this shelf can honour. See
+    /// `EntryActionState`.
     private func actions(for entry: LibraryEntry) -> MetadataActions? {
         guard var actions = entryActions.actions(for: entry, in: actionContext) else {
             return nil
@@ -235,11 +246,8 @@ struct FavouritesView: View {
         EntryActionContext(app: app, repository: repository, refreshRow: refreshRow)
     }
 
-    /// Re-reads one row in place after a menu command writes to the server.
-    ///
-    /// Unstarring is the exception and reloads instead: the row stops belonging on
-    /// this shelf at all, so refreshing it in place would leave a tile that is no
-    /// longer a favourite sitting in a list of favourites.
+    /// Re-reads one row in place after a menu command; an unstarred row reloads
+    /// the page instead, as it no longer belongs here.
     private func refreshRow(id: String) async {
         guard let index = entries.firstIndex(where: { $0.id == id }),
               let fresh = (try? await repository.entriesById([id]))?.first
@@ -251,12 +259,8 @@ struct FavouritesView: View {
         }
     }
 
-
-    /// Pulls the next window in as the end of the grid comes into view.
-    ///
-    /// Suspended while a filter is typed: the filter runs over what is loaded, so
-    /// paging under it would append rows the filter then hides, which reads as the
-    /// list loading forever and finding nothing.
+    /// Pulls the next window in near the end of the grid; not while filtering,
+    /// which runs over what is loaded.
     private func loadMoreIfNeeded(_ entry: LibraryEntry) async {
         guard shelfFilter.isEmpty, entries.count < total, !isLoadingPage,
               let index = entries.firstIndex(where: { $0.id == entry.id }),
@@ -264,15 +268,17 @@ struct FavouritesView: View {
 
         isLoadingPage = true
         defer { isLoadingPage = false }
-        let page = (try? await repository.favouriteEntries(
-            limit: pageSize, offset: entries.count
-        )) ?? []
+        let offset = entries.count, order = sort
+        guard let page = try? await repository.favouriteEntries(
+            limit: pageSize, offset: offset, types: Self.wallTypes, sort: order
+        ), order == sort, entries.count == offset else { return }
         entries.append(contentsOf: page)
         if page.isEmpty { total = entries.count }
     }
 
+    /// The spinner is for the first read only: a reload under a page someone is
+    /// reading would throw away their place.
     private func load() async {
-        isLoading = true
         // Once per load, for the section order. Cheap — it is the sidebar's own list.
         if libraryOrder.isEmpty {
             // The home screen's order, not the server's — see `LibraryOrdering`.
@@ -280,19 +286,14 @@ struct FavouritesView: View {
                 .sorted((try? await repository.libraries()) ?? [], id: \.id)
                 .map { (id: $0.id, name: $0.name) }
         }
-        // Explicit and large. The default was 60, with no pagination, no count and
-        // an A–Z rail implying a browsable whole — so someone with 300 starred anime
-        // saw 60 and had no way to know the rest existed. A favourites list is
-        // bounded by how many things a person has starred, so the honest fix is to
-        // fetch them rather than to page.
-        // Paged, not a blanket ceiling.
-        //
-        // The limit went from 60 to 2,000 to stop the list truncating silently,
-        // which fixed the honesty and not the cost: every row it fetched became a
-        // poster decoded into the image cache. A window plus a count says the same
-        // true thing without holding a thousand pictures nobody has scrolled to.
-        total = (try? await repository.favouriteCount()) ?? 0
-        entries = (try? await repository.favouriteEntries(limit: pageSize)) ?? []
+        // Paged with a count: it used to truncate silently at 60, then decoded
+        // 2,000 posters at once.
+        // A failed read keeps what is shown: no answer is not nothing.
+        if let fresh = try? await repository.favouriteCount(types: Self.wallTypes) { total = fresh }
+        if let fresh = try? await repository.favouriteEntries(limit: max(pageSize, entries.count), types: Self.wallTypes, sort: sort) {
+            entries = fresh
+        }
+        if let fresh = try? await repository.favouriteShelves(day: DailyOrder.day(Date())) { shelves = fresh }
         isLoading = false
     }
 }

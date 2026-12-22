@@ -2,6 +2,7 @@ package store
 
 import (
 	"encoding/json"
+	"regexp"
 	"sort"
 	"strings"
 )
@@ -29,10 +30,71 @@ func (s *Store) artistLists(q *Query) error {
 			return err
 		}
 	}
+	if len(q.ArtistIDs) > 0 {
+		if q.works, err = s.artistWorks(q.ArtistIDs); err != nil {
+			return err
+		}
+	}
 	if q.OneArtistPerName {
 		q.dropped, err = s.duplicateArtists()
 	}
 	return err
+}
+
+// artistWorks is the ids of every track that credits these artists, by the
+// same rule the Artists tab and Top 10 use (creditNames), and of every album
+// credited to them or holding such a track. A guest's page used to be empty:
+// "DJ Khaled feat. Lil Wayne" matched only an artist of that whole name.
+func (s *Store) artistWorks(artistIDs []string) ([]string, error) {
+	args := make([]any, len(artistIDs))
+	for i, id := range artistIDs {
+		args[i] = id
+	}
+	rows, err := s.DB.Query(`SELECT name FROM item WHERE type = 'MusicArtist' AND id IN (`+placeholders(len(args))+`)`, args...)
+	if err != nil {
+		return nil, err
+	}
+	wanted := map[string]bool{}
+	for rows.Next() {
+		var name string
+		if err := rows.Scan(&name); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		wanted[sqliteLower(name)] = true
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil || len(wanted) == 0 {
+		return nil, err
+	}
+	rows, err = s.DB.Query(`SELECT id, type, COALESCE(parent_id, ''), COALESCE(album_artist, ''), COALESCE(artists, '')
+		FROM item WHERE type IN ('Audio', 'MusicAlbum')`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	found := map[string]bool{}
+	for rows.Next() {
+		var id, kind, parent, albumArtist, artists string
+		if err := rows.Scan(&id, &kind, &parent, &albumArtist, &artists); err != nil {
+			return nil, err
+		}
+		for _, name := range creditNames(albumArtist, artists) {
+			if wanted[name] {
+				found[id] = true
+				if kind == "Audio" && parent != "" {
+					found[parent] = true
+				}
+				break
+			}
+		}
+	}
+	out := make([]string, 0, len(found))
+	for id := range found {
+		out = append(out, id)
+	}
+	sort.Strings(out)
+	return out, rows.Err()
 }
 
 // artistsInLibrary is the clause: filed in the library, or named by one of
@@ -91,20 +153,45 @@ func (s *Store) creditedArtists(libraryIDs []string) ([]string, error) {
 // ";", "/" and "|" separate names, as in scanner.splitArtists — and the whole
 // tag counts too, because 13 artists here are named for one ("Jay-Z / Linkin
 // Park", "Ludwig van Beethoven; Maria Grinberg") and are real rows with
-// tracks. Pure.
+// tracks. "A feat. B, C & D" credits each of them, and so does "A + B".
+// Over-splitting is harmless: a part counts only when an artist has that name.
+// Pure.
 func creditNames(tags ...string) []string {
 	split := func(r rune) bool { return r == ';' || r == '|' || r == '/' }
 	seen := map[string]bool{}
 	var out []string
-	for _, tag := range tags {
-		for _, part := range append(strings.FieldsFunc(tag, split), tag) {
-			if name := sqliteLower(strings.TrimSpace(part)); name != "" && !seen[name] {
-				seen[name] = true
-				out = append(out, name)
-			}
+	add := func(part string) {
+		if name := sqliteLower(strings.TrimSpace(part)); name != "" && !seen[name] {
+			seen[name] = true
+			out = append(out, name)
 		}
 	}
+	for _, tag := range tags {
+		for _, part := range strings.FieldsFunc(tag, split) {
+			add(part)
+			for _, side := range featuring.Split(part, -1) {
+				add(side)
+				for _, one := range joined.Split(side, -1) {
+					add(strings.TrimRight(one, ")]"))
+				}
+			}
+		}
+		add(tag)
+	}
 	return out
+}
+
+var (
+	featuring = regexp.MustCompile(`(?i)\s+[(\[]?(?:feat\.?|ft\.?|featuring)\s+`)
+	joined    = regexp.MustCompile(`(?i)\s*,\s*|\s+(?:&|\+|and|x|with|vs\.?)\s+`)
+)
+
+// leadArtist is who a "feat." name is by, or "" when it isn't one.
+func leadArtist(name string) string {
+	if at := featuring.FindStringIndex(name); at != nil && at[0] > 0 {
+		return sqliteLower(strings.TrimSpace(name[:at[0]]))
+	}
+	return ""
 }
 
 // sqliteLower lowercases as SQLite's lower() does: ASCII only. The names are
@@ -154,10 +241,12 @@ type artistEntry struct {
 	filled   bool
 }
 
-// dropDuplicateArtists keeps one row per exact name. Pure.
+// dropDuplicateArtists keeps one row per exact name, and none for "A feat. B"
+// where A has a row of their own: that is a credit, not an artist. Pure.
 func dropDuplicateArtists(all []artistEntry) []string {
-	keep := map[string]artistEntry{}
+	keep, known := map[string]artistEntry{}, map[string]bool{}
 	for _, a := range all {
+		known[sqliteLower(a.name)] = true
 		k, ok := keep[a.name]
 		if !ok || (a.filled && !k.filled) || (a.filled == k.filled && a.id < k.id) {
 			keep[a.name] = a
@@ -165,7 +254,7 @@ func dropDuplicateArtists(all []artistEntry) []string {
 	}
 	var dropped []string
 	for _, a := range all {
-		if keep[a.name].id != a.id {
+		if keep[a.name].id != a.id || known[leadArtist(a.name)] {
 			dropped = append(dropped, a.id)
 		}
 	}

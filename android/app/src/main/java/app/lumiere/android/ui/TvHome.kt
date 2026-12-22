@@ -2,6 +2,8 @@
 
 package app.lumiere.android.ui
 
+import app.lumiere.android.api.watchOrder
+import app.lumiere.android.api.nextInCollection
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.animateScrollBy
@@ -97,6 +99,10 @@ private data class TvExtras(
     val because: List<Pair<String, List<Item>>> = emptyList(),
     val libraryArt: Map<String, Item?> = emptyMap(),
     val collections: List<Item> = emptyList(),
+    /** Collections pinned with Show on Home, each with its titles in its own order. */
+    val pinned: List<Pair<Item, List<Item>>> = emptyList(),
+    /** Continue the Franchise: the next unwatched title in the franchise last finished. */
+    val franchise: app.lumiere.android.api.NextIn? = null,
 )
 
 /** Keeps what has focus at a fixed place rather than chasing the edge. */
@@ -123,6 +129,9 @@ private data class TvSizes(val poster: androidx.compose.ui.unit.Dp, val wide: an
 private val LocalTvSizes = androidx.compose.runtime.compositionLocalOf { TvSizes(150.dp, 300.dp, 260.dp, 360.dp) }
 private val GAP = 24.dp
 
+/** A Home row's first cards and how they are drawn, for fetching it ahead (RowAhead). */
+private class Ahead(val items: List<Item>, val shape: Shape) { enum class Shape { Poster, Wide, Large } }
+
 /**
  * Home on a TV, laid out as the Mac's: a spotlight across the top with Play
  * and More Info, moving through new titles on its own; then Continue Watching
@@ -143,7 +152,7 @@ internal fun TvHome(state: AppState, rows: TvRows, @Suppress("UNUSED_PARAMETER")
     val server = state.server ?: return
     val userId = state.session?.userId ?: return
     var extras by remember { mutableStateOf(TvExtras()) }
-    LaunchedEffect(rows.libraries.map { it.id }, state.roomOpen) {
+    LaunchedEffect(rows.libraries.map { it.id }, state.roomOpen, state.settings.pinnedCollections) {
         // The rows below the first few wait until those are on screen — Home
         // appears sooner, and the Top 10s and genres follow a moment later.
         delay(if (app.lumiere.android.Device.lowMemory) 1500 else 600)
@@ -193,11 +202,31 @@ internal fun TvHome(state: AppState, rows: TvRows, @Suppress("UNUSED_PARAMETER")
                     c.takeIf { runCatching { server.children(userId, c.id) }.getOrNull()?.none { state.hides(it.libraryId) } == true }
                 } }.mapNotNull { it.await() }
             }
+            // Continue the Franchise, as the Mac's Home: after a film or a finished show, the next
+            // title of its franchise not yet seen. The first of the latest few with one wins.
+            val fr = async {
+                val recent = rows.shelves.firstOrNull { it.first == "Watched Lately" }?.second.orEmpty()
+                app.lumiere.android.api.Franchise.candidates(recent).firstNotNullOfOrNull { id ->
+                    val title = runCatching { server.item(userId, id) }.getOrNull()
+                        ?.takeIf { !state.hides(it.libraryId) && (it.type == "Movie" || app.lumiere.android.api.Franchise.watched(it)) }
+                    title?.let { server.nextInCollection(userId, it, unwatched = true) }?.takeIf { !state.hides(it.item.libraryId) }
+                }
+            }
+            // Collections pinned to Home, each a row of its own in My Watch Order. One the Mac didn't
+            // answer for keeps the row it had (Kept); one that holds anything private stays in the room.
+            val before = extras.pinned
+            val pin = async { state.settings.pinnedCollections.map { id -> async {
+                val old = before.firstOrNull { it.first.id == id }
+                val c = runCatching { server.item(userId, id) }.getOrNull() ?: old?.first ?: return@async null
+                val titles = Kept.orOld(runCatching { app.lumiere.android.api.inWatchOrder(server.children(userId, id), server.watchOrder(id)) }.getOrNull(), old?.second)
+                (c to titles).takeIf { titles.isNotEmpty() && titles.none { state.hides(it.libraryId) } }
+            } }.mapNotNull { it.await() } }
             val ni = state.settings.notInterested
             fun List<Item>.wanted() = filter { it.id !in ni && it.seriesId !in ni }
             TvExtras(state.visible(f.await()).wanted(), state.visible(s.await()).wanted(), state.visible(a.await()).wanted(),
                 g.await().filter { it.second == null || !state.hides(it.second!!.libraryId) }, fin.await().wanted(), cont.wanted(),
-                bec.await().map { (t, l) -> t to l.wanted() }.filter { it.second.isNotEmpty() }, l.await(), runCatching { col.await() }.getOrDefault(emptyList()).wanted())
+                bec.await().map { (t, l) -> t to l.wanted() }.filter { it.second.isNotEmpty() }, l.await(), runCatching { col.await() }.getOrDefault(emptyList()).wanted(),
+                runCatching { pin.await() }.getOrDefault(before), runCatching { fr.await() }.getOrNull()?.takeIf { it.item.id !in ni })
         } } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) {
             app.lumiere.android.Diagnostics.note("home extras: ${e.message}"); extras
         }
@@ -206,8 +235,11 @@ internal fun TvHome(state: AppState, rows: TvRows, @Suppress("UNUSED_PARAMETER")
     // Titles added to Up Next by hand, after what is under way; never private ones.
     var watchlist by remember { mutableStateOf<List<Item>>(emptyList()) }
     LaunchedEffect(state.settings.watchlist, state.roomOpen) {
-        watchlist = if (state.roomOpen) emptyList() else state.visible(runCatching {
-            server.byIds(userId, state.settings.watchlist) }.getOrDefault(emptyList())).filter { it.libraryId !in state.privateLibraries }
+        // The Mac not answering leaves the titles already shown (less any taken off the list since).
+        val wanted = state.settings.watchlist
+        watchlist = if (state.roomOpen) emptyList() else state.visible(Kept.orOld(
+            runCatching { server.byIds(userId, wanted) }.getOrNull(), watchlist.filter { it.id in wanted }))
+            .filter { it.libraryId !in state.privateLibraries }
     }
     val spotlight = remember(rows) {
         rows.shelves.firstOrNull { it.first.startsWith("Recently Added") }?.let { _ ->
@@ -226,7 +258,7 @@ internal fun TvHome(state: AppState, rows: TvRows, @Suppress("UNUSED_PARAMETER")
     @Suppress("DEPRECATION") val loader = coil.compose.LocalImageLoader.current
     // Only the page after this one: two backdrops in memory, never six.
     LaunchedEffect(pages, page) {
-        pages.getOrNull((page + 1) % pages.size.coerceAtLeast(1))?.let { p -> imageFor(p, server, CardShape.Wide, 1600)?.let {
+        pages.getOrNull((page + 1) % pages.size.coerceAtLeast(1))?.let { p -> imageFor(p, server, CardShape.Wide, 1920)?.let {
             loader.enqueue(coil.request.ImageRequest.Builder(context).data(it).build()) } }
     }
     val restored = remember { state.homeScroll.first > 0 }
@@ -268,6 +300,10 @@ internal fun TvHome(state: AppState, rows: TvRows, @Suppress("UNUSED_PARAMETER")
     // which a tall page has scrolled out of the list's reach.
     var row by remember { mutableIntStateOf(-1) }
     var focusedRow by remember { mutableStateOf<String?>(null) }
+    // Each row's first cards, in the order shown: the row below the chosen one is
+    // fetched while it is still off screen, so its pictures are there when it arrives.
+    val ahead = remember { mutableMapOf<String, Ahead>() }
+    val rowOrder = remember { mutableListOf<String>() }
     LaunchedEffect(heroFocused) { if (heroFocused) { focusedRow = null; state.homePosition = null } }
     LaunchedEffect(heroFocused) { if (heroFocused) { delay(50); list.animateScrollToItem(0) } }
     // On the Quest, colour behind Home rather than the titles' pictures (Settings › Headset).
@@ -293,7 +329,7 @@ internal fun TvHome(state: AppState, rows: TvRows, @Suppress("UNUSED_PARAMETER")
         // cards rises over the picture's foot.
         if (heroArt > 0f && !colourGround) Box(Modifier.fillMaxSize().graphicsLayer { alpha = heroArt }) {
             Crossfade(hero, animationSpec = tween(app.lumiere.android.Motion.ms(900)), label = "backdrop") { item ->
-                val art = item?.let { imageFor(it, server, CardShape.Wide, 1600) }
+                val art = item?.let { imageFor(it, server, CardShape.Wide, 1920) }
                 if (art != null) AsyncImage(art, null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize()
                     .graphicsLayer { scaleX = drift; scaleY = drift })
             }
@@ -335,6 +371,25 @@ internal fun TvHome(state: AppState, rows: TvRows, @Suppress("UNUSED_PARAMETER")
         val across = maxWidth - (GUTTER * 2).dp
         val sizes = TvSizes(poster = (across - GAP * 5) / 6, wide = (across - GAP * 3) / 4, library = (across - GAP * 4) / 5,
             large = (across - GAP * 2) / 3)
+        val context = androidx.compose.ui.platform.LocalContext.current
+        val density = androidx.compose.ui.platform.LocalDensity.current
+        LaunchedEffect(focusedRow, rows) {
+            // A row passed through quickly is not worth fetching beyond; and by then the
+            // list has laid out its rows (rowOrder is filled as it does).
+            delay(150)
+            // The spotlight chosen: the first two rows peek below it, so the third is next.
+            val next = focusedRow?.let { rowOrder.indexOf(it) + 1 } ?: 2
+            val a = rowOrder.getOrNull(next)?.let { ahead[it] } ?: return@LaunchedEffect
+            val loader = coil.Coil.imageLoader(context)
+            a.items.take(RowAhead.CARDS).forEach { item ->
+                val (url, w, h) = when (a.shape) {
+                    Ahead.Shape.Poster -> Triple(imageFor(item, server, CardShape.Poster, 300), sizes.poster, sizes.poster * 1.5f)
+                    Ahead.Shape.Wide -> Triple(imageFor(item, server, CardShape.Wide, 600), sizes.wide, sizes.wide * (9f / 16f))
+                    Ahead.Shape.Large -> Triple(imageFor(item, server, CardShape.Wide, 600), sizes.large, sizes.large * (9f / 16f))
+                }
+                if (url != null) with(density) { RowAhead.warm(context, loader, url, w.roundToPx(), h.roundToPx()) }
+            }
+        }
         CompositionLocalProvider(LocalBringIntoViewSpec provides spec, LocalTvSizes provides sizes, LocalAppStateForShelf provides state) {
             LazyColumn(Modifier.fillMaxSize().onPreviewKeyEvent { e ->
                 // Up from the spotlight: the tabs come down from the top.
@@ -351,17 +406,26 @@ internal fun TvHome(state: AppState, rows: TvRows, @Suppress("UNUSED_PARAMETER")
             }, state = list, contentPadding = PaddingValues(bottom = screenH * 0.74f),
                 verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (nowPlaying != null && app.lumiere.android.music.Music.isPlaying) item(key = "nowplaying") { NowPlayingBanner(state, nowPlaying) }
-                item(key = "hero") {
+                item(key = "hero") { Box {
+                    val recentAll = rows.shelves.filter { it.first.startsWith("Recently Added") }.flatMap { it.second }
+                    val news = HomeNews.line(HomeNews.newEpisodes(rows.shelves.firstOrNull { it.first == "Next Up" }?.second.orEmpty(), recentAll),
+                        extras.franchise?.item?.name)
                     Hero(state, hero, pages.size, page, { d -> if (pages.isNotEmpty()) page = (page + d + pages.size) % pages.size }, Modifier.height(screenH * app.lumiere.android.ui.TvSpace.banner)
                         .onFocusChanged { heroFocused = it.hasFocus; heroRef[0] = it.hasFocus }, heroPlay) { bannerHeld = it }
-                }
+                    // Over the spotlight's foot, after it, so it is drawn on top.
+                    news?.let { Text(it, maxLines = 1, overflow = TextOverflow.Ellipsis, style = TvType.meta,
+                        modifier = Modifier.align(Alignment.BottomStart).padding(start = GUTTER.dp, bottom = 2.dp)) }
+                } }
                 var index = 0
-                fun shelf(key: String, block: @Composable () -> Unit) {
+                rowOrder.clear()
+                fun shelf(key: String, first: Ahead? = null, block: @Composable () -> Unit) {
                     // Compact Home counts rows actually shown, not row kinds — several kinds
                     // show nothing on their own, and counting those left only three rows.
                     val limit = state.settings.homeRows.takeIf { it > 0 } ?: if (state.settings.compactHome) 6 else 0
                     if (limit > 0 && index >= limit) return
                     val mine = ++index
+                    rowOrder += key
+                    if (first != null) ahead[key] = first else ahead.remove(key)
                     item(key = key) {
                         Box(Modifier.onFocusChanged { if (it.hasFocus) { row = mine; focusedRow = key; state.homePosition = "Row $mine of $index" } }) {
                             block()
@@ -378,34 +442,43 @@ internal fun TvHome(state: AppState, rows: TvRows, @Suppress("UNUSED_PARAMETER")
                             rows.shelves.firstOrNull { it.first == "Next Up" }?.second.orEmpty() + extras.finishSeason)
                             .distinctBy { it.seriesId ?: it.id }.filter { it.id !in state.justWatched }
                         state.upNextTop = items.firstOrNull()
-                        if (items.isNotEmpty()) shelf("upnext") {
+                        if (items.isNotEmpty()) shelf("upnext", Ahead(items, Ahead.Shape.Wide)) {
                             TvShelf("Up Next") { items(items, key = { it.id }) { WideCard(it, state, { focused = it }) { play(it) } } }
                         }
                     } else {
                         val items = rows.shelves.firstOrNull { it.first == "Continue Watching" }?.second.orEmpty()
-                        if (items.isNotEmpty()) shelf(key) {
+                        if (items.isNotEmpty()) shelf(key, Ahead(items, Ahead.Shape.Wide)) {
                             TvShelf("Continue Watching") { items(items, key = { it.id }) { WideCard(it, state, { focused = it }) { play(it) } } }
                         }
                     }
                     "nextup", "finish" -> if (!state.settings.tvUpNextMerged) {
-                        val (title, items) = if (key == "nextup") "Next Up" to rows.shelves.firstOrNull { it.first == "Next Up" }?.second.orEmpty()
+                        val (title, items) = if (key == "nextup") "Next Up" to HomeOnce.nextUp(rows.shelves.firstOrNull { it.first == "Next Up" }?.second.orEmpty(),
+                                rows.shelves.firstOrNull { it.first == "Continue Watching" }?.second.orEmpty())
                             else "Finish the Season" to extras.finishSeason
-                        if (items.isNotEmpty()) shelf(key) {
+                        if (items.isNotEmpty()) shelf(key, Ahead(items, Ahead.Shape.Wide)) {
                             TvShelf(title) { items(items, key = { it.id }) { WideCard(it, state, { focused = it }) { play(it) } } }
                         }
                     }
                     "watched" -> {
                         val title = "Watched Lately"
                         val items = rows.shelves.firstOrNull { it.first == title }?.second.orEmpty()
-                        if (items.isNotEmpty()) shelf(key) {
+                        if (items.isNotEmpty()) shelf(key, Ahead(items, Ahead.Shape.Wide)) {
                             TvShelf(title) { items(items, key = { it.id }) { WideCard(it, state, { focused = it }) { open(it) } } }
                         }
                     }
                     "series" -> {
                         val (title, items) = "Continue the Series" to extras.continueSeries
-                        if (items.isNotEmpty()) shelf(key) {
+                        if (items.isNotEmpty()) shelf(key, Ahead(items, Ahead.Shape.Wide)) {
                             TvShelf(title) { items(items, key = { it.id }) { WideCard(it, state, { focused = it }) { open(it) } } }
                         }
+                    }
+                    "pinned" -> extras.pinned.forEach { (c, titles) ->
+                        shelf("pinned-${c.id}", Ahead(titles, Ahead.Shape.Poster)) { TvShelf(c.name) { items(titles, key = { it.id }) { PosterCard(it, state, null, { focused = it }) { open(it) } } } }
+                    }
+                    "franchise" -> extras.franchise?.let { f ->
+                        shelf(key, Ahead(listOf(f.item), Ahead.Shape.Wide)) { TvShelf("Continue ${f.collection}") {
+                            item(key = f.item.id) { WideCard(f.item, state, { focused = f.item }) { open(f.item) } }
+                        } }
                     }
                     "libraries" -> if (rows.libraries.isNotEmpty()) shelf(key) {
                         TvShelf("Libraries") {
@@ -416,8 +489,9 @@ internal fun TvHome(state: AppState, rows: TvRows, @Suppress("UNUSED_PARAMETER")
                             }
                         }
                     }
-                    "recent" -> rows.shelves.filter { it.second.isNotEmpty() && it.first.startsWith("Recently Added") }.forEach { (title, items) ->
-                        shelf(title) {
+                    "recent" -> rows.shelves.filter { it.first.startsWith("Recently Added") }.map { it.first to HomeOnce.recent(it.second, pages) }
+                        .filter { it.second.isNotEmpty() }.forEach { (title, items) ->
+                        shelf(title, Ahead(items.distinctBy { if (it.isEpisode) it.seriesId ?: it.id else it.id }, Ahead.Shape.Poster)) {
                             // Apple's "New Episodes": a show's new episodes as one card that opens the show.
                             val grouped = items.groupBy { if (it.isEpisode) it.seriesId ?: it.id else it.id }.values.map { it.first() to it.size }
                             TvShelf(title) { items(grouped, key = { it.first.id }) { (it, n) ->
@@ -433,19 +507,19 @@ internal fun TvHome(state: AppState, rows: TvRows, @Suppress("UNUSED_PARAMETER")
                             "topseries" -> "Top 10 Series" to extras.topSeries
                             else -> "Top 10 Anime" to extras.topAnime
                         }
-                        if (items.isNotEmpty()) shelf(key) {
+                        if (items.isNotEmpty()) shelf(key, Ahead(items, Ahead.Shape.Poster)) {
                             TvShelf(title, "By community rating") {
                                 itemsIndexed(items, key = { _, it -> it.id }) { i, it -> PosterCard(it, state, i + 1, { focused = it }) { open(it) } }
                             }
                         }
                     }
                     "because" -> extras.because.forEach { (title, items) ->
-                        shelf(title) {
+                        shelf(title, Ahead(items, Ahead.Shape.Large)) {
                             // Recommendations as Apple shows them: three large pictures across.
                             TvShelf(title) { items(items, key = { it.id }) { WideCard(it, state, { focused = it }, large = true) { open(it) } } }
                         }
                     }
-                    "collections" -> if (extras.collections.isNotEmpty()) shelf(key) {
+                    "collections" -> if (extras.collections.isNotEmpty()) shelf(key, Ahead(extras.collections, Ahead.Shape.Wide)) {
                         TvShelf("Collections") { items(extras.collections, key = { it.id }) { WideCard(it, state, { focused = it }) { open(it) } } }
                     }
                     "genres" -> if (extras.genres.isNotEmpty()) shelf(key) {
@@ -628,7 +702,7 @@ private fun WideCard(item: Item, state: AppState, onFocus: () -> Unit, large: Bo
     // The show's logo grows on the chosen card, as the Apple TV app's Up Next lifts it.
     var chosen by remember { mutableStateOf(false) }
     Column(Modifier.width(if (large) LocalTvSizes.current.large else LocalTvSizes.current.wide).onFocusChanged { chosen = it.hasFocus }) {
-        Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).focusCard(onFocus, onClick) { state.actionsFor = item }.background(Palette.surface)) {
+        Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).focusCard({ onFocus(); QuestGround.point(item) }, onClick) { state.actionsFor = item }.background(Palette.surface)) {
             AsyncImage(imageFor(item, server, CardShape.Wide, 600), item.name, contentScale = ContentScale.Crop,
                 modifier = Modifier.matchParentSize())
             // The show's logo on its still, low on the left, as the Apple TV app does.
@@ -671,7 +745,7 @@ private fun PosterCard(item: Item, state: AppState, rank: Int?, onFocus: () -> U
         // Apple's quiet rows: a poster's name shows only while it is chosen.
         var chosen by remember { mutableStateOf(false) }
         Column(Modifier.width(LocalTvSizes.current.poster).onFocusChanged { chosen = it.hasFocus }) {
-            Box(Modifier.fillMaxWidth().aspectRatio(2f / 3f).focusCard(onFocus, onClick) { state.actionsFor = item }.background(Palette.surface)) {
+            Box(Modifier.fillMaxWidth().aspectRatio(2f / 3f).focusCard({ onFocus(); QuestGround.point(item) }, onClick) { state.actionsFor = item }.background(Palette.surface)) {
                 AsyncImage(imageFor(item, server, CardShape.Poster, 300), item.name, contentScale = ContentScale.Crop,
                     modifier = Modifier.matchParentSize())
                 app.lumiere.android.ui.WatchedMark(item, Modifier.align(Alignment.TopEnd))

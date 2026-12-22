@@ -2,7 +2,6 @@ package api
 
 import (
 	"net/http"
-	"sort"
 	"strings"
 
 	"lumiere-server/internal/jellyfin"
@@ -139,19 +138,5 @@ func (h ItemsHandler) TopArtists(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusInternalServerError, errorBody{"query failed"})
 		return
 	}
-	out := []jellyfin.BaseItem{}
-	if len(ids) > 0 {
-		items, _, err := h.Store.Items(store.Query{IDs: ids, Recursive: true})
-		if err != nil {
-			writeJSON(w, http.StatusInternalServerError, errorBody{"query failed"})
-			return
-		}
-		rank := map[string]int{}
-		for i, id := range ids {
-			rank[id] = i
-		}
-		sort.SliceStable(items, func(i, j int) bool { return rank[items[i].ID] < rank[items[j].ID] })
-		out = h.withArtistCovers(h.wire(items))
-	}
-	writeJSON(w, http.StatusOK, jellyfin.ItemsResponse{Items: out, TotalRecordCount: len(out)})
+	h.writeInOrder(w, ids, true)
 }

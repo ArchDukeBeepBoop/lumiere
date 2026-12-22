@@ -43,6 +43,10 @@ func (t *TMDB) request(ctx context.Context, path string, query url.Values) (*htt
 // other kind. Every lookup after it would fail the same way.
 var ErrKeyRejected = errors.New("TMDB refused the key")
 
+// ErrNotFound is TMDB saying it has no such thing: an answer, not a failure.
+// Callers record it so the same question is not asked every pass.
+var ErrNotFound = errors.New("TMDB has no such entry")
+
 // isV3Key reports a v3 API key: exactly 32 hex characters.
 func isV3Key(token string) bool {
 	if len(token) != 32 {

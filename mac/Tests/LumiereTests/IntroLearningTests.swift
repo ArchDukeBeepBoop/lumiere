@@ -116,13 +116,6 @@ func registerIntroStorageTests(_ t: TestRunner) async {
             t.expectEqual(try await repository.learnedIntro(seriesId: "a")?.start, 90)
             t.expectEqual(try await repository.learnedIntro(seriesId: "b")?.start, 20)
         }
-
-        await t.test("a series can be forgotten") {
-            let repository = try makeRepository()
-            _ = try await repository.recordIntroSkip(seriesId: "show", from: 90, to: 180)
-            try await repository.forgetIntro(seriesId: "show")
-            t.expectNil(try await repository.learnedIntro(seriesId: "show"))
-        }
     }
 }
 

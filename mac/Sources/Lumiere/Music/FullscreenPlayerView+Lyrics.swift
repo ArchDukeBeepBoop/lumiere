@@ -32,9 +32,7 @@ extension FullscreenPlayerView {
                     .foregroundStyle(Theme.Palette.textSecondary)
                 // Says where they would come from, since the answer is "you put
                 // them there" rather than "the app will find them".
-                Text("Lumiere does not fetch lyrics. A .lrc file with the track's name "
-                   + "beside it is read and synced; or right-click a track, choose "
-                   + "Edit Track and paste in lyrics you already have.")
+                Text("No lyrics. Put a .lrc file named after the track beside it, or paste lyrics with Edit Track.")
                     .font(Theme.Font.caption)
                     .foregroundStyle(Theme.Palette.textMuted)
                     .fixedSize(horizontal: false, vertical: true)

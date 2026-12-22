@@ -84,11 +84,15 @@ public actor DownloadManager {
     }
 
     public func cancel(itemId: String) async throws {
+        let directory = self.directory
         try await database.writer.write { db in
             if let record = try DownloadRecord.fetchOne(db, key: itemId) {
+                // To the Trash, never deleted outright: a finished film is hours
+                // of transfer, and a mistaken Remove should cost one drag back.
                 if let path = record.localPath {
-                    try? FileManager.default.removeItem(at: URL(fileURLWithPath: path))
+                    try? FileManager.default.trashItem(at: URL(fileURLWithPath: path), resultingItemURL: nil)
                 }
+                try? FileManager.default.removeItem(at: Self.resumeFile(itemId, in: directory))
                 try record.delete(db)
             }
         }
@@ -101,10 +105,20 @@ public actor DownloadManager {
         }
     }
 
+    /// Where a stopped transfer keeps its place. Only ever named from an id that
+    /// passed the sanitising check in `drainOne`, or one being removed.
+    static func resumeFile(_ itemId: String, in directory: URL) -> URL {
+        directory.appendingPathComponent(itemId.filter { $0.isLetter || $0.isNumber || $0 == "-" } + ".resume")
+    }
+
     public func records() async throws -> [DownloadRecord] {
         try await database.writer.read { db in
             try DownloadRecord.order(Column("requestedAt").desc).fetchAll(db)
         }
+        // With the live progress laid over: the table holds the state, and the
+        // bytes so far live only in `active` (see `report`). Read from the table
+        // alone, a download sat at "Downloading" with no percentage until done.
+        .map { $0.itemId == active?.itemId ? (active ?? $0) : $0 }
     }
 
     public func record(for itemId: String) async throws -> DownloadRecord? {
@@ -190,7 +204,8 @@ public actor DownloadManager {
                 throw DownloadError.unusableItemId(record.itemId)
             }
             let itemId = record.itemId
-            let bytes = try await download(from: url, to: destination) { received, total in
+            let resumeFile = Self.resumeFile(itemId, in: directory)
+            let bytes = try await download(from: url, to: destination, resumeFile: resumeFile) { received, total in
                 Task { [weak self] in await self?.report(itemId, received, total) }
             }
 
@@ -233,17 +248,41 @@ public actor DownloadManager {
     /// `URLSession.bytes`, an `AsyncSequence` of `UInt8`, one await per byte. It
     /// measured 0.8 MB/s against 213 MB/s here — CPU-bound, so no amount of network
     /// or disk made it faster, and a 2 GB episode took forty-three minutes.
+    /// One transfer, carrying on from `resumeFile` when an earlier one stopped
+    /// part-way, and leaving its place there if this one stops too.
     private func download(
         from url: URL,
         to destination: URL,
+        resumeFile: URL,
         onProgress: @escaping @Sendable (Int64, Int64?) -> Void
     ) async throws -> Int64 {
         var request = URLRequest(url: url)
         for (key, value) in await client.streamingHeaders {
             request.setValue(value, forHTTPHeaderField: key)
         }
-        return try await DownloadTransfer().run(
-            request: request, to: destination, onProgress: onProgress
-        )
+        let directory = self.directory
+        let transfer = DownloadTransfer()
+        let previous = try? Data(contentsOf: resumeFile)
+        do {
+            let bytes = try await transfer.run(
+                request: request, resumingFrom: previous, to: destination,
+                fits: { remaining in
+                    DownloadSpace.freeBytes(at: directory)
+                        .map { DownloadSpace.allows(freeBytes: $0, remainingBytes: remaining) } ?? true
+                },
+                onProgress: onProgress
+            )
+            try? FileManager.default.removeItem(at: resumeFile)
+            return bytes
+        } catch {
+            if let data = transfer.resumeData {
+                try? data.write(to: resumeFile, options: .atomic)
+            } else if previous != nil {
+                // The old place was refused (the file changed on the server):
+                // the next attempt starts clean rather than failing the same way.
+                try? FileManager.default.removeItem(at: resumeFile)
+            }
+            throw error
+        }
     }
 }

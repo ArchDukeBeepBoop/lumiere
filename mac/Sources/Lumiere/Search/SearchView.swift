@@ -19,15 +19,25 @@ struct SearchView: View {
     /// Not private: the menu that sets it lives in SearchView+Actions.swift, and
     /// Swift's `private` is file-scoped.
     @State var deleteCollectionTarget: LibraryEntry?
-    @State private var query = ""
-    @State private var localResults: [LibraryEntry] = []
-    @State private var serverResults: [LibraryEntry] = []
+    @State var query = ""
+    @State var localResults: [LibraryEntry] = []
+    @State var serverResults: [LibraryEntry] = []
     @State private var isSearchingServer = false
+    /// The text each half last answered for. See `SearchDisplay`.
+    @State private var localAnswered: String?
+    @State private var serverAnswered: String?
     @State private var searchTask: Task<Void, Never>?
     /// The shared menu's state. See `EntryActionState`.
     @State var entryState = EntryActionState()
     @State var selection = BatchSelection()
     @State var batchIds: (ids: [String], playlist: Bool) = ([], false)
+    /// A saved search being looked at, with its titles. See SearchView+Saved.
+    @State var openSaved: SavedSearch?
+    @State var savedEntries: [LibraryEntry] = []
+    /// nil while reading, true when the read failed — never shown as "no titles".
+    @State var savedLoadFailed: Bool?
+    /// Bumped when the saved list changes, so the list on the prompt redraws.
+    @State var savedVersion = 0
     @FocusState private var isFocused: Bool
 
     private let columns = [
@@ -35,7 +45,7 @@ struct SearchView: View {
     ]
 
     /// Local first, then anything the server found that the cache did not.
-    private var results: [LibraryEntry] {
+    var results: [LibraryEntry] {
         var seen = Set(localResults.map(\.id))
         var combined = localResults
         for entry in serverResults where !seen.contains(entry.id) {
@@ -49,18 +59,34 @@ struct SearchView: View {
         VStack(spacing: 0) {
             searchField
 
-            if query.isEmpty {
-                RecentSearchesList { query = $0 }
-                prompt
-            } else if results.isEmpty {
-                noResults
+            if let saved = openSaved, query.isEmpty {
+                savedPage(saved)
             } else {
-                withSearchSelection(resultsGrid, all: results.map(\.id))
+                searchBody
             }
         }
         // Deliberately no canvas fill: the root supplies the background — glass or
         // flat — and repainting it here is what hid it.
         .onAppear { isFocused = true }
+        .onChange(of: query) { if !query.isEmpty { openSaved = nil } }
+    }
+
+    @ViewBuilder
+    private var searchBody: some View {
+            switch SearchDisplay.choose(query: query, localAnswered: localAnswered,
+                                        serverAnswered: serverAnswered, resultCount: results.count) {
+            case .prompt:
+                SavedSearchesList(version: savedVersion, onOpen: open(_:), onDelete: deleteSaved(_:))
+                RecentSearchesList { query = $0 }
+                prompt
+            case .searching:
+                emptyState(icon: "magnifyingglass", title: "Searching for \"\(query)\"…",
+                           message: "This Mac's library first, then cast and synopsis on the server.")
+            case .noResults:
+                noResults
+            case .results:
+                withSearchSelection(resultsGrid(results) { resultsHeader }, all: results.map(\.id))
+            }
     }
 
     private var searchField: some View {
@@ -98,19 +124,16 @@ struct SearchView: View {
         .padding(Theme.Space.xxl)
     }
 
-    private var resultsGrid: some View {
+    /// The grouped grid, for a live search and for a saved one alike.
+    func resultsGrid(_ entries: [LibraryEntry], @ViewBuilder header: () -> some View) -> some View {
         ScrollView {
             VStack(alignment: .leading, spacing: Theme.Space.md) {
-                SearchNamesRow(term: query, repository: repository)
-                Text(countLabel)
-                    .font(Theme.Font.caption)
-                    .foregroundStyle(Theme.Palette.textMuted)
-                    .padding(.horizontal, Theme.Space.xxl)
+                header()
 
                 // Grouped, as Apple TV's search groups them: shows, films,
                 // collections, episodes — each a row of large artwork rather
                 // than one wall where a film and an episode look alike.
-                ForEach(groups, id: \.title) { group in
+                ForEach(Self.grouped(entries), id: \.title) { group in
                     Shelf(title: group.title, itemCount: group.entries.count,
                           itemWidth: group.wide ? Theme.Art.continueCardWidth * 0.7 : Theme.Art.shelfPosterWidth) {
                         ForEach(group.entries) { entry in searchTile(entry, wide: group.wide) }
@@ -129,25 +152,7 @@ struct SearchView: View {
         }
     }
 
-    /// Results by kind, in the order they are most often wanted.
-    private var groups: [(title: String, entries: [LibraryEntry], wide: Bool)] {
-        let kinds: [(String, Set<JellyfinItem.ItemType>, Bool)] = [
-            ("Shows", [.series], false), ("Films", [.movie], false),
-            ("Collections", [.boxSet], false), ("Episodes", [.episode], true),
-        ]
-        var used = Set<String>()
-        var out: [(title: String, entries: [LibraryEntry], wide: Bool)] = []
-        for (title, types, wide) in kinds {
-            let found = results.filter { types.contains($0.item.itemType) }
-            used.formUnion(found.map(\.id))
-            if !found.isEmpty { out.append((title, found, wide)) }
-        }
-        let rest = results.filter { !used.contains($0.id) }
-        if !rest.isEmpty { out.append(("More", rest, false)) }
-        return out
-    }
-
-    private var countLabel: String {
+    var countLabel: String {
         let total = results.count
         let extra = results.count - localResults.count
         if extra > 0 {
@@ -166,13 +171,8 @@ struct SearchView: View {
     }
 
     private var noResults: some View {
-        emptyState(
-            icon: "questionmark.circle",
-            title: "No matches for \"\(query)\"",
-            message: isSearchingServer
-                ? "Still checking the server…"
-                : "Check the spelling, or try part of the title."
-        )
+        emptyState(icon: "questionmark.circle", title: "No matches for \"\(query)\"",
+                   message: "Check the spelling, or try part of the title.")
     }
 
     private func emptyState(icon: String, title: String, message: String) -> some View {
@@ -190,6 +190,8 @@ struct SearchView: View {
             localResults = []
             serverResults = []
             isSearchingServer = false
+            localAnswered = nil
+            serverAnswered = nil
             return
         }
 
@@ -213,6 +215,7 @@ struct SearchView: View {
             guard !Task.isCancelled else { return }
             localResults = Self.ranked(local, term: term)
             serverResults = []
+            localAnswered = term
 
             try? await Task.sleep(for: .milliseconds(280))
             guard !Task.isCancelled else { return }
@@ -227,6 +230,7 @@ struct SearchView: View {
             } ?? []
             guard !Task.isCancelled else { return }
             serverResults = remote
+            serverAnswered = term
         }
     }
 }

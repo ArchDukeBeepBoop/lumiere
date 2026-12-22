@@ -20,6 +20,7 @@ extension MPVEngine {
         // calls it, so sharing the pointer is safe — the box states that rather
         // than scattering the assumption.
         let shared = MPVHandleBox(raw: handle)
+        let closing = self.closing
         // LUMIERE_MPV_TRACE=1 logs every raw event id. Kept because "the engine
         // initialised and then nothing happened" is otherwise undiagnosable.
         let trace = ProcessInfo.processInfo.environment["LUMIERE_MPV_TRACE"] == "1"
@@ -34,10 +35,27 @@ extension MPVEngine {
                     // frees it out from under this very mpv_wait_event call —
                     // a segfault, every time, as soon as a player is closed.
                     Diagnostics.log("[mpv] shutdown")
+                    // Never under a live render context. A render thread still
+                    // stuck in its frame after ten seconds leaves the handle
+                    // undestroyed — a leak, said out loud, rather than a crash.
+                    if let renderer = closing.renderer, !renderer.waitUntilFreed(timeout: 10) {
+                        Diagnostics.log("[mpv] render context never freed; handle left undestroyed")
+                        return
+                    }
+                    // No question may still be on its way to this handle.
+                    MPVEngine.drainQueries()
                     mpv_terminate_destroy(shared.raw)
+                    closing.releaseView()
                     return
                 }
                 if event.pointee.event_id == MPV_EVENT_NONE { continue }
+                // Sets and commands are sent without waiting; a refusal comes back here.
+                if event.pointee.event_id == MPV_EVENT_SET_PROPERTY_REPLY
+                    || event.pointee.event_id == MPV_EVENT_COMMAND_REPLY, event.pointee.error < 0 {
+                    let text = mpv_error_string(event.pointee.error).map { String(cString: $0) } ?? "?"
+                    Diagnostics.log("[mpv] a property or command was refused: \(text)")
+                    continue
+                }
                 if trace {
                     let name = mpv_event_name(event.pointee.event_id).map { String(cString: $0) }
                     Diagnostics.log("[mpv/trace] \(name ?? "?")")
@@ -70,10 +88,9 @@ extension MPVEngine {
             cachedPaused = paused
         case .endReached:
             onEnded?()
-        case .tracksChanged:
-            reloadTracks()
-        case .fileLoaded:
-            reloadTracks()
+        case .tracksChanged, .fileLoaded:
+            // Read off the main thread; see `MPVEngine.setProperty`.
+            Task { await reloadTracks() }
         case .playbackRestarted:
             settleSeeks()
         case .error(let message):

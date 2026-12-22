@@ -62,21 +62,6 @@ public enum LibraryKind: String, CaseIterable, Identifiable, Sendable {
     }
 }
 
-/// One folder on the server's disk, for picking where a library lives from a
-/// device that cannot open a picker there.
-public struct ServerFolderListing: Decodable, Sendable {
-    public struct Entry: Decodable, Sendable, Hashable, Identifiable {
-        public let name: String
-        public let path: String
-        public var id: String { path }
-        enum CodingKeys: String, CodingKey { case name = "Name", path = "Path" }
-    }
-    public let path: String
-    public let parent: String
-    public let folders: [Entry]
-    enum CodingKeys: String, CodingKey { case path = "Path", parent = "Parent", folders = "Folders" }
-}
-
 public extension JellyfinClient {
     private struct LibraryList: Decodable, Sendable {
         let libraries: [ServerLibrary]
@@ -119,11 +104,6 @@ public extension JellyfinClient {
 
     func removeLibraryFolder(_ libraryId: String, folderId: String) async throws {
         try await sendVoid(path: "Lumiere/Libraries/\(libraryId)/Folders/\(folderId)", method: "DELETE")
-    }
-
-    func browseServerFolders(_ path: String = "") async throws -> ServerFolderListing {
-        try await send(ServerFolderListing.self, path: "Lumiere/Browse",
-                       query: path.isEmpty ? [] : [URLQueryItem(name: "path", value: path)])
     }
 
     func changePassword(current: String, new: String) async throws {

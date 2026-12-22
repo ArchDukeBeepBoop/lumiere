@@ -47,6 +47,8 @@ struct PlayerTrackPanel: View {
     /// chapters are a list of names, as before.
     var pipeline: ImagePipeline? = nil
     var serverURL: URL? = nil
+    /// Opens the deeper settings — timing, look, picture, sound. See `PlayerSidebar`.
+    var onMoreSettings: (() -> Void)? = nil
 
     /// Speeds worth one click. The same ladder the settings panel offers, so the
     /// two never disagree about what a step is.
@@ -69,6 +71,7 @@ struct PlayerTrackPanel: View {
             // audio tracks were floating in a box sized for a season.
             .frame(height: min(max(contentHeight, 1), maxHeight))
             .scrollBounceBehavior(.basedOnSize)
+            if let onMoreSettings { moreRow(onMoreSettings) }
         }
         .frame(width: width)
         .playerSurface(cornerRadius: Theme.Radius.playerGlass)
@@ -81,15 +84,41 @@ struct PlayerTrackPanel: View {
 
     // MARK: - Header
 
+    private func tabs(withIcons: Bool) -> some View {
+        PlayerSegmented(
+            items: availableTabs,
+            selection: Binding(get: { tab ?? .audio }, set: { tab = $0 }),
+            title: { $0.title },
+            icon: withIcons ? { @Sendable in $0.icon } : nil
+        )
+    }
+
+    /// The deeper settings, as a row along the bottom: in the header it pushed
+    /// the tabs past the panel's edge.
+    private func moreRow(_ action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: Theme.Space.xs) {
+                Text("More settings")
+                Spacer(minLength: 0)
+                Image(systemName: "chevron.right").font(Theme.Glyph.sm(.semibold))
+            }
+            .font(Theme.Font.playerTab)
+            .foregroundStyle(Theme.Palette.onPlayerChrome)
+            .padding(.horizontal, Theme.Space.md)
+            .padding(.vertical, Theme.Space.sm)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .labelledHelp("Subtitle timing and look, audio delay, picture and sound")
+    }
+
     private var header: some View {
         HStack(spacing: Theme.Space.sm) {
-            PlayerSegmented(
-                items: availableTabs,
-                selection: Binding(get: { tab ?? .audio }, set: { tab = $0 }),
-                title: { $0.title },
-                icon: isWide ? { $0.icon } : nil
-            )
-            .fixedSize()
+            // Not fixed-size: in a narrow panel the labels shrink rather than run
+            // past its edge (regression, 2026-12-20). No ViewThatFits: it measured
+            // this on SwiftUI's display-link thread and crashed the app.
+            tabs(withIcons: isWide && availableTabs.count <= 4)
+                .layoutPriority(1)
             Spacer(minLength: 0)
             Button { tab = nil } label: {
                 Image(systemName: "xmark")
@@ -220,45 +249,14 @@ struct PlayerTrackPanel: View {
 
     @ViewBuilder
     private var chapterRows: some View {
-        if let pipeline, let serverURL, model.trickplay != nil {
-            // Pictures, as Apple TV's Chapters tab shows them: each chapter
-            // a frame from a few seconds in, its name and time beside it.
-            ForEach(Array(model.chapters.enumerated()), id: \.offset) { index, chapter in
-                let current = model.currentChapter?.startSeconds == chapter.startSeconds
-                Button { Task { await model.jumpToChapter(chapter) } } label: {
-                    HStack(spacing: Theme.Space.md) {
-                        TrickplayPreview(model: model, serverURL: serverURL, pipeline: pipeline,
-                                         itemId: model.itemId, seconds: chapter.startSeconds + 5,
-                                         fixedWidth: 128)
-                            .frame(width: 128)
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(chapter.name ?? "Chapter \(index + 1)")
-                                .font(Theme.Font.playerRow.weight(current ? .semibold : .regular))
-                                .foregroundStyle(Theme.Palette.onPlayerChrome)
-                                .lineLimit(2)
-                            Text(PlayerModel.timecode(chapter.startSeconds))
-                                .font(Theme.Font.trickplayTimecode)
-                                .foregroundStyle(Theme.Palette.onPlayerChromeSecondary)
-                        }
-                        Spacer(minLength: 0)
-                    }
-                    .padding(.horizontal, Theme.Space.md)
-                    .padding(.vertical, Theme.Space.xs)
-                    .background(RoundedRectangle(cornerRadius: Theme.Radius.control, style: .continuous).fill(current ? Theme.PlayerPalette.menuSelected : .clear))
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-            }
-        } else {
-            chapterNames
-        }
+        chapterNames
     }
 
     private var chapterNames: some View {
         ForEach(Array(model.chapters.enumerated()), id: \.offset) { index, chapter in
             PlayerPanelRow(
                 title: chapter.name ?? "Chapter \(index + 1)",
-                detail: PlayerModel.timecode(chapter.startSeconds),
+                detail: Timecode.string(chapter.startSeconds),
                 selected: model.currentChapter?.startSeconds == chapter.startSeconds
             ) {
                 Task { await model.jumpToChapter(chapter) }

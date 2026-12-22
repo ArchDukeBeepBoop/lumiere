@@ -29,12 +29,11 @@ final class AppModel {
     var artworkFetchProgress: ArtworkAutoFetcher.Progress?
     var isShowingSetupGuide = false
 
-    /// Which file of a multi-version title to play.
-    ///
-    /// The detail page has had a version picker since phase 4 — a 4K and a 1080p
+    /// Which file of a multi-version title to play. The detail page has had a version picker since phase 4 — a 4K and a 1080p
     /// rip of one film — and playback always took `sources.first` regardless, so
     /// the picker was decoration. Set alongside `nowPlayingItemId`, cleared with it.
     var nowPlayingSourceId: String?
+    var playbackReplacement: PlaybackReplacement? // a file opened while the player is up; see OpenRouting
 
     /// A section the menu bar has asked to open.
     ///
@@ -66,7 +65,7 @@ final class AppModel {
     /// that shows a spinner must be the tile that was asked.
     var refreshingItemIds: Set<String> = []
 
-    var libraries: [LibraryRecord] = []
+    var libraries: [LibraryRecord] = [] { didSet { hidePrivateNamesInLog() } }
     /// Whether private libraries are on screen. Session-only and never persisted —
     /// see AppModel+Privacy.swift for why that is the point rather than an
     /// oversight.
@@ -267,24 +266,25 @@ final class AppModel {
         // Once per launch, before any shelf is built. See `Spotlight.beginSession`.
         _ = Spotlight.beginSession()
         launchStatus = "Reaching \(pending.session.serverName)"
-        await attach(pending)
+        await launchStep("opening the cache") { await self.attach(pending) }
         Task { if let warning = await ServerCompatibility.check(pending.session.serverURL) { report(warning) } }
         // Before anything is read. A private library that is filtered out one query
         // too late has already been on screen.
-        await applyPrivacy()
+        await launchStep("privacy") { await self.applyPrivacy() }
         launchStatus = "Reading your library"
-        await loadCachedLibraries()
+        await launchStep("reading the libraries") { await self.loadCachedLibraries() }
         if libraries.isEmpty { launchStatus = "Building your library for the first time" }
-        await applyLaunchJobs()
+        await launchStep("launch jobs") { await self.applyLaunchJobs() }
         // Before the sync, which would otherwise pull the server's watch state down
         // over anything watched while it was away. See `AppModel+Outbox`.
-        await flushPlaybackOutbox()
+        await launchStep("sending what was watched offline") { await self.flushPlaybackOutbox() }
         // And after the home screen has its content. Both want the repository actor
         // at exactly this moment and only one of them is being looked at. See
         // `AppModel+Foreground`.
         await waitForHomeLoad()
         await catchUpAtLaunch()
         watchRoomIdle()
+        await restoreMusicQueue()
         startLibraryChangeListener()
     }
 

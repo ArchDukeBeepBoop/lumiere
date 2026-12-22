@@ -23,22 +23,31 @@ public struct MusicCard: Sendable, Identifiable, Hashable {
     }
 }
 
+public extension MusicCard {
+    /// A cached artist row, which carries no album to borrow a cover from.
+    init(_ item: ItemRecord) {
+        id = item.id
+        name = item.name
+        pictureId = item.primaryTag == nil ? nil : item.id
+        pictureTag = item.primaryTag
+    }
+}
+
 extension JellyfinClient {
-    /// A music library's artists, most played first. Empty from a server
-    /// without the route.
-    func topArtists(parentId: String, limit: Int) async -> [JellyfinItem] {
-        (try? await send(ItemsResponse.self, path: "Lumiere/Music/TopArtists", query: [
+    /// A music library's artists, most played first.
+    func topArtists(parentId: String, limit: Int) async throws -> [JellyfinItem] {
+        try await send(ItemsResponse.self, path: "Lumiere/Music/TopArtists", query: [
             URLQueryItem(name: "ParentId", value: parentId),
             URLQueryItem(name: "Limit", value: String(limit)),
-        ]))?.items ?? []
+        ]).items
     }
 }
 
 public extension LibraryRepository {
     /// The Music page's Top 10 Artists: by plays, then by how many of their
-    /// tracks the library holds. Empty from an older server.
-    func topArtists(libraryId: String, limit: Int = 10) async -> [MusicCard] {
-        await client.topArtists(parentId: libraryId, limit: limit).map(MusicCard.init)
+    /// tracks the library holds.
+    func topArtists(libraryId: String, limit: Int = 10) async throws -> [MusicCard] {
+        try await client.topArtists(parentId: libraryId, limit: limit).map(MusicCard.init)
     }
 
     /// A music library's genres, each with an album of it to picture it.

@@ -28,24 +28,16 @@ struct PrivateLibrariesCard: View {
                 }
             }
 
-            SettingsNote("A ticked library disappears from the home screen, the "
-                       + "spotlight, Continue Watching, Browse by Genre, search "
-                       + "results and the sidebar. Nothing is deleted, nothing is "
-                       + "moved, and no watch history is lost — opening the library "
-                       + "still shows everything in it.")
+            SettingsNote("Ticked libraries are hidden from Home, search, genres and the sidebar. Nothing is deleted or moved, and watch history is kept.")
 
-            SettingsNote("Private Room in the sidebar opens them as a space of their "
-                       + "own — only those libraries, with their own Home — until you "
-                       + "leave it or press ⌃⌘H. Lumiere always starts outside it.")
+            SettingsNote("Private Room in the sidebar opens them with their own Home, until you leave or press ⌃⌘H. Lumiere always starts outside it.")
 
             RoomSettings()
 
             // Said out loud rather than implied. The room's lock is Lumiere's
             // door, not the files': a feature that looks like more protection
             // than it is changes what somebody is willing to leave on screen.
-            SettingsNote("The room's lock guards Lumiere, not the files. They are "
-                       + "where they always were, and anyone using this Mac can reach "
-                       + "them in Finder. It prevents accidents, not access.")
+            SettingsNote("The lock guards Lumiere, not the files: anyone using this Mac can still reach them in Finder.")
         }
         .resettable(SettingsDefaults.room)
         .task { selection = app.privateLibraryIds }

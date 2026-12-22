@@ -85,7 +85,9 @@ func copyFile(from, to string) error {
 		return err
 	}
 	defer in.Close()
-	out, err := os.Create(to)
+	// Owner-only: a backup holds the password hash and the session hashes, and
+	// the mirror may sit on a shared or external disk.
+	out, err := os.OpenFile(to, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o600)
 	if err != nil {
 		return err
 	}

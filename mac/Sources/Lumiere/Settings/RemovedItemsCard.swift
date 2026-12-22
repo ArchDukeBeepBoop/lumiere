@@ -31,12 +31,7 @@ struct RemovedItemsCard: View {
             }
         ) {
             Toggle("Offer Remove and Delete on right-click menus", isOn: $allowsRemoval)
-            SettingsNote("Two commands, two meanings. Remove from Library keeps the "
-                       + "files and lists the title here until you restore it. "
-                       + "Delete File moves the files to the Trash on their own "
-                       + "drive — never straight to nothing — and discards the "
-                       + "title's watch history. A show takes its seasons and "
-                       + "episodes either way.")
+            SettingsNote("Remove from Library keeps the files and lists the title here. Delete File moves the files to the Trash and discards their watch history.")
 
             Divider().padding(.vertical, Theme.Space.xs)
 
@@ -78,9 +73,8 @@ struct RemovedItemsCard: View {
             }
             Button("Cancel", role: .cancel) { deleting = nil }
         } message: {
-            Text("The files go to the Trash on their own drive. This cannot be "
-               + "undone from here — recover them from the Trash while they are "
-               + "there.")
+            Text("The files go to the Trash on their own drive. To undo this, "
+               + "put them back from the Trash.")
         }
     }
 
@@ -97,7 +91,8 @@ struct RemovedItemsCard: View {
         guard let client = app.client else { return }
         isLoading = true
         defer { isLoading = false }
-        removed = (try? await client.removedItems()) ?? []
+        // A failed read says so and keeps the list: "nothing removed" would be a lie.
+        do { removed = try await client.removedItems() } catch { app.report("Couldn't read the removed items. \(ConnectionState.message(for: error))") }
     }
 
     private func restore(_ item: JellyfinClient.RemovedItem) async {

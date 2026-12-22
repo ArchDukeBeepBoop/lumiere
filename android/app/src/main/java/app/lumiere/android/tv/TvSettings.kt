@@ -66,10 +66,14 @@ import kotlinx.coroutines.launch
 
 /** One setting: a switch, a choice from a list, an action, or something drawn by hand. */
 internal sealed class Opt(val title: String, val note: String) {
+    /** What the list knows the row by: its title, unless the title changes as it works (Software Update's). */
+    open val key: String get() = title
     class Toggle(title: String, note: String, val get: () -> Boolean, val set: (Boolean) -> Unit) : Opt(title, note)
     class Pick(title: String, note: String, val labels: List<String>, val get: () -> Int,
                val preview: Preview? = null, val set: (Int) -> Unit) : Opt(title, note)
-    class Action(title: String, note: String, val run: () -> Unit) : Opt(title, note)
+    class Action(title: String, note: String, private val id: String? = null, val run: () -> Unit) : Opt(title, note) {
+        override val key: String get() = id ?: title
+    }
     class Custom(title: String, note: String, val draw: @Composable () -> Unit) : Opt(title, note)
 }
 internal enum class Preview { Subtitles, Tone }
@@ -87,10 +91,10 @@ fun TvSettingsScreen(state: AppState) {
     val p = state.settings
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    var update by remember { mutableStateOf<Updater.Available?>(null) }
     var note by remember { mutableStateOf<String?>(null) }
     var settingPin by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) { state.server?.let { update = Updater.check(it) } }
+    // Opening Settings asks again, as tvOS does, unless a download is under way.
+    LaunchedEffect(Unit) { state.server?.let { if (!Updater.busy) Updater.check(it) } }
 
     val allCategories = listOf(
         Category("Your Setup", listOf(
@@ -180,10 +184,14 @@ fun TvSettingsScreen(state: AppState) {
                 "Guards Settings, and the room on a device with no screen lock.") { settingPin = true },
         )),
         Category("This Device", listOf(
-            Opt.Action(update?.let { "Install update ${it.name}" } ?: "Lumiere ${app.lumiere.android.BuildConfig.VERSION_NAME} — up to date",
-                "New versions come from the Mac.") {
-                val s = state.server ?: return@Action
-                if (update != null) scope.launch { note = "Fetching the update…"; note = Updater.install(context, s) ?: "Confirm the install on screen." }
+            run {
+                // Software Update: one row that checks, downloads with its progress, and installs.
+                val (title, line) = Updater.describe(Updater.status, app.lumiere.android.BuildConfig.VERSION_NAME, System.currentTimeMillis())
+                Opt.Action(title, line, id = "software-update") {
+                    val s = state.server ?: run { note = "Not connected to the Mac."; return@Action }
+                    if (Updater.busy) return@Action
+                    scope.launch { if (Updater.ready != null) Updater.install(context, s) else Updater.check(s) }
+                }
             },
             Opt.Pick("Space downloads may use", "A download that would go past it is refused, with a word why. %.0f GB on this device in all.".format(context.filesDir.totalSpace / 1e9),
                 listOf("No limit", "2 GB", "4 GB", "8 GB", "12 GB"),
@@ -297,7 +305,7 @@ fun TvSettingsScreen(state: AppState) {
                         (shown.first { it is Opt.Pick && it.preview != null } as Opt.Pick).preview?.let { PreviewPane(state, it) }
                     }
                     LazyColumn(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        items(shown, key = { it.title }) { o -> if (app.lumiere.android.Flavor.quest && o !is Opt.Custom) QuestOptionRow(o) { if (o is Opt.Pick) picking = o } else OptionRow(o) { if (o is Opt.Pick) picking = o } }
+                        items(shown, key = { it.key }) { o -> if (app.lumiere.android.Flavor.quest && o !is Opt.Custom) QuestOptionRow(o) { if (o is Opt.Pick) picking = o } else OptionRow(o) { if (o is Opt.Pick) picking = o } }
                     }
                 }
                 note?.let { Text(it, color = Palette.accent, modifier = Modifier.padding(top = 8.dp)) }

@@ -138,9 +138,4 @@ public enum HomeSection: Hashable, Sendable, Identifiable {
         }
     }
 
-    /// Whether this row exists independently of the library list.
-    public var isFixed: Bool {
-        if case .latest = self { return false }
-        return true
-    }
 }

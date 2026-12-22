@@ -125,7 +125,8 @@ fun MusicScreen(state: AppState, view: Item) {
     val list = androidx.compose.foundation.lazy.rememberLazyListState()
     val inGrid = holds && tab != Tab.Tracks && grid.firstVisibleItemIndex >= 6
     LaunchedEffect(focusedItem, inGrid) { kotlinx.coroutines.delay(300); shown = if (inGrid) focusedItem else null }
-    LaunchedEffect(tab) { focusedIndex = null }
+    // A new tab starts at its top, not at the line the last one was left on.
+    LaunchedEffect(tab) { focusedIndex = null; runCatching { grid.scrollToItem(0); list.scrollToItem(0) } }
     app.lumiere.android.ui.SteeredGrid(grid, focusedIndex.takeIf { tab != Tab.Tracks }, landing = 0.02f)
     androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize().background(Palette.ground)) {
     val band = maxHeight * app.lumiere.android.ui.TvSpace.strip

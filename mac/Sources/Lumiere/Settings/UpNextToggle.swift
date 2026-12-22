@@ -7,9 +7,7 @@ struct UpNextToggle: View {
 
     var body: some View {
         Toggle("One “Up Next” row", isOn: $merges)
-        Text("The next episode of each show, the next film of each film series, and "
-           + "the shows you have nearly finished, in one row. Off, they are three "
-           + "rows you can place separately. Takes effect when Home next refreshes.")
+        Text("Next episodes, next films in a series, and shows you have nearly finished, in one row. Off, three rows. Applies when Home next refreshes.")
             .font(Theme.Font.caption)
             .foregroundStyle(Theme.Palette.textMuted)
             .fixedSize(horizontal: false, vertical: true)

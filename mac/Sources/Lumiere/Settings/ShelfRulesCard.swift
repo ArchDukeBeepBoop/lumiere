@@ -53,9 +53,7 @@ struct ShelfRulesCard: View {
                     .textFieldStyle(.roundedBorder)
                     .onSubmit { commitFolders() }
                     .onChange(of: folderText) { commitFolders() }
-                SettingsNote("Folder names, separated by commas. Anything inside a "
-                           + "folder of that name — at any depth — stays off the shelf. "
-                           + "Names rather than paths, so the rule survives a move.")
+                SettingsNote("Folder names, separated by commas. Anything inside a folder with one of these names stays off the shelf.")
 
                 Stepper(
                     "Shorter than \(rules.minimumMinutes) min is not content",

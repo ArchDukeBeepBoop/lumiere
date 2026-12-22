@@ -20,6 +20,24 @@ import (
 // became an episode of a show that did not exist a moment ago — so the caller
 // can send the metadata pass after them even on a scan that added no files.
 func Repair(db *sql.DB, log *slog.Logger) (int, error) {
+	changed, err := repair(db, log)
+	if err != nil {
+		return changed, err
+	}
+	// Last: whatever above re-created a title under a new id, its collections
+	// follow it. See store.HealCollectionMembers.
+	healed, err := store.HealCollectionMembers(db)
+	if err != nil {
+		log.Error("repair: could not heal collection members", "error", err)
+		return changed, nil
+	}
+	if healed > 0 {
+		log.Info("repair: collections follow their renamed titles", "moved", healed)
+	}
+	return changed + healed, nil
+}
+
+func repair(db *sql.DB, log *slog.Logger) (int, error) {
 	if err := mergeDuplicateSeries(db, log); err != nil {
 		return 0, err
 	}
@@ -59,6 +77,18 @@ func Repair(db *sql.DB, log *slog.Logger) (int, error) {
 	} else {
 		folded += moved
 	}
+	// The import's misreading of One Piece's 401 as S4E01. See absolute.go.
+	if moved, err := renumberAbsoluteMisreads(db, log); err != nil {
+		return 0, err
+	} else {
+		folded += moved
+	}
+	// A Season folder's strays named for an earlier season. See followfolders.go.
+	if moved, err := followSeasonFolders(db, log); err != nil {
+		return 0, err
+	} else {
+		folded += moved
+	}
 	// What a move or a removal leaves behind: a season with no episodes, a
 	// series with no seasons. Only the scanner's own — see dropEmptyContainers.
 	if healed, err := healSeasonLinks(db); err != nil {
@@ -79,6 +109,25 @@ func Repair(db *sql.DB, log *slog.Logger) (int, error) {
 	} else if merged > 0 {
 		log.Info("repair: merged hollow shows into their full twins", "count", merged)
 		folded += merged
+	}
+	// Specials filed as a season's episode, and titles TMDB counted from a
+	// different episode. See specialsreseat.go and store.CorrectProviderTitles.
+	if moved, err := seatNamedSpecials(db, log); err != nil {
+		return 0, err
+	} else {
+		folded += moved
+	}
+	if shifted, generic, err := (&store.Store{DB: db}).CorrectProviderTitles(); err != nil {
+		return 0, err
+	} else if shifted+generic > 0 {
+		log.Info("repair: episodes given their files' titles", "shifted", shifted, "placeholders", generic)
+		folded += shifted + generic
+	}
+	if renamed, err := (&store.Store{DB: db}).RenameSeasonsCalledLikeShow(); err != nil {
+		return 0, err
+	} else if renamed > 0 {
+		log.Info("repair: seasons named after their show given their numbers back", "count", renamed)
+		folded += renamed
 	}
 	if cleared, err := unblockEpisodeNames(db, log); err != nil {
 		return 0, err

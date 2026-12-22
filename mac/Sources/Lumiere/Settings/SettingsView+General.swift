@@ -46,10 +46,7 @@ extension SettingsView {
                   + "count either way.")
 
             Toggle("Count loose videos as new", isOn: $latestIncludesVideos)
-            caption("A Latest row includes files that are neither a film nor an "
-                  + "episode — which is everything in a folder library such as "
-                  + "3D or My Videos. Off, those rows show only what was "
-                  + "catalogued as a film.")
+            caption("Latest rows include videos that are neither films nor episodes, such as a 3D or My Videos folder.")
 
             UpNextToggle()
             ChangeCheckPicker()
@@ -71,10 +68,7 @@ extension SettingsView {
             icon: "key",
             subtitle: "Optional. Your server's own providers are used first"
         ) {
-            caption("The server already scrapes with its own provider keys, and anything "
-                  + "it fetches benefits every client. Keys here are for looking a "
-                  + "title up from Lumiere when the server's match is wrong — most "
-                  + "often with anime.")
+            caption("Your server already looks titles up with its own keys. These are for fixing a wrong match from Lumiere, most often for anime.")
 
             ForEach(MetadataProvider.allCases) { provider in
                 VStack(alignment: .leading, spacing: 2) {
@@ -96,6 +90,7 @@ extension SettingsView {
                         }
                     }
 
+                    if provider.needsKey {
                     HStack(spacing: Theme.Space.sm) {
                         SecureField(
                             provider.credentialLabel,
@@ -114,6 +109,7 @@ extension SettingsView {
                             Button("Save") { save(provider) }
                                 .font(Theme.Font.caption)
                         }
+                    }
                     }
 
                     caption(provider.helpText)
@@ -157,12 +153,7 @@ extension SettingsView {
 
         SettingsCard(title: "Episode stills", icon: "photo.on.rectangle") {
             Toggle("Use the show's artwork", isOn: $unifiedEpisodeArt)
-            caption("Gives every episode of a show the same picture — its backdrop — "
-                  + "rather than its own scraped image. A season then reads as one "
-                  + "thing instead of a strip of unrelated frames, and it is the "
-                  + "answer for shows whose provider has no per-episode stills and "
-                  + "hands back the same image twelve times over. Real stills your "
-                  + "server actually holds are used either way.")
+            caption("Every episode of a show uses the show's backdrop instead of its own image. Stills your server actually has are always used.")
         }
     }
 }

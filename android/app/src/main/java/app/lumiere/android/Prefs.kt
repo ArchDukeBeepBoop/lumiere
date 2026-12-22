@@ -189,6 +189,11 @@ class Prefs(context: Context) {
     var watchlist: List<String> get() = _watchlist.value
         set(v) { _watchlist.value = v.take(40); saveIds("watchlist", v.take(40)) }
 
+    private val _pinned = idList("pinnedCollections")
+    /** Collections given a row of their own on Home (Show on Home, in a collection's menu). */
+    var pinnedCollections: List<String> get() = _pinned.value
+        set(v) { _pinned.value = v; saveIds("pinnedCollections", v) }
+
     private val _notInterested = idList("notInterested")
     /** Titles marked Not Interested: kept off Home's rows. */
     var notInterested: List<String> get() = _notInterested.value
@@ -291,7 +296,7 @@ class Prefs(context: Context) {
 
     private val _rowOrder = mutableStateOf(store.getString("tvRowOrder", null)?.split(',')?.filter { it.isNotBlank() } ?: TV_ROWS)
     /** The TV Home's rows, in order — the Mac's Home Order. */
-    var tvRowOrder: List<String> get() = (_rowOrder.value + TV_ROWS.filter { it !in _rowOrder.value })
+    var tvRowOrder: List<String> get() = RowOrder.merged(_rowOrder.value, TV_ROWS)
         set(v) { _rowOrder.value = v; store.edit().putString("tvRowOrder", v.joinToString(",")).apply() }
 
     private val _rowsHidden = mutableStateOf(store.getStringSet("tvRowsHidden", emptySet())!!.toSet())
@@ -312,6 +317,21 @@ class Prefs(context: Context) {
     /** On a Quest: Home behind the titles' pictures, as on the TV; off, colour (the headset's default). */
     var questArtBackdrop: Boolean get() = _artBackdrop.value
         set(v) { _artBackdrop.value = v; put("questArtBackdrop", v) }
+
+    private val _glowFollows = flag("questGlowFollows", true)
+    /** On a Quest: the ground's glow takes the colour of the card pointed at, as the Mac's Home follows a hovered card. */
+    var questGlowFollows: Boolean get() = _glowFollows.value
+        set(v) { _glowFollows.value = v; put("questGlowFollows", v) }
+
+    private val _lightsOnPause = flag("questLightsOnPause", true)
+    /** On a Quest: a place's lights come up while a film is paused (the room reads the same key). */
+    var questLightsOnPause: Boolean get() = _lightsOnPause.value
+        set(v) { _lightsOnPause.value = v; put("questLightsOnPause", v) }
+
+    private val _screenGlow = flag("questScreenGlow", true)
+    /** On a Quest: a soft glow in the film's colours behind its screen (the room reads the same key). */
+    var questScreenGlow: Boolean get() = _screenGlow.value
+        set(v) { _screenGlow.value = v; put("questScreenGlow", v) }
 
     private val _filmLight = flag("questFilmLight", true)
     /** On a Quest: a place's light takes on the colour of the film's backdrop. */
@@ -484,11 +504,29 @@ class Prefs(context: Context) {
         val SHARED = listOf("playsNext", "skipsIntros", "stillWatchingAfter", "subtitlesOn", "animeJapanese", "burnsInSubtitles",
             "subtitleSize", "subtitleStyle", "dialogueBoost", "nightSound", "skipCountdown", "privateFollowsMac", "roomLockMinutes",
             "roomUsesOwnTheme", "roomBlursCovers", "pictureTone", "tvUpNextMerged", "tvTopBar", "textScale")
-        val TV_ROWS = listOf("continue", "nextup", "finish", "series", "libraries", "recent", "because", "topfilms", "topseries",
+        val TV_ROWS = listOf("continue", "nextup", "finish", "series", "franchise", "pinned", "libraries", "recent", "because", "topfilms", "topseries",
             "topanime", "genres", "collections", "watched")
         val TV_ROW_NAMES = mapOf("continue" to "Continue Watching", "nextup" to "Next Up", "finish" to "Finish the Season",
-            "series" to "Continue the Series", "libraries" to "Libraries", "recent" to "Recently Added", "topfilms" to "Top 10 Films",
+            "series" to "Continue the Series", "franchise" to "Continue the Franchise", "pinned" to "Your Collections", "libraries" to "Libraries", "recent" to "Recently Added", "topfilms" to "Top 10 Films",
             "topseries" to "Top 10 Series", "topanime" to "Top 10 Anime", "genres" to "Genres", "watched" to "Watched Lately",
             "because" to "Because You Watched", "collections" to "Collections")
+    }
+}
+
+/**
+ * A saved order of Home's rows, with rows added since it was saved put where they belong:
+ * each new one straight after the row it follows in the app's own order (first, when it leads).
+ * Appended at the foot, Continue the Franchise sat below everything for anyone who had ever
+ * arranged their rows. Pure, so it's tested.
+ */
+object RowOrder {
+    fun merged(saved: List<String>, all: List<String>): List<String> {
+        val out = saved.filter { it in all }.toMutableList()
+        all.forEachIndexed { i, key ->
+            if (key in out) return@forEachIndexed
+            val before = all.take(i).lastOrNull { it in out }
+            out.add(if (before == null) 0 else out.indexOf(before) + 1, key)
+        }
+        return out
     }
 }

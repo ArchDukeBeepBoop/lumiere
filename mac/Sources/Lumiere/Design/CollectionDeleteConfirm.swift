@@ -47,14 +47,7 @@ struct CollectionDeleteConfirm: ViewModifier {
             // the next library scan, so a deletion undoes itself minutes later.
             // Hiding is the client's own decision and nothing on the server reverses
             // it.
-            Text("Every title in it stays in your library with its watch history — a "
-               + "collection groups titles, it does not contain them.\n\n"
-               + "Hide keeps it out of Lumiere and cannot be undone by the server. "
-               + "Delete removes it from the server and hides it here as well, so that "
-               + "if the TMDB scraper builds it again on the next scan — which it "
-               + "will, under a new id — it still does not come back. Turning the "
-               + "collection setting off on the server's Movies library stops it at "
-               + "source.")
+            Text("Its titles stay in your library.\n\nHide keeps it out of Lumiere for good. Delete removes it from the server too, and keeps it hidden if the next scan rebuilds it.")
         }
     }
 

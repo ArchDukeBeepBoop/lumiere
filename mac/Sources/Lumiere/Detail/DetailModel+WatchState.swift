@@ -57,14 +57,6 @@ extension DetailModel {
         heroEpisodeId = id
     }
 
-    func toggleHeroFavourite() async {
-        guard let hero = heroEntry else { return }
-        let id = hero.id
-        await repository.setFavorite(itemId: id, favorite: !(hero.userData?.isFavorite ?? false))
-        await loadEpisodes()
-        heroEpisodeId = id
-    }
-
     func selectSeason(_ seasonId: String) async {
         guard seasonId != selectedSeasonId else { return }
         selectedSeasonId = seasonId

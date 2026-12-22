@@ -3,6 +3,7 @@ package api
 import (
 	"errors"
 	"log/slog"
+	"lumiere-server/internal/background"
 	"net/http"
 	"sync"
 
@@ -68,14 +69,14 @@ func (h *RefreshHandler) StartScan() error {
 	// Returns at once. A scan is minutes of work; holding the request open
 	// would time out on the client long before it finished, and the status
 	// endpoint below is how progress is meant to be read.
-	go func() {
+	background.Go("scan", func() {
 		defer func() {
 			h.mu.Lock()
 			h.running = false
 			h.mu.Unlock()
 		}()
 		scanner.Run(h.Store, roots, h.Log)
-	}()
+	})
 	h.Log.Info("scan started", "libraries", len(roots))
 	return nil
 }

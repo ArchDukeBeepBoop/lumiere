@@ -50,11 +50,11 @@ struct PlayerSidebarPlayback: View {
         }
 
         PlayerGroup(title: "Bookmarks", footnote: "⌘B marks the moment on screen. Right-click one to rename or remove it.") {
-            PlayerActionRow(icon: "bookmark", title: "Add Bookmark", trailing: PlayerModel.timecode(model.position)) {
+            PlayerActionRow(icon: "bookmark", title: "Add Bookmark", trailing: Timecode.string(model.position)) {
                 model.addBookmark()
             }
             ForEach(model.bookmarks) { mark in
-                PlayerPanelRow(title: mark.label, detail: PlayerModel.timecode(mark.seconds), selected: false) {
+                PlayerPanelRow(title: mark.label, detail: Timecode.string(mark.seconds), selected: false) {
                     Task { await model.seek(to: mark.seconds) }
                 }
                 .contextMenu {
@@ -73,7 +73,7 @@ struct PlayerSidebarPlayback: View {
             PlayerGroup(title: "Chapters") {
                 ForEach(Array(model.chapters.enumerated()), id: \.offset) { index, chapter in
                     PlayerPanelRow(title: chapter.name ?? "Chapter \(index + 1)",
-                                   detail: PlayerModel.timecode(chapter.startSeconds),
+                                   detail: Timecode.string(chapter.startSeconds),
                                    selected: model.currentChapter?.startSeconds == chapter.startSeconds) {
                         Task { await model.jumpToChapter(chapter) }
                     }
@@ -105,7 +105,7 @@ struct PlayerSidebarPlayback: View {
 
     private var abTrailing: String? {
         guard let a = model.abLoop.a else { return nil }
-        let start = PlayerModel.timecode(a)
-        return model.abLoop.b.map { "\(start)–\(PlayerModel.timecode($0))" } ?? start
+        let start = Timecode.string(a)
+        return model.abLoop.b.map { "\(start)–\(Timecode.string($0))" } ?? start
     }
 }

@@ -68,11 +68,14 @@ object TheaterGeometry {
     /** The captions' strip: as wide as most of the screen, two lines tall, just under its foot. */
     data class Captions(val widthM: Float, val heightM: Float, val belowMiddleM: Float, val widthDp: Float)
 
+    /** How much of the film's width the captions' strip spans. */
+    const val CAPTIONS_SHARE = 0.9f
+
     fun captions(spec: Spec): Captions {
         // A line about 1.8° tall, as subtitles are read on a cinema screen, two of them.
         val line = span(1.8f, spec.distanceM)
         val height = line * 2.6f
-        val width = spec.widthM * 0.9f
+        val width = spec.widthM * CAPTIONS_SHARE
         return Captions(width, height, spec.heightM / 2 + height / 2 + 0.04f, width / line * 40f)
     }
 }

@@ -34,10 +34,6 @@ public actor JellyfinClient {
         self.urlSession = URLSession(configuration: config)
     }
 
-    public func updateToken(_ newToken: String) {
-        token = newToken
-    }
-
     // MARK: - Request building
 
     /// Jellyfin's auth scheme. Modern servers read `Authorization`; the legacy

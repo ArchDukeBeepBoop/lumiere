@@ -28,7 +28,13 @@ type PublicSystemInfo struct {
 	// newer than its server says "update LumiereControl" instead of failing
 	// feature by feature with generic errors.
 	LumiereAPI int `json:"LumiereApi"`
+	// LumiereBuild is the commit and build date, so Settings › About can say
+	// exactly which server is answering. Empty from `go run`.
+	LumiereBuild string `json:"LumiereBuild,omitempty"`
 }
+
+// Build is this binary's commit and date, set at start. See cmd/lumiered.
+var Build string
 
 // APILevel is bumped whenever a route the app depends on is added.
 //
@@ -39,7 +45,21 @@ type PublicSystemInfo struct {
 //	5  the last Move to Trash can be undone
 //	6  misfiled episodes can be moved to their season, and moved back
 //	7  smart collections and anime franchises
-const APILevel = 7
+//	8  a frame from the file on request; scrubbing previews gone
+//	9  the drive rests until a client is used (AlwaysWorks setting)
+//	10 episode credits, and a person's titles by kind of credit (PersonTypes)
+//	11 the collections holding a title (Items/{id}/Collections), themes left out
+//	12 poster sources and the poster preference
+//	13 people scoped to libraries (Persons?LibraryIds=, ExcludeLibraryIds=)
+//	14 smart collections in the private room (?Room=private), videos included
+//	15 VLC playlist import (Lumiere/Playlists/Import) and the room's playlists
+//	16 moving files and folders in the folder view (Lumiere/Items/Move)
+//	17 a collection's named rows (Lumiere/CollectionShelves/{id}): anime by women creators
+//	18 theme collections room by room (Collections/Themes?private=1), matching by name too
+//	19 items by tag (Items?Tags=a|b), every tag held, an episode by its show's
+//	20 the storage page (Lumiere/Stats?private=1): sizes, ratings, watched and unwatched
+//	21 music shelves, radio and loudness (Lumiere/Music/Shelf, /Radio, Items/{id}/Loudness)
+const APILevel = 21
 
 // Identity is what this server calls itself. Held rather than computed per
 // request because the Id must not change between two requests — see identity.go.
@@ -68,6 +88,7 @@ func (h SystemHandler) PublicInfo(w http.ResponseWriter, r *http.Request) {
 		ProductName:            "Lumiere Server",
 		OperatingSystem:        "Darwin",
 		LumiereAPI:             APILevel,
+		LumiereBuild:           Build,
 	})
 }
 

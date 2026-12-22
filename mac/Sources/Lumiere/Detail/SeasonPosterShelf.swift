@@ -23,6 +23,10 @@ struct SeasonPosterShelf: View {
     var actions: ((LibraryEntry) -> MetadataActions?)?
     /// season id → episode count.
     var episodeCounts: [String: Int] = [:]
+    /// The franchise's films, placed among the seasons by release date. See
+    /// `FranchiseOrdering.seasonRow`. A film opens its own page; a season changes
+    /// the strip above.
+    var films: [LibraryEntry] = []
 
     /// Between a library tile (140) and a home shelf's poster (200).
     ///
@@ -47,8 +51,11 @@ struct SeasonPosterShelf: View {
             ScrollViewReader { proxy in
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(alignment: .top, spacing: Theme.Space.tileGap) {
-                        ForEach(seasons) { season in
-                            poster(season).id(season.id)
+                        ForEach(FranchiseOrdering.seasonRow(seasons: seasons, films: films)) { item in
+                            switch item {
+                            case .season(let season): poster(season).id(season.id)
+                            case .film(let film): filmPoster(film).id(film.id)
+                            }
                         }
                     }
                     .detailMargin()
@@ -152,5 +159,19 @@ struct SeasonPosterShelf: View {
         .buttonStyle(.plain)
         .accessibilityLabel(season.item.name)
         .accessibilityAddTraits(season.id == selectedId ? [.isSelected] : [])
+    }
+
+    private func filmPoster(_ film: LibraryEntry) -> some View {
+        NavigationLink(value: DetailRoute.forEntry(film)) {
+            PosterCard(
+                entry: film, serverURL: serverURL, pipeline: pipeline,
+                width: posterWidth,
+                // The shared menu, Identify in it, as on every other cover.
+                metadata: actions?(film),
+                subtitleOverride: film.item.productionYear.map { "Film · \($0)" } ?? "Film"
+            )
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("\(film.item.name), film")
     }
 }

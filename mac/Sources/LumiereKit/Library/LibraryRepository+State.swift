@@ -31,14 +31,4 @@ extension LibraryRepository {
         }
     }
 
-    public func lastSync(libraryId: String) async throws -> Date? {
-        try await database.writer.read { db in
-            guard let value = try String.fetchOne(
-                db,
-                sql: "SELECT value FROM syncState WHERE key = ?",
-                arguments: ["library.\(libraryId)"]
-            ) else { return nil }
-            return ISO8601DateFormatter().date(from: value)
-        }
-    }
 }

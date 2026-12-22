@@ -59,6 +59,16 @@ open class MainActivity : ComponentActivity() {
         // Two starts in a row that never drew: the safe screen, from which a fix can still be installed.
         if (CrashGuard.needsSafeMode(this)) { CrashGuard.showSafeMode(this); return }
         Device.detect(this)
+        // How this screen draws, for the diagnostics: whether the picture is drawn at the
+        // display's own resolution or smaller and stretched to it.
+        Diagnostics.screen = {
+            val m = resources.displayMetrics
+            @Suppress("DEPRECATION") val d = windowManager.defaultDisplay
+            val mode = d?.mode
+            "screen ${m.widthPixels}x${m.heightPixels} px at ${m.density}x (${m.densityDpi} dpi), display mode " +
+                "${mode?.physicalWidth}x${mode?.physicalHeight}@${mode?.refreshRate?.toInt()}, offers " +
+                (d?.supportedModes?.joinToString { "${it.physicalWidth}x${it.physicalHeight}@${it.refreshRate.toInt()}" } ?: "?")
+        }
         app.lumiere.android.api.SnapshotCache.dir = cacheDir.resolve("home")
         state = AppState(this)
         if (Flavor.quest && inRoom) hostInTheRoom(state) { dispatchKeyEvent(it) }
@@ -104,8 +114,8 @@ open class MainActivity : ComponentActivity() {
                 // tvOS checks for updates by itself: at start and twice a day after.
                 androidx.compose.runtime.LaunchedEffect(state.session?.token) {
                     while (true) {
-                        state.server?.let { s -> state.updateReady = app.lumiere.android.Updater.check(s)?.name }
-                        state.updateReady?.let { v -> if (app.lumiere.android.ui.detectFormFactor(this@MainActivity).isTv) app.lumiere.android.ui.Notice.show("Update available", "Lumiere $v · in the menu bar",
+                        state.server?.let { s -> app.lumiere.android.Updater.check(s) }
+                        app.lumiere.android.Updater.ready?.name?.let { v -> if (app.lumiere.android.ui.detectFormFactor(this@MainActivity).isTv) app.lumiere.android.ui.Notice.show("Update available", "Lumiere $v · in the menu bar",
                             androidx.compose.material.icons.Icons.Default.SystemUpdate, androidx.compose.ui.graphics.Color(0xFF007AFF)) }
                         kotlinx.coroutines.delay(12 * 3600_000L)
                     }
@@ -361,20 +371,22 @@ private fun App(state: AppState, onExit: () -> Unit) {
     // Images are behind sign-in like everything else, so the loader shares
     // the signed-in client and its header.
     val tv = app.lumiere.android.ui.detectFormFactor(context).isTv
-    // On a 2 GB TV: a smaller memory cache, half-size pixels for posters, no
-    // fade per image — the cost that made rows stutter while scrolling.
+    // On a 2 GB TV: no fade per image — the cost that made rows stutter while
+    // scrolling. Full colour: 16-bit pictures banded the backdrops' skies and shade.
     val images = remember(server) {
         ImageLoader.Builder(context).okHttpClient(server.http)
             .crossfade(!tv)
-            .allowRgb565(tv)
             // A fixed budget on a low-memory device — about sixty posters — rather
             // than a share of a heap that is small to begin with.
             .memoryCache {
                 coil.memory.MemoryCache.Builder(context).apply {
-                    if (app.lumiere.android.Device.lowMemory) maxSizeBytes(32 * 1024 * 1024) else maxSizePercent(if (tv) 0.15 else 0.25)
+                    // Full-colour, full-size pictures take more room: 64 MB on a low-memory device
+                    // (the projector had 28 MB of pictures and video in use out of 1.7 GB).
+                    if (app.lumiere.android.Device.lowMemory) maxSizeBytes(64 * 1024 * 1024) else maxSizePercent(if (tv) 0.15 else 0.25)
                 }.build()
             }
             .diskCache { coil.disk.DiskCache.Builder().directory(context.cacheDir.resolve("images")).maxSizeBytes(250L shl 20).build() }
+            .apply { if (tv) components { add(app.lumiere.android.ui.FocusSize) } }
             .build()
             .also { loader -> Diagnostics.imageCacheMb = { (loader.memoryCache?.size ?: 0) / 1_048_576L } }
             // Every picture fetched anywhere signs in: the banner's colour was read through

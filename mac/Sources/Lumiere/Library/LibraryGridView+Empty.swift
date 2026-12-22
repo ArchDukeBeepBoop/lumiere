@@ -25,7 +25,12 @@ extension LibraryGridView {
 
     @ViewBuilder
     var emptyState: some View {
-        if !isLoading && entries.isEmpty {
+        // A first load can take seconds on a big library; a blank grid with no
+        // count read as an empty or broken one.
+        if isLoading && entries.isEmpty {
+            ProgressView()
+                .controlSize(.large)
+        } else if !isLoading && entries.isEmpty {
             VStack(spacing: Theme.Space.sm) {
                 Image(systemName: unwatchedOnly ? "checkmark.circle" : "film.stack")
                     .font(Theme.Glyph.hero())

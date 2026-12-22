@@ -44,6 +44,16 @@ func (h CollectionSuggestHandler) reclaim(id string, theme store.Theme) {
 }
 
 func themeOverview(t store.Theme) string {
+	switch t.Rule {
+	case store.RuleBinge:
+		return "Finished shows of six to twenty-six episodes, rated 7.5 or higher. Best first."
+	case store.RuleOpenings:
+		return "The best-known anime openings in your libraries, ranked by each show’s popularity on AniList."
+	}
+	return aboutTheme(t)
+}
+
+func aboutTheme(t store.Theme) string {
 	return "Films and shows about " + strings.ToLower(t.Name) + ", gathered from your libraries."
 }
 

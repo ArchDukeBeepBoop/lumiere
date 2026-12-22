@@ -16,8 +16,12 @@ public enum MetadataProvider: String, CaseIterable, Sendable, Identifiable {
     case tvdb
     case myAnimeList
     case imdb
+    case tvmaze
 
     public var id: String { rawValue }
+
+    /// TVmaze's API is free and open: nothing to sign up for, nothing to paste.
+    public var needsKey: Bool { self != .tvmaze }
 
     public var title: String {
         switch self {
@@ -25,6 +29,7 @@ public enum MetadataProvider: String, CaseIterable, Sendable, Identifiable {
         case .tvdb: return "TheTVDB"
         case .myAnimeList: return "MyAnimeList"
         case .imdb: return "IMDb"
+        case .tvmaze: return "TVmaze"
         }
     }
 
@@ -36,6 +41,7 @@ public enum MetadataProvider: String, CaseIterable, Sendable, Identifiable {
         case .tvdb: return "API Key"
         case .myAnimeList: return "Client ID"
         case .imdb: return "API Key"
+        case .tvmaze: return "No key needed"
         }
     }
 
@@ -53,6 +59,9 @@ public enum MetadataProvider: String, CaseIterable, Sendable, Identifiable {
             // — the same trade every other "IMDb integration" out there makes.
             return "omdbapi.com/apikey.aspx — a free key. IMDb has no public search API "
                  + "of its own; this is the closest legitimate substitute."
+        case .tvmaze:
+            return "tvmaze.com — free and open, no key. TV shows only; its episode "
+                 + "lists often follow broadcast seasons where TMDB does not."
         }
     }
 
@@ -66,6 +75,7 @@ public enum MetadataProvider: String, CaseIterable, Sendable, Identifiable {
         case .tvdb: return "api4.thetvdb.com"
         case .myAnimeList: return "api.myanimelist.net"
         case .imdb: return "www.omdbapi.com"
+        case .tvmaze: return "api.tvmaze.com"
         }
     }
 }

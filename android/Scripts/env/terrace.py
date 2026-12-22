@@ -25,6 +25,8 @@ from envkit import _mesh_object  # noqa: E402,F401
 import bmesh  # noqa: E402
 from mathutils import Vector, Matrix  # noqa: E402
 from cinema import rod  # noqa: E402
+from finishes import timber, metal, fabric, plaster, grade  # noqa: E402
+import plants  # noqa: E402
 
 AHEAD, BEHIND, HALF = 1.2, -6.5, 2.4
 QUICK = os.environ.get("QUALITY", "final") == "quick"
@@ -33,18 +35,20 @@ RES = (960, 540) if QUICK else (1600, 900)
 
 def materials():
     M = {}
-    M["teak"] = textured("teak", (0.48, 0.30, 0.16), (0.34, 0.20, 0.10), "wood", scale=1.5, rough=0.6)
-    M["steel"] = material("steel", (0.30, 0.30, 0.31), rough=0.35)
-    M["cushion"] = textured("cushion", (0.78, 0.74, 0.66), (0.68, 0.64, 0.56), "cloth", scale=8, rough=0.9)
-    M["frame"] = material("frame", (0.06, 0.06, 0.065), rough=0.5)
-    M["planter"] = textured("planter", (0.45, 0.43, 0.40), (0.36, 0.34, 0.31), "carpet", scale=4, rough=0.9)
+    # Oiled teak, its figure along the boards and each board a shade of its own (they're laid 0.13 apart
+    # from AHEAD); wood()'s rings read as corduroy across a deck seen this close.
+    M["teak"] = timber("teak", (0.50, 0.31, 0.16), (0.32, 0.19, 0.09), grain='X', rough=0.5, boards=0.13, across='Y', seam=0, offset=-AHEAD)
+    M["steel"] = metal("steel", (0.62, 0.62, 0.64), rough=0.25)
+    M["cushion"] = fabric("cushion", (0.78, 0.74, 0.66), sheen=0.2)
+    M["frame"] = metal("frame", (0.08, 0.08, 0.085), rough=0.4)
+    M["planter"] = plaster("planter", (0.45, 0.43, 0.40))
     M["soil"] = material("soil", (0.06, 0.04, 0.03), rough=1)
-    M["olive"] = textured("olive", (0.22, 0.27, 0.14), (0.14, 0.18, 0.09), "cloth", scale=10, rough=0.8)
-    M["bark"] = textured("bark", (0.25, 0.21, 0.17), (0.15, 0.12, 0.09), "wood", scale=5, rough=0.9)
+    M["olive"] = plants.leaf_material("olive", (0.13, 0.17, 0.08), (0.20, 0.24, 0.14), (0.35, 0.42, 0.18))
+    M["bark"] = plaster("bark", (0.25, 0.21, 0.17))
     M["glass"] = material("glass", (0.55, 0.62, 0.62), rough=0.1)
     M["wine"] = material("wine", (0.35, 0.05, 0.07), rough=0.2)
-    M["sail"] = textured("sail", (0.90, 0.87, 0.80), (0.82, 0.78, 0.70), "cloth", scale=6, rough=0.9)
-    M["throw"] = textured("throwt", (0.20, 0.30, 0.42), (0.14, 0.22, 0.32), "carpet", scale=6, rough=1)
+    M["sail"] = fabric("sail", (0.90, 0.87, 0.80), sheen=0.3)
+    M["throw"] = fabric("throwt", (0.18, 0.28, 0.40), sheen=0.4)
     M["fire"] = glow("firebowl", (1.0, 0.55, 0.2))
     M["lantern"] = lamp("lantern", (1.0, 0.76, 0.45))
     return M
@@ -80,14 +84,8 @@ def olive_tree(M, x, z, seed):
     r = random.Random(seed)
     p = [box("planter", (x - 0.4, 0.0, z - 0.4), (x + 0.4, 0.8, z + 0.4), M["planter"], bevel=0.02, segments=2),
          box("soil", (x - 0.36, 0.76, z - 0.36), (x + 0.36, 0.78, z + 0.36), M["soil"])]
-    p.append(rod("trunk", (x, 0.78, z), (x + 0.08, 1.7, z - 0.05), 0.06, M["bark"], sides=8))
-    for k in range(90):
-        a = r.uniform(0, 2 * math.pi); rr = r.uniform(0.05, 0.7) * r.uniform(0.6, 1.0); y = r.uniform(1.55, 2.55)
-        bm = bmesh.new()
-        bmesh.ops.create_icosphere(bm, subdivisions=2, radius=r.uniform(0.07, 0.14))
-        bmesh.ops.scale(bm, vec=(1.0, 1.0, 0.7), verts=bm.verts)
-        bmesh.ops.translate(bm, vec=P(x + rr * math.cos(a), y, z + rr * math.sin(a)), verts=bm.verts)
-        p.append(_mesh_object("foliage", bm, M["olive"], smooth=True))
+    # A gnarled olive (plants.py), its limbs crowned with narrow silver-green leaves.
+    p.append(plants.olive_tree(x, z, 0.78, 2.4, M["olive"], M["bark"], seed))
     return p
 
 
@@ -175,7 +173,7 @@ def main():
     glow_obj = join(glows, "lights")
     log("triangles", {k: triangles([o]) for k, o in groups.items()}, "glows", triangles([glow_obj]))
     exposure = float(os.environ.get("EXPOSURE", "0.9"))
-    s.view_settings.exposure = math.log2(exposure)
+    grade(os.environ.get("PANO_LOOK", "AgX - Medium High Contrast"), exposure)
     eye = (0.0, 1.15, 0.0)
     views = {"ahead": (0, 0.9, 10), "left": (5, 0.6, 0), "right": (-5, 0.6, 0), "back": (0, 0.9, -10)}
     if mode == "preview":

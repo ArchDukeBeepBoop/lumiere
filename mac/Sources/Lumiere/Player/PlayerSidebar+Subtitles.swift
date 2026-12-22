@@ -13,7 +13,7 @@ struct PlayerSidebarSubtitles: View {
             unavailable
         } else {
             PlayerGroup(title: "Timing",
-                        footnote: "Wait for a line to be spoken, then press Next Line Now — the subtitles move to meet it.") {
+                        footnote: "Wait for a line to be spoken, then press Next Line Now. The subtitles move to meet it.") {
                 PlayerSliderRow(
                     icon: "clock.arrow.2.circlepath", title: "Delay",
                     value: model.subtitleDelay, range: -10...10, step: 0.1,
@@ -98,7 +98,7 @@ struct PlayerSidebarSubtitles: View {
     }
 
     private var unavailable: some View {
-        Text("This file plays on the system player, which draws subtitles its own way. Timing, look and position are available for files mpv plays.")
+        Text("This file plays in the system player, so subtitle timing, look and position aren't available.")
             .font(Theme.Font.playerRow)
             .foregroundStyle(Theme.Palette.onPlayerChromeSecondary)
             .padding(Theme.Space.sm)

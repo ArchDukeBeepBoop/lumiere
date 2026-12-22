@@ -31,13 +31,15 @@ final class MusicPlayerModel {
         }
     }
 
-    private(set) var queue: [LibraryEntry] = []
+    // Written only here and in MusicPlayerModel+Queue.swift.
+    var queue: [LibraryEntry] = []
     var currentIndex: Int = 0
     private(set) var isPlaying = false {
         didSet {
             guard oldValue != isPlaying else { return }
             // The same focus the video player takes. See AppModel+Playback.swift.
             onPlaybackStateChange?()
+            onChange?()
         }
     }
 
@@ -45,9 +47,35 @@ final class MusicPlayerModel {
     /// rather than a back-reference, because this model is built before the
     /// AppModel that owns it and must not retain it.
     var onPlaybackStateChange: (() -> Void)?
-    /// A track heard to its end, for the app to count as played. A closure
-    /// for the same reason as the one above.
-    var onTrackFinished: ((LibraryEntry) -> Void)?
+    // Closures for the same reason as the one above.
+    /// A song heard enough to count as played. See `MusicPlayRule`.
+    var onSongHeard: ((LibraryEntry) -> Void)?
+    /// The song, the queue or whether it plays changed.
+    var onChange: (() -> Void)?
+    var loudnessOf: ((String) async -> Double?)?
+    /// Songs that go with this one, leaving out these ids.
+    var moreLike: ((LibraryEntry, [String]) async -> [LibraryEntry])?
+
+    // See MusicPlayerModel+Listening.swift.
+    var heard = 0.0
+    var hasCounted = false
+    var lastTick: Double?
+    var gains: [String: Float] = [:]
+    var trackGain: Float = 1 { didSet { player?.volume = effectiveGain } }
+    var fade: Float = 1 { didSet { player?.volume = effectiveGain } }
+    var sleep: Sleep?
+    var isExtending = false
+    /// Stars set here, ahead of the queue's own copies. See `AppModel.isStarred`.
+    var stars: [String: Bool] = [:]
+    /// Where a name beside a song leads. See `AppModel+Music`.
+    var destination: MusicPlace?
+    /// What was queued when the room opened. See `AppModel.stopRoomMusic`.
+    var beforeRoom: Set<String> = []
+    /// Songs the queue added by itself, so the list can say so.
+    var similarIds: Set<String> = []
+    /// Where a queue brought back from the last launch picks up.
+    var resumesAt: Double?
+
     var position: Double = 0
     var duration: Double = 0
     /// The window-filling player. A third size rather than a second: the mini bar
@@ -60,15 +88,27 @@ final class MusicPlayerModel {
 
     /// The order tracks were handed to us, so turning shuffle off restores it rather
     /// than leaving the shuffled order as the new truth.
-    private var originalQueue: [LibraryEntry] = []
+    var originalQueue: [LibraryEntry] = []
 
     /// 0…1, applied to the player and kept across track changes.
-    var volume: Double = 1 {
-        didSet { player?.volume = Float(volume) }
+    ///
+    /// Remembered across launches, as video's is, and applied on mpv's curve
+    /// through `effectiveGain` — the one place the player's volume is decided.
+    /// It used to set the raw level and ignore mute, so moving the slider while
+    /// muted made sound with the button still saying muted.
+    var volume: Double = PlayerVolume.remembered(key: PlayerVolume.musicStorageKey) {
+        didSet {
+            PlayerVolume.remember(volume, key: PlayerVolume.musicStorageKey)
+            player?.volume = effectiveGain
+        }
     }
     var isMuted = false {
-        didSet { player?.volume = isMuted ? 0 : Float(volume) }
+        didSet { player?.volume = effectiveGain }
     }
+
+    /// What the player is told: silent when muted, the curved level otherwise,
+    /// less what evens this song out and the sleep timer's fade.
+    var effectiveGain: Float { isMuted ? 0 : PlayerVolume.gain(forSlider: volume) * trackGain * fade }
 
     var player: AVQueuePlayer?
     var timeObserver: Any?
@@ -107,6 +147,8 @@ final class MusicPlayerModel {
     func play(_ entries: [LibraryEntry], startingAt index: Int = 0) {
         guard !entries.isEmpty else { return }
         originalQueue = entries
+        similarIds = []
+        resumesAt = nil
         queue = isShuffled ? shuffled(entries, keepingFirst: index) : entries
         currentIndex = isShuffled ? 0 : min(index, entries.count - 1)
         rebuildPlayer(startingAt: currentIndex)
@@ -118,6 +160,13 @@ final class MusicPlayerModel {
     }
 
     func resume() {
+        // A sleep timer that ran out while paused is spent, not waiting to pause again.
+        if case .at(let date) = sleep, date < Date() { setSleep(nil) }
+        if player == nil, hasQueue {
+            rebuildPlayer(startingAt: currentIndex)
+            if let resumesAt { seek(to: resumesAt) }
+            resumesAt = nil
+        }
         player?.play()
         isPlaying = true
     }
@@ -154,6 +203,8 @@ final class MusicPlayerModel {
             toleranceBefore: .zero, toleranceAfter: .zero
         )
         position = seconds
+        if player == nil { resumesAt = seconds }
+        onChange?()
     }
 
     func jump(to index: Int) {
@@ -179,8 +230,10 @@ final class MusicPlayerModel {
         isShuffled.toggle()
         guard hasQueue else { return }
 
+        // The song playing carries on; only what follows it is dealt again.
         if isShuffled {
-            queue = shuffled(originalQueue, keepingFirst: currentIndex)
+            let playing = current?.id
+            queue = shuffled(originalQueue, keepingFirst: originalQueue.firstIndex { $0.id == playing } ?? 0)
             currentIndex = 0
         } else {
             // Land on wherever the currently playing track sits in the real order,
@@ -189,45 +242,6 @@ final class MusicPlayerModel {
             queue = originalQueue
             currentIndex = queue.firstIndex { $0.id == playing } ?? 0
         }
-        rebuildPlayer(startingAt: currentIndex)
-        if isPlaying { resume() }
-    }
-
-    /// Drops a track from the queue without disturbing what is playing.
-    ///
-    /// Removing something *after* the current track only needs the lookahead window
-    /// rebuilt; removing something before it just shifts the index. Neither should
-    /// interrupt audio, which is why this does not simply call `rebuildPlayer` in
-    /// every case — doing so would restart the current song.
-    func remove(at index: Int) {
-        guard queue.indices.contains(index) else { return }
-        let removedId = queue[index].id
-        originalQueue.removeAll { $0.id == removedId }
-
-        if index == currentIndex {
-            queue.remove(at: index)
-            if queue.isEmpty { return clear() }
-            currentIndex = min(currentIndex, queue.count - 1)
-            rebuildPlayer(startingAt: currentIndex)
-            resume()
-            return
-        }
-
-        queue.remove(at: index)
-        if index < currentIndex { currentIndex -= 1 }
-        // Anything already handed to the player has to be rebuilt, but only from the
-        // *next* track — the current one keeps playing untouched.
-        if index > currentIndex, index <= loadedThrough {
-            restockAfterCurrent()
-        }
-    }
-
-    /// Queues a track to play straight after the current one.
-    func playNext(_ entry: LibraryEntry) {
-        guard hasQueue else { return play([entry]) }
-        let target = min(currentIndex + 1, queue.count)
-        queue.insert(entry, at: target)
-        originalQueue = queue
         restockAfterCurrent()
     }
 
@@ -243,6 +257,9 @@ final class MusicPlayerModel {
         isPlaying = false
         position = 0
         duration = 0
+        similarIds = []
+        sleep = nil
+        onChange?()
     }
 
     private func shuffled(_ entries: [LibraryEntry], keepingFirst index: Int) -> [LibraryEntry] {

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
+	"lumiere-server/internal/background"
 	"net"
 	"net/http"
 	"strings"
@@ -79,12 +80,12 @@ func (n *Network) Apply(on bool) {
 			IdleTimeout:       120 * time.Second,
 		}
 		n.servers = append(n.servers, server)
-		go server.Serve(listener)
+		background.Go("home network", func() { server.Serve(listener) })
 		n.Log.Info("network: listening", "addr", addr)
 	}
 	if conn, err := net.ListenPacket("udp4", ":7359"); err == nil {
 		n.discovery = conn
-		go n.answerDiscovery(conn)
+		background.Go("home network", func() { n.answerDiscovery(conn) })
 	} else {
 		n.Log.Info("network: discovery unavailable", "error", err)
 	}

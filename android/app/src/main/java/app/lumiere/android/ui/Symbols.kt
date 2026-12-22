@@ -31,6 +31,10 @@ object Symbols {
         path(fill = SolidColor(Color.Black), stroke = SolidColor(Color.Black), strokeLineWidth = soften,
             strokeLineJoin = StrokeJoin.Round, pathBuilder = draw)
 
+    /** A speaker's body, solid, facing right. */
+    private fun ImageVector.Builder.speaker() =
+        solid { moveTo(3.5f, 9.5f); lineTo(7.5f, 9.5f); lineTo(12f, 5.5f); lineTo(12f, 18.5f); lineTo(7.5f, 14.5f); lineTo(3.5f, 14.5f); close() }
+
     private fun PathBuilder.dot(x: Float, y: Float, r: Float) {
         moveTo(x - r, y); arcToRelative(r, r, 0f, true, true, 2 * r, 0f); arcToRelative(r, r, 0f, true, true, -2 * r, 0f); close()
     }
@@ -79,6 +83,11 @@ object Symbols {
             moveTo(16f, 8f); lineTo(16f, 16f); moveTo(20f, 10.5f); lineTo(20f, 13.5f) }
     }
     val more = symbol("more") { solid(0f) { dot(5.5f, 12f, 1.9f); dot(12f, 12f, 1.9f); dot(18.5f, 12f, 1.9f) } }
+    /** A speaker: its sound in two waves, one wave when quiet, crossed out when silent (the Quest's film bar). */
+    val volume = symbol("volume") { speaker(); line { moveTo(15.5f, 9f); arcTo(3.6f, 3.6f, 0f, false, true, 15.5f, 15f)
+        moveTo(18f, 6.5f); arcTo(6.6f, 6.6f, 0f, false, true, 18f, 17.5f) } }
+    val volumeLow = symbol("volumeLow") { speaker(); line { moveTo(15.5f, 9f); arcTo(3.6f, 3.6f, 0f, false, true, 15.5f, 15f) } }
+    val volumeOff = symbol("volumeOff") { speaker(); line { moveTo(16f, 9.5f); lineTo(21f, 14.5f); moveTo(21f, 9.5f); lineTo(16f, 14.5f) } }
     val chapters = symbol("chapters") {
         line { moveTo(9.5f, 6.5f); lineTo(20f, 6.5f); moveTo(9.5f, 12f); lineTo(20f, 12f); moveTo(9.5f, 17.5f); lineTo(20f, 17.5f) }
         solid(0f) { dot(5f, 6.5f, 1.5f); dot(5f, 12f, 1.5f); dot(5f, 17.5f, 1.5f) }
@@ -150,7 +159,8 @@ object Symbols {
 
     /** Every symbol, for the test that each one builds. */
     val all get() = listOf(play, pause, next, previous, skipBack, skipForward, subtitles, audio, more, chapters, episodes, info,
-        speed, picture, tone, sleep, phone, stats, check, chevronRight, chevronDown, close, star, starOutline, note, sort, download)
+        speed, picture, tone, sleep, phone, stats, check, chevronRight, chevronDown, close, star, starOutline, note, sort, download,
+        volume, volumeLow, volumeOff)
 }
 
 /** A symbol beside text: 16 dp, in the text's colour unless told otherwise. */

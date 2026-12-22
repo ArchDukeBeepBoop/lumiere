@@ -21,6 +21,15 @@ final class NowPlaying {
     /// Every send re-encoded the artwork as a JPEG — two and a half times a
     /// second, behind the film.
     private var sent: (key: String, position: Double, at: Date)?
+    /// Set on entering and leaving the private room. See `RoomLook.masksNowPlaying`.
+    var inRoom = false {
+        didSet { if inRoom != oldValue { update(); MusicNowPlaying.shared.update() } }
+    }
+    /// A film has the media keys; music leaves them alone until it closes.
+    var hasFilm: Bool { model != nil }
+    var masked: Bool {
+        RoomLook.masksNowPlaying(inRoom: inRoom, enabled: Preference.roomMasksNowPlaying.value)
+    }
 
     /// Takes the media keys for this film.
     func attach(_ model: PlayerModel, pipeline: ImagePipeline?, serverURL: URL,
@@ -48,7 +57,7 @@ final class NowPlaying {
     /// Built outside the main actor on purpose: MediaPlayer calls the closure
     /// on its own queue, and a closure that inherited this class's isolation
     /// tripped Swift's executor check there and crashed the player.
-    nonisolated private static func artwork(_ cgImage: CGImage) -> MPMediaItemArtwork {
+    nonisolated static func artwork(_ cgImage: CGImage) -> MPMediaItemArtwork {
         let size = CGSize(width: cgImage.width, height: cgImage.height)
         // The CGImage crosses into MediaPlayer's queue; the NSImage is made there.
         return MPMediaItemArtwork(boundsSize: size) { @Sendable _ in NSImage(cgImage: cgImage, size: size) }
@@ -58,8 +67,9 @@ final class NowPlaying {
     func update() {
         guard let model else { return }
         let playing = model.state == .playing
+        let skip = SkipInterval.current
         let key = "\(model.itemId)|\(model.title)|\(playing)|\(model.playbackSpeed)|\(artwork != nil)"
-            + "|\(model.nextEpisode != nil)|\(model.previousEpisode != nil)"
+            + "|\(masked)|\(model.nextEpisode != nil)|\(model.previousEpisode != nil)|\(skip)"
         if let sent, sent.key == key {
             // Unchanged, unless the position jumped: macOS runs the clock
             // itself from the rate, so only a seek needs telling.
@@ -68,20 +78,28 @@ final class NowPlaying {
         }
         sent = (key, model.position, Date())
         var info: [String: Any] = [
-            MPMediaItemPropertyTitle: model.title,
+            MPMediaItemPropertyTitle: masked ? "Lumiere" : model.title,
             MPMediaItemPropertyPlaybackDuration: model.duration,
             MPNowPlayingInfoPropertyElapsedPlaybackTime: model.position,
             MPNowPlayingInfoPropertyPlaybackRate: model.state == .playing ? model.playbackSpeed : 0,
             MPNowPlayingInfoPropertyMediaType: MPNowPlayingInfoMediaType.video.rawValue,
         ]
-        if let line = model.subtitleLine { info[MPMediaItemPropertyArtist] = line }
-        if let artwork { info[MPMediaItemPropertyArtwork] = artwork }
+        if !masked {
+            if let line = model.subtitleLine { info[MPMediaItemPropertyArtist] = line }
+            if let artwork { info[MPMediaItemPropertyArtwork] = artwork }
+        }
         let center = MPNowPlayingInfoCenter.default()
         center.nowPlayingInfo = info
         center.playbackState = model.state == .playing ? .playing : .paused
         let commands = MPRemoteCommandCenter.shared()
         commands.nextTrackCommand.isEnabled = model.nextEpisode != nil
         commands.previousTrackCommand.isEnabled = model.previousEpisode != nil
+        // The number macOS draws on its skip buttons: the player's own skip
+        // buttons' interval, and it changes with Settings within a tick.
+        commands.skipForwardCommand.isEnabled = true
+        commands.skipBackwardCommand.isEnabled = true
+        commands.skipForwardCommand.preferredIntervals = [NSNumber(value: skip)]
+        commands.skipBackwardCommand.preferredIntervals = [NSNumber(value: skip)]
     }
 
     /// Gives the media keys back when the player closes.
@@ -95,13 +113,11 @@ final class NowPlaying {
         ArtworkAccent.clear()
         MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
         MPNowPlayingInfoCenter.default().playbackState = .stopped
+        MusicNowPlaying.shared.update()
     }
 
     private func register() {
         let c = MPRemoteCommandCenter.shared()
-        let step = Double(Preference.seekStepSeconds.value)
-        c.skipForwardCommand.preferredIntervals = [NSNumber(value: step)]
-        c.skipBackwardCommand.preferredIntervals = [NSNumber(value: step)]
         func on(_ command: MPRemoteCommand, _ body: @escaping @MainActor @Sendable (Double?) -> Void) {
             targets.append(Self.target(command, body))
         }
@@ -112,8 +128,14 @@ final class NowPlaying {
         on(c.pauseCommand) { [weak self] _ in
             self?.run { model in if model.state == .playing { await model.togglePlayPause() } }
         }
-        on(c.skipForwardCommand) { [weak self] _ in self?.run { await $0.skip(by: step) } }
-        on(c.skipBackwardCommand) { [weak self] _ in self?.run { await $0.skip(by: -step) } }
+        // The interval read when pressed: registering happens once per launch, and
+        // a step captured here kept the old value after a change in Settings.
+        on(c.skipForwardCommand) { [weak self] _ in
+            self?.run { await $0.skip(by: SkipInterval.offset(SkipInterval.current, forward: true)) }
+        }
+        on(c.skipBackwardCommand) { [weak self] _ in
+            self?.run { await $0.skip(by: SkipInterval.offset(SkipInterval.current, forward: false)) }
+        }
         on(c.changePlaybackPositionCommand) { [weak self] position in
             guard let position else { return }
             self?.run { await $0.seek(to: position) }
@@ -124,7 +146,7 @@ final class NowPlaying {
 
     /// The handler is made outside the main actor — MediaPlayer may call it on
     /// any queue — and hops to the main actor itself.
-    nonisolated private static func target(
+    nonisolated static func target(
         _ command: MPRemoteCommand, _ body: @escaping @MainActor @Sendable (Double?) -> Void
     ) -> Any {
         command.addTarget { @Sendable event in

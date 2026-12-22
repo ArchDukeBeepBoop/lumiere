@@ -24,11 +24,23 @@ extension ShellView {
                     serverURL: serverURL,
                     client: app.client,
                     repository: app.repository,
+                    app: app,
                     onClose: { app.music.isFullscreen = false }
                 )
                 .transition(.opacity)
             }
 
+            // The house lights: the film fades up from black and down again,
+            // faster. Its own stack, so the animation reaches only the player.
+            ZStack { videoPlayer }
+                .animation(Theme.Motion.houseLights(app.nowPlayingItemId != nil ? .picture : .up,
+                                                    reduceMotion: reduceMotion),
+                           value: app.nowPlayingItemId != nil)
+                .zIndex(1)
+    }
+
+    @ViewBuilder
+    private var videoPlayer: some View {
             // The player fills the window rather than arriving as a sheet.
             // Sheets dismiss themselves on Escape and on assorted focus changes,
             // which for a video player means losing your place mid-film; and
@@ -40,6 +52,7 @@ extension ShellView {
                 PlayerView(
                     itemId: itemId,
                     preferredSourceId: app.nowPlayingSourceId,
+                    replacement: app.playbackReplacement,
                     client: client,
                     repository: repository,
                     pipeline: pipeline,
@@ -57,8 +70,10 @@ extension ShellView {
                         app.noteContentChanged("after playback")
                     }
                 )
+                // Work that should not run behind a film waits on this.
+                .onAppear { PlaybackActivity.shared.begin() }
+                .onDisappear { PlaybackActivity.shared.end() }
                 .transition(.opacity)
-                .zIndex(1)
             }
     }
 }

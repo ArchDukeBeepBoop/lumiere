@@ -1,4 +1,5 @@
 import AppKit
+import ServiceManagement
 import SwiftUI
 
 /// Lumiere Control's Settings window — the "… Settings…" every Mac menu bar
@@ -34,14 +35,26 @@ private struct GeneralPane: View {
     var body: some View {
         Form {
             Section {
-                Toggle("Start the server when you log in", isOn: Binding(
+                Toggle("Open Lumiere Control at login", isOn: Binding(
                     get: { loginItem.isEnabled }, set: { loginItem.set($0) }))
                 if let problem = loginItem.problem {
                     Text(problem).foregroundStyle(.red).font(.callout)
                 }
+                LabeledContent("Server") {
+                    Text(server.mode == .agent ? "Runs on its own" : "Runs while this app is open")
+                        .foregroundStyle(.secondary)
+                }
+                if let problem = server.agentProblem {
+                    Text(problem).foregroundStyle(.red).font(.callout)
+                    Button("Open Login Items…") { SMAppService.openSystemSettingsLoginItems() }
+                }
             } footer: {
-                Text("Lumiere Control opens in the menu bar and starts the server. "
-                     + "Lumiere itself stays closed until you open it.")
+                Text(server.mode == .agent
+                     ? "The server starts when you log in and keeps serving when Lumiere Control "
+                       + "is closed; if it ever stops by itself, macOS starts it again. "
+                       + "Lumiere stays closed until you open it."
+                     : "Lumiere Control opens in the menu bar and starts the server. "
+                       + "Lumiere itself stays closed until you open it.")
             }
 
             Section {
@@ -93,8 +106,9 @@ private struct GeneralPane: View {
                     }
                 }
             } footer: {
-                Text("Quitting Lumiere Control stops the server. Your library and "
-                     + "watch history are kept either way.")
+                Text((server.mode == .agent ? "Quitting Lumiere Control leaves the server serving. "
+                      : "Quitting Lumiere Control stops the server. ")
+                     + "Your library and watch history are kept either way.")
             }
         }
         .formStyle(.grouped)
@@ -128,7 +142,7 @@ private struct AboutPane: View {
 
     var body: some View {
         VStack(spacing: 10) {
-            Image(nsImage: PrismIcon.image(lit: true, size: 96))
+            Image(nsImage: ServerIcon.image(lit: true, size: 96))
             Text("Lumiere Control").font(.title2.weight(.semibold))
             Text("Version \(Self.version)").foregroundStyle(.secondary)
             if let serverVersion {
@@ -160,7 +174,9 @@ private struct AboutPane: View {
               let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
         else { return "Server not running" }
         let version = json["Version"] as? String ?? "?"
-        let level = (json["LumiereAPI"] as? Int).map { " · API level \($0)" } ?? ""
-        return "Lumiere Server \(version)\(level)"
+        // "LumiereApi", as the server spells it; "LumiereAPI" never matched.
+        let level = (json["LumiereApi"] as? Int).map { " · API level \($0)" } ?? ""
+        let build = (json["LumiereBuild"] as? String).map { "\nBuild \($0)" } ?? ""
+        return "Lumiere Server \(version)\(level)\(build)"
     }
 }

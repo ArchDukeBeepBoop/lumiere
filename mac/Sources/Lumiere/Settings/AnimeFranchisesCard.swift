@@ -12,7 +12,7 @@ struct AnimeFranchisesCard: View {
     var body: some View {
         SettingsCard(title: "Anime Franchises", icon: "point.3.connected.trianglepath.dotted",
                      subtitle: "Every season, film and spin-off of a story, together") {
-            SettingsNote("Titles in the libraries below are matched on AniList, which links each entry to its prequel, sequel and side stories. Every franchise with two or more titles here becomes a collection and stays up to date. Only titles are sent to AniList.")
+            SettingsNote("Titles in these libraries are matched on AniList, and every franchise with two or more titles here becomes a collection. Only titles are sent.")
             if let status {
                 ForEach(status.libraries ?? []) { library in
                     Toggle(library.name, isOn: Binding(
@@ -27,6 +27,16 @@ struct AnimeFranchisesCard: View {
                         Toggle("Key art from AniList", isOn: Binding(
                             get: { art },
                             set: { on in Task { await setArt(on) } }
+                        ))
+                        .toggleStyle(.switch)
+                    }
+                }
+                if let women = status.women {
+                    SettingsRow(label: "Anime by Women Creators",
+                                help: "One collection of the anime written or created by women, with a row for each mangaka or novelist. Built from AniList’s credits. Where AniList records no gender, Wikidata is asked, by AniList’s id for the person or their exact name; CLAMP is counted as a group of women. Authors neither records stay out. Made separately for the Private Room.") {
+                        Toggle("Keep this collection", isOn: Binding(
+                            get: { women },
+                            set: { on in Task { await setWomen(on) } }
                         ))
                         .toggleStyle(.switch)
                     }
@@ -74,6 +84,12 @@ struct AnimeFranchisesCard: View {
         guard let client = app.client, let status else { return }
         let ids = (status.libraries ?? []).filter(\.on).map(\.id)
         await send { try await client.setAniListLibraries(ids, art: on) }
+    }
+
+    private func setWomen(_ on: Bool) async {
+        guard let client = app.client, let status else { return }
+        let ids = (status.libraries ?? []).filter(\.on).map(\.id)
+        await send { try await client.setAniListLibraries(ids, women: on) }
     }
 
     private func run() async {

@@ -8,6 +8,9 @@ import LumiereKit
 /// editor with a live count of what the rules match.
 struct SmartCollectionsSheet: View {
     let client: JellyfinClient
+    /// Set in the private room: its ideas and collections, and a new one starts
+    /// from this library so what is made stays in the room.
+    var roomLibraryId: String?
     let onDone: (_ changed: Bool) -> Void
 
     enum Pane: String, CaseIterable, Identifiable {
@@ -39,7 +42,7 @@ struct SmartCollectionsSheet: View {
                 .labelsHidden()
                 .frame(width: 240)
             }
-            Text("Collections made of rules. The server keeps them current: a title that comes to fit joins by itself, one that stops fitting leaves.")
+            Text("Collections made of rules. Titles join and leave by themselves as they fit.")
                 .font(Theme.Font.caption)
                 .foregroundStyle(Theme.Palette.textSecondary)
             switch pane {
@@ -97,7 +100,7 @@ struct SmartCollectionsSheet: View {
 
     private var yoursPane: some View {
         List {
-            Button { edit(name: "", rules: SmartRules(rules: [SmartRule(field: "genre", op: "is", value: "")]), id: nil) } label: {
+            Button { edit(name: "", rules: blankRules, id: nil) } label: {
                 Label("New Smart Collection", systemImage: "plus.circle.fill")
             }
             ForEach(yours) { smart in
@@ -115,6 +118,12 @@ struct SmartCollectionsSheet: View {
         .scrollContentBackground(.hidden)
     }
 
+    private var blankRules: SmartRules {
+        let genre = SmartRule(field: "genre", op: "is", value: "")
+        guard let roomLibraryId else { return SmartRules(rules: [genre]) }
+        return SmartRules(rules: [SmartRule(field: "library", op: "is", value: roomLibraryId), genre])
+    }
+
     private func edit(name: String, rules: SmartRules, id: String?) {
         self.name = name
         self.rules = rules
@@ -123,12 +132,14 @@ struct SmartCollectionsSheet: View {
     }
 
     private func load() async {
-        async let i = client.smartIdeas()
-        async let y = client.smartCollections()
+        let room = roomLibraryId != nil
+        async let i = client.smartIdeas(room: room)
+        async let y = client.smartCollections(room: room)
         async let c = client.smartChoices()
-        ideas = (try? await i) ?? []
-        yours = ((try? await y) ?? []).sorted { $0.name.localizedCompare($1.name) == .orderedAscending }
-        choices = try? await c
+        // A failed read keeps what the sheet showed: no answer is not "no ideas".
+        if let fresh = try? await i { ideas = fresh }
+        if let fresh = try? await y { yours = fresh.sorted { $0.name.localizedCompare($1.name) == .orderedAscending } }
+        if let fresh = try? await c { choices = fresh }
     }
 
     private func refreshPreview() async {
@@ -141,7 +152,7 @@ struct SmartCollectionsSheet: View {
         isSaving = true
         defer { isSaving = false }
         do {
-            let saved = try await client.saveSmartCollection(id: editingId, name: name, rules: rules)
+            let saved = try await client.saveSmartCollection(id: editingId, name: name, rules: rules, room: roomLibraryId != nil)
             editingId = saved.id
             changed = true
             message = nil

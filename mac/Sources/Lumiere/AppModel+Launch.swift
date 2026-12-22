@@ -13,6 +13,7 @@ extension AppModel {
         didNoteReady = true
         let seconds = Date().timeIntervalSince(startedAt)
         Diagnostics.log(String(format: "[launch] ready in %.2fs", seconds))
+        Task { await fillPosterSourcesOnce() }
     }
 
     /// Whether the app is finished starting up and worth showing.
@@ -25,5 +26,12 @@ extension AppModel {
     /// The empty-library clause is for a first-ever launch, where there is no cache
     /// to read and the only thing that can fill the home screen is the sync. Held
     /// there rather than revealing an empty app that looks like it found nothing.
+    /// Runs one step of `start()`, logging it if it held the launch up. See `LaunchSteps`.
+    func launchStep(_ name: String, _ body: () async -> Void) async {
+        let began = Date()
+        await body()
+        if let line = LaunchSteps.line(name, seconds: Date().timeIntervalSince(began)) { Diagnostics.log(line) }
+    }
+
     var isReady: Bool { repository != nil && !libraries.isEmpty && homeDidLoad }
 }

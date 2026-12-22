@@ -36,6 +36,7 @@ type Item struct {
 	Countries    []string
 	Romaji       string
 	Images       map[string]string
+	PosterSource string // See PosterSource.
 	Backdrops    []string
 
 	// Counts shown on cards, for the containers that have children.

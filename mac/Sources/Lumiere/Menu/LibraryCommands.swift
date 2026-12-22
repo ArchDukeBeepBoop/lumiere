@@ -40,6 +40,8 @@ struct LibraryCommands: Commands {
             Picker("Theme", selection: $theme) {
                 Text("Standard").tag("standard")
                 Text("Paper").tag(PaperTheme.paper)
+                Text("Black").tag(BlackTheme.black)
+                Text("Navy").tag(CinemaTheme.navy)
             }
             // One key to flip between the two, for reading in a bright room.
             // A fixed label: menu commands are not reliably rebuilt when a

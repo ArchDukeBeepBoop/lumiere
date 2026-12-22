@@ -30,16 +30,18 @@ extension LibraryGridView {
         // showed unfiltered results under a filter, or an empty-library message.
         generation += 1
         let pass = generation
-        offset = 0
-        entries = []
-        total = (try? await repository.count(
+        // The old rows stay on screen until the new first page is in, and the
+        // count, the rail and that page are read together. Emptying first, then
+        // reading one after another, was the blank flash and the lag on every
+        // change of sort — the release-date sort in the private room most of all.
+        async let counted = repository.count(
             types: tab.types,
             libraryId: libraryId, searchTerm: activeFilter,
             genre: genre, studio: studio, country: country, season: season, unwatchedOnly: unwatchedOnly
-        )) ?? 0
+        )
         // The rail describes the whole library, so it is rebuilt whenever what
         // "first" means changes — a genre filter or a different sort.
-        anchors = (try? await repository.alphabetAnchors(
+        async let railed = repository.alphabetAnchors(
             libraryId: libraryId,
             types: tab.types,
             sort: sort,
@@ -51,9 +53,17 @@ extension LibraryGridView {
             // that are actually on screen rather than the whole library.
             searchTerm: activeFilter,
             unwatchedOnly: unwatchedOnly
-        )) ?? []
-        await loadPage(generation: pass)
-        isLoading = false
+        )
+        async let first = fetchPage(offset: 0)
+        let (newTotal, newAnchors, page) = (try? await counted, try? await railed, await first)
+        guard pass == generation else { return }
+        defer { isLoading = false }
+        // No answer keeps what is on screen: a failed read is not an empty library.
+        guard let page else { return }
+        total = newTotal ?? total
+        anchors = newAnchors ?? []
+        entries = page
+        offset = page.count
     }
 
     func loadPage(generation: Int? = nil) async {
@@ -65,8 +75,7 @@ extension LibraryGridView {
         // returned immediately, having already cleared `entries` — and the in-flight
         // page then discarded itself as stale. The result was a permanently empty
         // list with a non-zero total, no spinner, and nothing left on screen able to
-        // trigger paging again. Switching scope, toggling Unwatched, picking a genre
-        // or letting the search debounce fire while a page was loading all did it.
+        // trigger paging again.
         //
         // An older page still cannot append, because the generation check after the
         // await rejects it. So letting the newer one through costs one wasted
@@ -75,8 +84,17 @@ extension LibraryGridView {
         isLoadingPage = true
         loadingGeneration = generation
         defer { isLoadingPage = false }
+        let page = await fetchPage(offset: offset) ?? []
+        // Discarded if a reload happened while this was in flight: the rows answer
+        // a question nobody is asking any more.
+        guard generation == self.generation else { return }
+        entries.append(contentsOf: page)
+        offset += page.count
+    }
 
-        let page = (try? await repository.entries(
+    /// One page as the grid is filtered and sorted; nil when the read failed.
+    func fetchPage(offset: Int) async -> [LibraryEntry]? {
+        try? await repository.entries(
             types: tab.types,
             sort: sort,
             descending: descending,
@@ -94,19 +112,15 @@ extension LibraryGridView {
             // `ItemRecord` for the Anime library, against 12.3 MB for the columns a
             // tile reads.
             projection: .tile
-        )) ?? []
-
-        // Discarded if a reload happened while this was in flight: the rows answer
-        // a question nobody is asking any more.
-        guard generation == self.generation else { return }
-        entries.append(contentsOf: page)
-        offset += page.count
+        )
     }
 
     /// Right-click actions, nil without an AppModel so a card simply has no menu
     /// rather than a menu that cannot act.
     func loadMoreIfNeeded(currentItem entry: LibraryEntry) async {
-        guard entries.count < total,
+        // Not while a reload is reading: the rows on screen are the old order's,
+        // and a page appended to them now would be the old order's next page.
+        guard !isLoading, entries.count < total,
               let index = entries.firstIndex(where: { $0.id == entry.id }),
               index >= entries.count - 12 else { return }
         await loadPage()

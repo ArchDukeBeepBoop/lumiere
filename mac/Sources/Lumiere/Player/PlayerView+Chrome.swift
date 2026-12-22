@@ -59,14 +59,35 @@ extension PlayerView {
             }
             .opacity(showsChrome ? 1 : 0)
             .animation(chromeAnimation, value: showsChrome)
+            // The traffic lights and the title bar go with the controls.
+            .background(WindowButtons(shown: showsChrome))
 
             // Outside the opacity below on purpose: the prompt is the one piece of
             // chrome that has to be reachable without moving the mouse first, so it
             // does not fade with the rest.
-            // With the Up Next stage up, it is the offer — not a second one.
-            let prompts = model.activePrompts.filter { prompt in
-                if case .nextEpisode = prompt { return upNext(model) == nil }
-                return true
+            // With the Up Next stage up, it is the only offer: nothing else
+            // sits over the corner the picture has stepped back into.
+            // Nor over an open panel, whose bottom row it covered (2026-12-20).
+            let panelOpen = openTab != nil || showsQueue || showsSettings
+            let prompts = upNext(model) != nil || panelOpen ? [] : model.activePrompts
+            if let next = upNext(model), !panelOpen {
+                // Lifted clear of the bar (promptLift), and above every layer
+                // of the chrome by zIndex, so the bar can never take its clicks.
+                VStack(spacing: 0) {
+                    Spacer(minLength: 0)
+                    UpNextStage(
+                        next: next, pipeline: pipeline, serverURL: client.session.serverURL,
+                        isPlaying: model.isPlaying,
+                        countsDown: endOfEpisode(model) == .stage(countsDown: true),
+                        onPlayNow: { playNextEpisode(model) },
+                        onKeepWatching: { model.watchesCreditsOf = model.itemId }
+                    )
+                    .padding(.bottom, Theme.PlayerMetric.promptLift)
+                    .padding(.trailing, Theme.PlayerMetric.promptInset)
+                }
+                .frame(maxWidth: .infinity, alignment: .trailing)
+                .zIndex(2)
+                .transition(.opacity)
             }
             if !prompts.isEmpty {
                 // The bottom-right corner, as low as it can sit without ever
@@ -102,7 +123,7 @@ extension PlayerView {
                                 },
                                 onNextEpisode: { playNextEpisode(model) },
                                 isPlaying: model.isPlaying,
-                                watchesCredits: model.watchesCreditsOf == model.itemId,
+                                countsDown: endOfEpisode(model) == .pill(countsDown: true),
                                 onWatchCredits: { model.watchesCreditsOf = model.itemId }
                             )
                         }
@@ -127,11 +148,8 @@ extension PlayerView {
                     pipeline: pipeline,
                     // The *model's* id, not the view's. `itemId` here is a `let`
                     // handed down by the parent and never changes; taking the next
-                    // episode rebuilds the model in place, so the trickplay preview
-                    // kept building its URLs and its cache key from the episode you
-                    // had just finished while `model.trickplay` described the new
-                    // one — a scrub bar showing the previous episode's frames at
-                    // the wrong timestamps.
+                    // episode rebuilds the model in place, so anything keyed to
+                    // the view's id described the episode you had just finished.
                     itemId: model.itemId,
                     showsSettings: $showsSettings,
                     openTab: $openTab,
@@ -228,7 +246,8 @@ extension PlayerView {
                     model: model, tab: $openTab,
                     width: Theme.PlayerMetric.trackPanelWidth(in: playerSize),
                     maxHeight: Theme.PlayerMetric.panelMaxHeight(in: playerSize),
-                    pipeline: pipeline, serverURL: client.session.serverURL
+                    pipeline: pipeline, serverURL: client.session.serverURL,
+                    onMoreSettings: { openTab = nil; showsSettings = true }
                 )
                 .transition(.opacity)
             }
@@ -255,10 +274,17 @@ extension PlayerView {
     /// started (the Next offer is live), it is switched on, and Keep Watching
     /// has not been pressed for this item.
     func upNext(_ model: PlayerModel) -> LibraryEntry? {
-        guard Preference.showsUpNextStage.value, upNextDismissedFor != model.itemId,
-              let next = model.nextEpisode,
-              model.activePrompts.contains(where: { if case .nextEpisode = $0 { true } else { false } })
-        else { return nil }
-        return next
+        guard case .stage = endOfEpisode(model) else { return nil }
+        return model.nextEpisode
+    }
+
+    /// Which single end-of-episode offer shows, and whether it counts down.
+    func endOfEpisode(_ model: PlayerModel) -> EndOfEpisodeOffer.Surface {
+        EndOfEpisodeOffer.surface(
+            nextOffered: model.nextEpisode != nil
+                && model.activePrompts.contains(where: { if case .nextEpisode = $0 { true } else { false } }),
+            stageEnabled: Preference.showsUpNextStage.value,
+            keptWatching: model.watchesCreditsOf == model.itemId,
+            autoplays: Preference.playsNextAutomatically.value)
     }
 }

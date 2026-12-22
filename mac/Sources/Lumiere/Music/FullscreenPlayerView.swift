@@ -20,6 +20,7 @@ struct FullscreenPlayerView: View {
     /// For the queue's own actions — starring a track, listing playlists. Optional
     /// like everywhere else: without one the menu offers only what it can honour.
     var repository: LibraryRepository?
+    let app: AppModel
     let onClose: () -> Void
 
     private enum Side: String, CaseIterable, Identifiable {
@@ -32,10 +33,6 @@ struct FullscreenPlayerView: View {
     // Not private: the lyrics panel lives in FullscreenPlayerView+Lyrics.swift.
     @State var lyrics: [LyricLine]?
     @State var isLoadingLyrics = false
-    /// Optimistic stars, so the menu answers the click rather than the round trip.
-    /// Not private: the queue rows that read them live in
-    /// FullscreenPlayerView+Queue.swift, and Swift scopes `private` to the file.
-    @State var favourites: [String: Bool] = [:]
     @State var playlistTarget: LibraryEntry?
     @State private var isScrubbing = false
     @State private var scrubPosition: Double = 0
@@ -124,16 +121,11 @@ struct FullscreenPlayerView: View {
                 .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.card))
                 .shadow(color: .black.opacity(0.35), radius: 30, y: 12)
 
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(entry.item.name)
-                        .font(Theme.Font.title)
-                        .foregroundStyle(Theme.Palette.textPrimary)
-                        .lineLimit(2)
-                    if let artist = entry.item.seriesName {
-                        Text(artist)
-                            .font(Theme.Font.body)
-                            .foregroundStyle(Theme.Palette.textSecondary)
-                    }
+                HStack(spacing: Theme.Space.sm) {
+                    MusicCredits(song: entry, app: app, isLarge: true)
+                    Spacer(minLength: Theme.Space.sm)
+                    MusicStarButton(song: entry, app: app)
+                    MusicMoreMenu(song: entry, app: app)
                 }
                 .frame(width: 380, alignment: .leading)
 
@@ -162,9 +154,9 @@ struct FullscreenPlayerView: View {
             .tint(Theme.Palette.accent)
 
             HStack {
-                Text(timecode(isScrubbing ? scrubPosition : music.position))
+                Text(Timecode.string(isScrubbing ? scrubPosition : music.position))
                 Spacer()
-                Text(timecode(music.duration))
+                Text(Timecode.string(music.duration))
             }
             .font(Theme.Font.caption)
             .foregroundStyle(Theme.Palette.textMuted)
@@ -224,10 +216,5 @@ struct FullscreenPlayerView: View {
             if side == .lyrics { lyricsPanel } else { queuePanel }
         }
         .frame(maxWidth: .infinity, maxHeight: 520, alignment: .topLeading)
-    }
-
-    /// Forwards to the one implementation. See `Timecode`.
-    private func timecode(_ seconds: Double) -> String {
-        Timecode.string(seconds)
     }
 }

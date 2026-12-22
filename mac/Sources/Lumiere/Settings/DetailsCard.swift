@@ -24,6 +24,8 @@ struct DetailsCard: View {
         = Preference.episodesFollowFilename.defaultValue
     @AppStorage(Preference.framesEpisodes.name) private var framesEpisodes
         = Preference.framesEpisodes.defaultValue
+    @AppStorage(Preference.synopsisUnderStills.name) private var synopsisUnderStills
+        = Preference.synopsisUnderStills.defaultValue
 
     var body: some View {
         SettingsCard(
@@ -32,9 +34,7 @@ struct DetailsCard: View {
             subtitle: "What a title says about itself"
         ) {
             Toggle("Lead the page with where you are", isOn: $leadsWithProgress)
-            caption("\"You are on episode 7 of 24\" above the metadata line, and "
-                  + "\"37 minutes left\" on a film part way through. Only where it "
-                  + "is true — nothing is said about something never started.")
+            caption("\"Episode 7 of 24\" or \"37 minutes left\" above the details, only for something you have started.")
 
             Divider().padding(.vertical, Theme.Space.xs)
 
@@ -52,20 +52,18 @@ struct DetailsCard: View {
 
             Divider().padding(.vertical, Theme.Space.xs)
 
+            Toggle("Synopsis under each episode", isOn: $synopsisUnderStills)
+            caption("Each episode's synopsis under its picture, with the show's on the backdrop. Off, the backdrop describes the selected episode.")
+
             Toggle("Order episodes by filename", isOn: $episodesFollowFilename)
-            caption("Episodes list in the order their files sort — \"Show - 01\", "
-                  + "\"Show - 02\" — whatever a provider later called each one. Off, "
-                  + "the episode number decides and the title breaks ties.")
+            caption("Episodes in the order their files sort. Off, by episode number.")
 
             Toggle("Openings before the episodes, endings after", isOn: $framesEpisodes)
-            caption("A season's creditless opening leads its episode list and its "
-                  + "ending closes it, so playing through a season runs OP, the "
-                  + "episodes, ED. Off, all creditless files sit together at the end.")
+            caption("Creditless openings lead a season and endings close it, so playing through runs OP, the episodes, ED. Off, they sit together at the end.")
 
             Toggle("Keep Extras apart from the seasons", isOn: $separatesExtras)
-            caption("Season 0 — OVAs, recaps, creditless openings — sits under a "
-                  + "rule in the season menu, called Extras, instead of beside "
-                  + "Season 1.")
+            caption("OVAs, recaps and creditless openings (Season 0) go under Extras at the end of the season menu, "
+                  + "not beside Season 1.")
 
             Toggle("Say why the hero was chosen", isOn: $explainsSpotlight)
             caption("The one-line reason under the featured title: what you "

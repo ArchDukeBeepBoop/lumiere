@@ -109,9 +109,4 @@ public enum SubtitleLinks {
         defaults.set(all, forKey: storageKey)
     }
 
-    public static func unlinkAll(from itemId: String, in defaults: UserDefaults = .standard) {
-        var all = defaults.dictionary(forKey: storageKey) ?? [:]
-        all[itemId] = nil
-        defaults.set(all, forKey: storageKey)
-    }
 }

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"lumiere-server/internal/background"
 	"lumiere-server/internal/safefs"
 	"math"
 	"net/http"
@@ -102,11 +103,18 @@ func (h SubtitleHandler) dailyLimit() int {
 func (h SubtitleHandler) runQueue() {
 	for {
 		h.drainQueue()
-		time.Sleep(30 * time.Minute)
+		if !background.Sleep(30 * time.Minute) {
+			return
+		}
 	}
 }
 
 func (h SubtitleHandler) drainQueue() {
+	// Fetching writes beside the video and syncing reads its audio: drive
+	// work, so it waits for use. See background.InUse.
+	if !background.InUse() {
+		return
+	}
 	key := subs.ReadKey(h.DataDir)
 	if key == "" {
 		return

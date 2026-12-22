@@ -13,25 +13,12 @@ import LumiereKit
 /// Split from DetailView.swift for the project's 300-line rule.
 extension DetailView {
 
-    /// What right-clicking a season poster offers.
+    /// What right-clicking a season poster offers. Every command writes to the
+    /// season's own id.
     ///
-    /// One of the two menus in the app not built from `EntryActionState`, and
-    /// the reason is the id: every command here writes against the *season*,
-    /// which is not the entry the page is showing. The shared builder is written
-    /// around one entry and the sheets that entry opens; a season's artwork and
-    /// edit sheets are the detail page's own, keyed to whichever of series,
-    /// season, episode or collection was right-clicked. Adopting the shared
-    /// state here would mean this page holding two sets of sheet state that must
-    /// agree, which is more moving parts than the duplication costs.
-    ///
-    /// What it shares is what matters: the same labels, and the same rule that a
-    /// command either does something or is absent.
-    ///
-    /// The commands are the season's own, not the series'. Jellyfin models a season
-    /// as a real item, so marking one watched, re-scraping it or giving it a poster
-    /// are all writes against that id — and marking a season played marks the
-    /// episodes under it, which is the point of having the command at this level
-    /// rather than twenty times over in the strip.
+    /// Not built from `EntryActionState`, which is for the one entry a page
+    /// shows: the artwork and edit sheets here belong to the detail page and are
+    /// keyed to whichever item was right-clicked. Labels match the shared menu.
     func seasonActions(_ season: LibraryEntry, model: DetailModel) -> MetadataActions? {
         guard let app, app.client != nil else { return nil }
         return MetadataActions(

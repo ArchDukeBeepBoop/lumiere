@@ -197,24 +197,11 @@ extension AppModel {
                     "[sync] finished \(library.name) — \(report.outcome) \(isFull ? "full" : "incremental"), "
                     + "\(report.seen) seen, \(report.removed) removed, \(Int(Date().timeIntervalSince(libraryStarted)))s"
                 )
-                // Per library, but only when the library actually changed.
-                //
-                // It was unconditional, and instrumenting it showed what that cost:
-                // nine full re-reads in one pass, 1.7s each climbing to 5.3s as they
-                // contended with the sync's own writes — about 25 seconds of query
-                // work, and every one of them produced identical counts because an
-                // up-to-date library has nothing new to show. `upToDate` means the
-                // incremental pass reached rows it had already seen and stopped, so
-                // there is nothing on the home screen that could have moved.
-                //
-                // The unconditional refresh at the end of the pass stays, and it is
-                // what covers watch state changed on another device — that does not
-                // show up as a changed row here.
-                // What was written, not how the pass ended. `upToDate` means the
-                // last few pages were familiar and it stopped — pages before
-                // them may have carried new rows, and did: three shows arrived
-                // in Anime under a report that said nothing had changed, so the
-                // grid kept yesterday's answer.
+                // Per library, and only when it wrote something: reloading for every
+                // library cost 25 seconds of queries for identical counts. Judged by what
+                // was written, not by `upToDate`, which only means the last few pages were
+                // familiar; pages before them may have carried new rows. The refresh at the
+                // end of the pass covers watch state changed on another device.
                 if report.wroteSomething || report.removed > 0 {
                     await homeModel?.refresh("after \(library.name) synced")
                     // And every other page showing this library.

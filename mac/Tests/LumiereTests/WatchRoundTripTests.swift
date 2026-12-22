@@ -69,6 +69,51 @@ func registerWatchRoundTripTests(_ t: TestRunner) async {
             t.expectEqual(await repository.pendingWrites().map(\.itemId), ["s1"])
         }
 
+        // regression: Remove from History deleted the whole row, star included,
+        // and did it even when the server had refused.
+        await t.test("regression: clearing history keeps the star and drops the date") {
+            let (repository, database) = try seasonFixture(watched: true, away: true)
+            try await star(database)
+            t.expect(await repository.clearWatchHistory(itemId: "e1"))
+            let row = try await database.writer.read { try UserDataRecord.fetchOne($0, key: "e1") }
+            t.expectEqual(row?.isFavorite, true)
+            t.expectEqual(row?.played, false)
+            t.expectNil(row?.lastPlayedDate)
+            t.expectEqual(await repository.pendingWrites().map(\.itemId), ["e1"], "sent when the server is back")
+        }
+
+        await t.test("regression: history the server won't clear stays as it was") {
+            let (repository, database) = try seasonFixture(watched: true)
+            try await star(database)
+            t.expect(!(await repository.clearWatchHistory(itemId: "e1")))
+            let row = try await database.writer.read { try UserDataRecord.fetchOne($0, key: "e1") }
+            t.expectEqual(row?.played, true)
+            t.expectEqual(row?.isFavorite, true)
+            t.expect(row?.lastPlayedDate != nil)
+        }
+
+        // regression: Mark Unwatched stamped the item as watched just now, which
+        // put it at the top of History.
+        await t.test("regression: Mark Unwatched leaves History") {
+            let (repository, database) = try seasonFixture(watched: true, away: true)
+            try await star(database)
+            _ = await repository.clearWatchState(itemId: "e1")
+            t.expect(!(try await repository.history()).contains { $0.id == "e1" })
+        }
+
+        // regression: a refused untick lost the resume position it had cleared.
+        await t.test("regression: a refused tick puts the resume position back") {
+            let (repository, database) = try seasonFixture(watched: false)
+            try await database.writer.write { db in
+                var row = try UserDataRecord.fetchOne(db, key: "e2")!
+                row.playbackPositionTicks = 6_000_000_000
+                try row.save(db)
+            }
+            _ = await repository.setPlayed(itemId: "s1", played: true)
+            let position = try await database.writer.read { try UserDataRecord.fetchOne($0, key: "e2")?.playbackPositionTicks }
+            t.expectEqual(position, 6_000_000_000)
+        }
+
         await t.test("a refused tick on an unwatched season leaves it unwatched") {
             let (repository, database) = try seasonFixture(watched: false)
             _ = await repository.setPlayed(itemId: "s1", played: true)
@@ -76,6 +121,15 @@ func registerWatchRoundTripTests(_ t: TestRunner) async {
             t.expectEqual(played, 0)
             t.expectEqual(count, 2)
         }
+    }
+}
+
+private func star(_ database: LibraryDatabase) async throws {
+    try await database.writer.write { db in
+        var row = try UserDataRecord.fetchOne(db, key: "e1")!
+        row.isFavorite = true
+        row.lastPlayedDate = Date(timeIntervalSince1970: 1_000_000)
+        try row.save(db)
     }
 }
 

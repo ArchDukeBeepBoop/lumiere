@@ -38,9 +38,9 @@ struct DownloadAction {
                 return "Downloading \(Int(fraction * 100))%"
             }
             return "Downloading \(record.receivedBytes / 1_000_000) MB"
-        case .failed: return record.errorMessage ?? "Download failed — click to retry"
+        case .failed: return record.errorMessage ?? "Download failed. Click to retry"
         case .complete:
-            return record.isPlayableOffline ? "Downloaded — click to remove" : "Download for offline"
+            return record.isPlayableOffline ? "Downloaded. Click to remove" : "Download for offline"
         }
     }
 }

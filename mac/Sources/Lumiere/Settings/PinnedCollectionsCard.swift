@@ -9,7 +9,7 @@ struct PinnedCollectionsCard: View {
     var body: some View {
         SettingsCard(title: "Collections on Home", icon: "pin", subtitle: "Each one its own row") {
             if pinned.isEmpty {
-                SettingsNote("None yet. Open a collection and press the pin beside Mark Watched — a smart collection like Highly Rated, Not Yet Watched works well.")
+                SettingsNote("None yet. Open a collection and press the pin beside Mark Watched.")
             }
             ForEach(pinned, id: \.id) { pin in
                 HStack {

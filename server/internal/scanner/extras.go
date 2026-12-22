@@ -37,7 +37,13 @@ var extraPatterns = []struct {
 // season. This list had it too, so every episode in a Specials folder was
 // filed under a season *and* stamped as a Clip, and the shelves, which keep
 // extras out, showed a Specials season with nothing in it and then hid it.
-var extraFolders = regexp.MustCompile(`(?i)^(extras?|featurettes?|bonus|trailers?|other|behind the scenes|deleted scenes|interviews|scenes|shorts)$`)
+//
+// `NC`, `NCOP`, `NCED` and `Creditless` hold creditless openings and endings
+// named for their songs — `Naruto/NC/NCOP/01 - R★O★C★K★S.mkv` — which the
+// patterns above cannot see by name. The import filed 99 of Naruto's and
+// Shippūden's as Season 1's episodes 1 to 52, on the numbers of the episodes
+// themselves.
+var extraFolders = regexp.MustCompile(`(?i)^(extras?|featurettes?|bonus|trailers?|other|behind the scenes|deleted scenes|interviews|scenes|shorts|nc|ncop|nced|creditless)$`)
 
 // ExtraType classifies a file as a supplement, or returns empty for content.
 //

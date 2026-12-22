@@ -19,44 +19,49 @@ import (
 // middle of season 1 should not park Next Up on it forever while the viewer is
 // three seasons ahead.
 const nextUpQuery = `
+-- Driven from what has been watched (about a thousand rows), not from every
+-- episode in the library (forty-four thousand): the first form scanned them
+-- all and then re-checked each candidate against its whole show, and took up
+-- to sixteen seconds on a busy server — past the app's four-second wait, so
+-- Up Next kept showing what it had last time. Same answer, a quarter of the
+-- work; nextUpReferenceQuery in the tests keeps the original to compare.
 WITH watched AS (
     SELECT e.series_id,
            MAX(COALESCE(e.parent_index_number, 0) * 100000
                + COALESCE(e.index_number, 0)) AS furthest,
            MAX(u.last_played) AS last_played
-    FROM item e
-    JOIN user_data u ON u.item_id = e.id AND u.played = 1
-    WHERE e.type = 'Episode' AND e.series_id IS NOT NULL
+    FROM user_data u
+    CROSS JOIN item e ON e.id = u.item_id
+    WHERE u.played = 1
+      AND e.type = 'Episode' AND e.series_id IS NOT NULL
       AND COALESCE(e.parent_index_number, 1) <> 0
     GROUP BY e.series_id
+),
+-- Every unplayed episode past the furthest watched one, in a watched show.
+-- Specials count as blockers, as they did, but are never offered.
+pending AS (
+    SELECT w.series_id, w.last_played, i.id,
+           COALESCE(i.parent_index_number, 0) * 100000
+               + COALESCE(i.index_number, 0) AS pos,
+           COALESCE(i.parent_index_number, 1) <> 0 AS eligible
+    FROM watched w
+    CROSS JOIN item i ON i.series_id = w.series_id
+    LEFT JOIN user_data u ON u.item_id = i.id
+    WHERE i.type = 'Episode'
+      AND i.extra_type IS NULL
+      AND COALESCE(u.played, 0) = 0
+      AND COALESCE(i.parent_index_number, 0) * 100000
+          + COALESCE(i.index_number, 0) > w.furthest
+),
+firsts AS (
+    SELECT series_id, MIN(pos) AS pos FROM pending GROUP BY series_id
 )
-SELECT %s FROM item i
-JOIN watched w ON w.series_id = i.series_id
-LEFT JOIN user_data u ON u.item_id = i.id
-WHERE i.type = 'Episode'
-  AND i.extra_type IS NULL
-  -- Specials are never "next": an OVA is a choice, and the loose files the
-  -- repair files as Specials would otherwise jump ahead of season one.
-  AND COALESCE(i.parent_index_number, 1) <> 0
-  AND COALESCE(u.played, 0) = 0
-  AND (COALESCE(i.parent_index_number, 0) * 100000
-       + COALESCE(i.index_number, 0)) > w.furthest
-  AND NOT EXISTS (
-      SELECT 1 FROM item earlier
-      LEFT JOIN user_data eu ON eu.item_id = earlier.id
-      WHERE earlier.series_id = i.series_id
-        AND earlier.type = 'Episode'
-        AND earlier.extra_type IS NULL
-        AND COALESCE(eu.played, 0) = 0
-        AND (COALESCE(earlier.parent_index_number, 0) * 100000
-             + COALESCE(earlier.index_number, 0)) > w.furthest
-        AND (COALESCE(earlier.parent_index_number, 0) * 100000
-             + COALESCE(earlier.index_number, 0))
-            < (COALESCE(i.parent_index_number, 0) * 100000
-               + COALESCE(i.index_number, 0))
-  )
+SELECT %s FROM pending p
+JOIN firsts f ON f.series_id = p.series_id AND f.pos = p.pos
+JOIN item i ON i.id = p.id
+WHERE p.eligible
   %s
-ORDER BY w.last_played DESC
+ORDER BY p.last_played DESC
 LIMIT ?`
 
 func (s *Store) NextUp(seriesID string, limit int) ([]Item, error) {
@@ -91,25 +96,49 @@ func (s *Store) nextUpQuery(seriesID string, limit int) ([]Item, error) {
 	return s.queryItems(fmt.Sprintf(nextUpQuery, itemColumns, filter), args...)
 }
 
-// Similar scores by shared genres.
+// Similar ranks by what a title is about, not only what shelf it is on.
 //
-// Cheap and roughly right, which is the correct trade for a shelf the spec
-// calls cosmetic. Restricted to the same type and the same library so a film
-// never suggests an episode, and the item itself is excluded — which sounds
-// obvious and is the first thing such a query returns, since nothing shares
-// more genres with an item than itself.
+// It scored by shared genres alone, so a monster film's "related" was any
+// horror film (2026-11-29). Now, summed per candidate:
+//   - shared movie-database keywords ("kaiju", "nuclear test", "man vs nature"),
+//     each weighted by rarity: one no other title has counts ~3, one a
+//     thousand titles share counts almost nothing;
+//   - shared director or writer, 3 each: the same hands tend to tell the same
+//     kind of story;
+//   - shared genres, 1 each, which still orders titles with no keywords;
+//   - shared studio, 0.5.
+//
+// Same type and library as before, the item itself and extras excluded.
 const similarQuery = `
-SELECT %s FROM item i
-JOIN item_value v ON v.item_id = i.id AND v.kind = 'genre'
-WHERE v.value IN (SELECT value FROM item_value
-                  WHERE item_id = ? AND kind = 'genre')
-  AND i.id <> ?
-  AND i.type = (SELECT type FROM item WHERE id = ?)
-  AND (i.library_id = (SELECT library_id FROM item WHERE id = ?)
-       OR (SELECT library_id FROM item WHERE id = ?) IS NULL)
+WITH src AS (SELECT ? AS id),
+tags AS (
+	SELECT v.value, COUNT(*) AS n FROM item_value v
+	WHERE v.kind = 'tag' AND v.value IN (SELECT value FROM item_value WHERE item_id = (SELECT id FROM src) AND kind = 'tag')
+	GROUP BY v.value),
+scores AS (
+	SELECT v.item_id AS id, SUM(12.0 / (t.n + 3)) AS s FROM item_value v JOIN tags t ON t.value = v.value
+	WHERE v.kind = 'tag' GROUP BY v.item_id
+	UNION ALL
+	SELECT p.item_id, 3.0 * COUNT(DISTINCT p.person_id) FROM person p
+	WHERE p.type IN ('Director', 'Writer') AND p.person_id IN (
+		SELECT person_id FROM person WHERE item_id = (SELECT id FROM src) AND type IN ('Director', 'Writer'))
+	GROUP BY p.item_id
+	UNION ALL
+	SELECT item_id, 1.0 * COUNT(*) FROM item_value WHERE kind = 'genre' AND value IN (
+		SELECT value FROM item_value WHERE item_id = (SELECT id FROM src) AND kind = 'genre')
+	GROUP BY item_id
+	UNION ALL
+	SELECT item_id, 0.5 * COUNT(*) FROM item_value WHERE kind = 'studio' AND value IN (
+		SELECT value FROM item_value WHERE item_id = (SELECT id FROM src) AND kind = 'studio')
+	GROUP BY item_id),
+ranked AS (SELECT id, SUM(s) AS score FROM scores GROUP BY id)
+SELECT %s FROM item i JOIN ranked r ON r.id = i.id
+WHERE i.id <> (SELECT id FROM src)
+  AND i.type = (SELECT type FROM item WHERE id = (SELECT id FROM src))
+  AND (i.library_id = (SELECT library_id FROM item WHERE id = (SELECT id FROM src))
+       OR (SELECT library_id FROM item WHERE id = (SELECT id FROM src)) IS NULL)
   AND i.extra_type IS NULL
-GROUP BY i.id
-ORDER BY COUNT(*) DESC, i.community_rating DESC, i.sort_name COLLATE NOCASE
+ORDER BY r.score DESC, i.community_rating DESC, i.sort_name COLLATE NOCASE
 LIMIT ?`
 
 func (s *Store) Similar(itemID string, limit int) ([]Item, error) {
@@ -117,7 +146,7 @@ func (s *Store) Similar(itemID string, limit int) ([]Item, error) {
 		limit = 12
 	}
 	return s.queryItems(fmt.Sprintf(similarQuery, itemColumns),
-		itemID, itemID, itemID, itemID, itemID, limit)
+		itemID, limit)
 }
 
 // Extras are the bonus features attached to an item: anything filed under it

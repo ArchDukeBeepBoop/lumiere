@@ -18,6 +18,7 @@ import (
 	"database/sql"
 	"io"
 	"log/slog"
+	"lumiere-server/internal/metadata"
 	"os"
 	"path/filepath"
 	"strings"
@@ -45,6 +46,23 @@ func TestTrialOnARealLibrary(t *testing.T) {
 		t.Fatal(err)
 	}
 	original.Close()
+
+	// Shows whose numbers the import misread had their gaps hidden by it, and
+	// show them once it is gone (see scanner.AbsoluteMisreadSeries): left out
+	// of MissingEpisodes on both sides, on the Director's word of 2026-11-20.
+	// Growth anywhere else still fails.
+	if copied, err := sql.Open("sqlite", copyPath); err == nil {
+		copied.Exec(`CREATE TABLE IF NOT EXISTS health_dismissed (kind TEXT NOT NULL, key TEXT NOT NULL, PRIMARY KEY (kind, key))`)
+		renumbered, err := scanner.AbsoluteMisreadSeries(copied)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, id := range renumbered {
+			copied.Exec(`INSERT INTO health_dismissed (kind, key) VALUES ('MissingEpisodes', ?) ON CONFLICT DO NOTHING`, id)
+		}
+		t.Logf("left out of MissingEpisodes, renumbered from the import's misreading: %d shows", len(renumbered))
+		copied.Close()
+	}
 
 	clock := time.Now()
 	gonePictures := goneTilePictures(t, copyPath)
@@ -78,11 +96,46 @@ func TestTrialOnARealLibrary(t *testing.T) {
 	if counted > 10*time.Second {
 		t.Errorf("the health report took %s on this library; it runs after every sync", counted.Round(time.Second))
 	}
-	for _, k := range []string{"items", "episodes", "watched", "unseated", "wrongSeason", "blankShows", "strayCollections", "emptyCollections", "collectionMembers"} {
+	// Next Up is asked for on every home screen, by every device. Scanning every
+	// episode in the library, it took up to sixteen seconds on a busy server and
+	// ran past the app's four-second wait.
+	clock = time.Now()
+	if _, err := s.NextUp("", 20); err != nil {
+		t.Fatalf("next up fails on this library: %v", err)
+	}
+	if took := time.Since(clock); took > 2*time.Second {
+		t.Errorf("next up took %s on this library; the app waits four seconds for it", took.Round(time.Millisecond))
+	} else {
+		t.Logf("next up in %s", took.Round(time.Millisecond))
+	}
+	// The other shelves every home screen asks for, and the sidebar's genres.
+	// Each once scanned the whole library: a second or three apiece, five or
+	// more on a busy server.
+	for name, ask := range map[string]func() error{
+		"continue watching": func() error { _, err := s.Resume(true, 24); return err },
+		"genres":            func() error { _, err := s.VideoGenres(""); return err },
+		"latest":            func() error { _, err := s.Latest(nil, 20); return err },
+		"episode credits backlog": func() error {
+			e := &metadata.Enricher{Store: s}
+			_, err := e.PendingEpisodeCredits(1)
+			return err
+		},
+	} {
+		clock = time.Now()
+		if err := ask(); err != nil {
+			t.Fatalf("%s fails on this library: %v", name, err)
+		}
+		if took := time.Since(clock); took > 1500*time.Millisecond {
+			t.Errorf("%s took %s on this library", name, took.Round(time.Millisecond))
+		} else {
+			t.Logf("%s in %s", name, took.Round(time.Millisecond))
+		}
+	}
+	for _, k := range []string{"items", "episodes", "watched", "unseated", "wrongSeason", "blankShows", "strayCollections", "emptyCollections", "collectionMembers", "absoluteMisreads", "folderStrays"} {
 		t.Logf("%-10s %7d → %7d", k, before[k], after[k])
 	}
 	for kind := range after {
-		if kind == "items" || kind == "episodes" || kind == "watched" || kind == "unseated" || kind == "wrongSeason" || kind == "blankShows" || strings.HasSuffix(kind, "Collections") || kind == "collectionMembers" || kind == "LibraryShrank" || kind == "BackupUnusable" || kind == "OrderSuggestions" || kind == "UnplacedFiles" {
+		if kind == "items" || kind == "episodes" || kind == "watched" || kind == "unseated" || kind == "wrongSeason" || kind == "blankShows" || strings.HasSuffix(kind, "Collections") || kind == "collectionMembers" || kind == "LibraryShrank" || kind == "BackupUnusable" || kind == "OrderSuggestions" || kind == "UnplacedFiles" || kind == "absoluteMisreads" || kind == "folderStrays" {
 			continue
 		}
 		t.Logf("%-16s %7d → %7d", kind, before[kind], after[kind])
@@ -109,6 +162,13 @@ func TestTrialOnARealLibrary(t *testing.T) {
 	}
 	if after["blankShows"] > 0 {
 		t.Errorf("%d shows would open on an empty episode list", after["blankShows"])
+	}
+	// One Piece's 401 left as S4E01, a Season 2's 1x20 left in Season 1.
+	if after["absoluteMisreads"] > 0 {
+		t.Errorf("%d episodes still carry the import's misreading of their number", after["absoluteMisreads"])
+	}
+	if after["folderStrays"] > 0 {
+		t.Errorf("%d episodes still wait outside the Season folder they sit in", after["folderStrays"])
 	}
 	// Watch history is the one thing a rescan cannot give back.
 	if after["watched"] < before["watched"] {
@@ -151,6 +211,14 @@ func snapshot(t *testing.T, path string) map[string]int {
 		var n int
 		db.QueryRow(q).Scan(&n)
 		counts[k] = n
+	}
+	// Counted by the repairs' own selection, so a step dropped from Repair
+	// shows here as rows left behind. See scanner/absolute.go, followfolders.go.
+	if counts["absoluteMisreads"], err = scanner.CountAbsoluteMisreads(db); err != nil {
+		t.Fatal(err)
+	}
+	if counts["folderStrays"], err = scanner.CountFolderStrays(db); err != nil {
+		t.Fatal(err)
 	}
 	// A table a newer server adds at startup, which the untouched copy has
 	// not got yet. Empty, it changes no count.

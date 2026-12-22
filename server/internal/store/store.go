@@ -56,6 +56,19 @@ func Open(dataDir string) (*Store, error) {
 		db.Close()
 		return nil, err
 	}
+	if err := ensureGoneMembers(db); err != nil {
+		db.Close()
+		return nil, err
+	}
+	if err := ensureLoudness(db); err != nil {
+		db.Close()
+		return nil, err
+	}
+	// Once at start too, for gaps noted while no repair has run since.
+	if _, err := HealCollectionMembers(db); err != nil {
+		db.Close()
+		return nil, err
+	}
 	if err := onePerFile(db); err != nil {
 		db.Close()
 		return nil, err

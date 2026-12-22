@@ -26,6 +26,7 @@ from envkit import _mesh_object  # noqa: E402,F401
 import bmesh  # noqa: E402
 from mathutils import Vector, Matrix  # noqa: E402
 from cinema import rod  # noqa: E402
+from finishes import wood, timber, paint, metal, fabric, glaze, grade  # noqa: E402
 
 AHEAD = 1.15            # the deck's end before you
 BEHIND = -9.0           # toward the shore
@@ -37,17 +38,19 @@ WARM = (1.0, 0.68, 0.38)
 
 def materials():
     M = {}
-    M["deck"] = textured("deck", (0.36, 0.30, 0.24), (0.22, 0.18, 0.14), "wood", scale=1.6, rough=0.85, bump=0.2)
-    M["worn"] = textured("worn", (0.42, 0.37, 0.31), (0.27, 0.23, 0.18), "wood", scale=1.6, rough=0.9, bump=0.2)
-    M["post"] = textured("post", (0.20, 0.16, 0.12), (0.10, 0.08, 0.06), "wood", scale=2.0, rough=0.9)
-    M["chair"] = textured("chair", (0.62, 0.60, 0.55), (0.50, 0.48, 0.44), "wood", scale=3.0, rough=0.7)
-    M["iron"] = material("iron", (0.05, 0.05, 0.05), rough=0.5)
+    # Weathered planks, their figure along them and each a shade of its own (laid 0.155 apart from AHEAD):
+    # wood()'s rings read as corduroy across a deck seen this close. Posts up.
+    M["deck"] = timber("deck", (0.40, 0.34, 0.27), (0.22, 0.18, 0.14), grain='X', rough=0.85, boards=0.155, across='Y', seam=0, offset=-AHEAD)
+    M["worn"] = timber("worn", (0.47, 0.42, 0.35), (0.27, 0.23, 0.18), grain='X', rough=0.9, boards=0.155, across='Y', seam=0, offset=-AHEAD)
+    M["post"] = timber("post", (0.20, 0.16, 0.12), (0.10, 0.08, 0.06), grain='Z', rough=0.9)
+    M["chair"] = paint("chair", (0.62, 0.60, 0.55), gloss=0.3, wear=0.4)
+    M["iron"] = metal("iron", (0.09, 0.09, 0.09), rough=0.55)
     M["rope"] = textured("rope", (0.55, 0.45, 0.30), (0.40, 0.32, 0.20), "cloth", scale=20, rough=0.9)
-    M["blanket"] = textured("blanket", (0.45, 0.12, 0.10), (0.20, 0.25, 0.32), "carpet", scale=6, rough=1)
-    M["crate"] = textured("crate", (0.45, 0.33, 0.20), (0.32, 0.22, 0.12), "wood", scale=2.5, rough=0.8)
-    M["mug"] = material("mug", (0.70, 0.68, 0.62), rough=0.3)
-    M["hull"] = textured("hull", (0.12, 0.26, 0.22), (0.08, 0.18, 0.15), "cloth", scale=2, rough=0.6)
-    M["hullin"] = textured("hullin", (0.55, 0.40, 0.24), (0.42, 0.29, 0.16), "wood", scale=2, rough=0.7)
+    M["blanket"] = fabric("blanket", (0.40, 0.11, 0.09), sheen=0.4)
+    M["crate"] = timber("crate", (0.45, 0.33, 0.20), (0.30, 0.21, 0.12), grain='X', rough=0.8)
+    M["mug"] = glaze("mug", (0.70, 0.68, 0.62))
+    M["hull"] = paint("hull", (0.07, 0.18, 0.15), gloss=0.22, wear=0.2)
+    M["hullin"] = wood("hullin", (0.55, 0.40, 0.24), (0.38, 0.26, 0.14), scale=2.0, gloss=0.6)
     M["glass"] = material("jarglass", (0.5, 0.45, 0.35), rough=0.2)
     M["bulb"] = glow("bulb", (1.0, 0.78, 0.45))
     M["flame"] = glow("flame", (1.0, 0.70, 0.35))
@@ -202,7 +205,7 @@ def main():
     glow_obj = join(glows, "lights")
     log("triangles", {k: triangles([o]) for k, o in groups.items()}, "glows", triangles([glow_obj]))
     exposure = float(os.environ.get("EXPOSURE", "1.3"))
-    s.view_settings.exposure = math.log2(exposure)
+    grade(os.environ.get("PANO_LOOK", "AgX - Medium High Contrast"), exposure)
     eye = (0.0, 1.15, 0.0)
     views = {"ahead": (0, 0.9, 10), "left": (5, 0.6, 1), "right": (-5, 0.4, 0), "back": (0, 0.8, -10), "down": (0.4, 0, 1.2)}
     if mode == "preview":

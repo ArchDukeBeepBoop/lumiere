@@ -40,7 +40,8 @@ extension AVPlayerEngine {
     }
 
     public func setVolume(_ volume: Double) async {
-        player.volume = Float(max(0, min(1, volume)))
+        // mpv's curve, so the slider sounds the same whichever engine plays.
+        player.volume = PlayerVolume.gain(forSlider: volume)
     }
 
     public func setMuted(_ muted: Bool) async {

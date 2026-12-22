@@ -1,5 +1,6 @@
 import SwiftUI
 import AppKit
+import LumiereKit
 
 /// The Help menu: where Lumiere keeps what it writes, one click away.
 ///
@@ -15,9 +16,9 @@ struct HelpCommands: View {
         }
         Divider()
         Button("Show Log in Finder") {
-            let log = FileManager.default.homeDirectoryForCurrentUser
-                .appendingPathComponent("Library/Logs/Lumiere/lumiere.log")
-            NSWorkspace.shared.activateFileViewerSelecting([log])
+            // The file the app writes, not a path of this menu's own: a copy of
+            // the path would have kept pointing at the old folder after the move.
+            NSWorkspace.shared.activateFileViewerSelecting([Diagnostics.fileURL])
         }
         Button("Show Screenshots in Finder") {
             guard let pictures = FileManager.default

@@ -19,11 +19,11 @@ struct CollectionHeader: View {
     var onFinish: (() -> Void)?
     /// Asks to delete this collection. Confirmed by the page, not here.
     var onDelete: (() -> Void)?
-    /// Identify… — choose its film series. See `CollectionSeriesSheet`.
+    /// Identify: choose its film series. See `CollectionSeriesSheet`.
     var onIdentify: (() -> Void)?
-    /// Choose Artwork… — a provider's, or one of its own titles'.
+    /// Choose Artwork: a provider's, or one of its own titles'.
     var onChooseArtwork: (() -> Void)?
-    /// Scan Collection — find its series, name, picture and fill it, by itself.
+    /// Scan Collection: find its series, name, picture and fill it, by itself.
     var onScan: (() async -> Void)?
     /// Rename it, and edit its synopsis. See `EditMetadataSheet`.
     var onEdit: (() -> Void)?
@@ -100,6 +100,7 @@ struct CollectionHeader: View {
             VStack(alignment: .leading, spacing: Theme.Space.md) {
                 Text(entry.item.name)
                     .font(Theme.Font.detailTitle)
+                .textCase(.uppercase)
                     .foregroundStyle(Theme.Palette.onArtworkText)
                     .lineLimit(2)
                     .minimumScaleFactor(0.6)
@@ -172,7 +173,7 @@ struct CollectionHeader: View {
                 }
                 QuietIconButton(
                     systemName: isOnHome ? "pin.fill" : "pin",
-                    help: isOnHome ? "Remove from Home" : "Show on Home — this collection as its own row"
+                    help: isOnHome ? "Remove from Home" : "Show on Home as its own row"
                 ) {
                     PinnedCollectionRows.toggle(entry.id, name: entry.item.name)
                     isOnHome = PinnedCollectionRows.isPinned(entry.id)
@@ -185,7 +186,7 @@ struct CollectionHeader: View {
                 if let onFinish {
                     QuietIconButton(
                         systemName: "square.and.pencil",
-                        help: "Finish Details… — name and describe this collection",
+                        help: "Finish Details: name and describe this collection",
                         action: onFinish
                     )
                 }
@@ -195,7 +196,7 @@ struct CollectionHeader: View {
                 if let onRefreshArtwork {
                     QuietIconButton(
                         systemName: "arrow.clockwise",
-                        help: "Refresh Artwork — ask the server for real art in place "
+                        help: "Refresh Artwork: ask the server for real art in place "
                             + "of the mosaic below",
                         isBusy: isRefreshing
                     ) {
@@ -208,24 +209,24 @@ struct CollectionHeader: View {
                 }
 
                 if let onEdit {
-                    QuietIconButton(systemName: "pencil", help: "Edit… — rename this collection", action: onEdit)
+                    QuietIconButton(systemName: "pencil", help: "Edit: rename this collection", action: onEdit)
                 }
                 if let onChooseArtwork {
                     QuietIconButton(systemName: "photo.on.rectangle",
-                                    help: "Choose Artwork… — a poster or backdrop, from a provider or one of its titles",
+                                    help: "Choose Artwork: a poster or backdrop, from a provider or one of its titles",
                                     action: onChooseArtwork)
                 }
                 if let onIdentify {
                     QuietIconButton(
                         systemName: "magnifyingglass",
-                        help: "Identify… — choose this collection's film series",
+                        help: "Identify: choose this collection's film series",
                         action: onIdentify
                     )
                 }
                 if let onScan {
                     QuietIconButton(
-                        systemName: "wand.and.stars",
-                        help: "Scan Collection — find its series and fill in its poster, details and films",
+                        systemName: "text.magnifyingglass",
+                        help: "Scan Collection: find its series and fill in its poster, details and films",
                         isBusy: isScanning
                     ) {
                         Task {

@@ -120,7 +120,9 @@ class LumiereSpace : AppSystemActivity() {
         panel(R.id.lumiere_captions, { TheaterCaptions() }) { TheaterPanels.captionSettings() },
         panel(R.id.lumiere_bar, { FilmBar.Panel() }) { TheaterPanels.barSettings() },
         panel(R.id.lumiere_menu, { BarMenu.Panel() }) { clear(BarMenu.WIDTH_M, BarMenu.HEIGHT_M, BarMenu.WIDTH_DP, BarMenu.HEIGHT_DP) },
-        panel(R.id.lumiere_places, { PlacePicker.Panel() }) { clear(PlacePicker.WIDTH_M, PlacePicker.WIDTH_M * 2f / 3f, 900f, 600f) },
+        panel(R.id.lumiere_places, { PlacePicker.Panel() }) { clear(PlacePicker.WIDTH_M, PlacePicker.HEIGHT_M, PlacePicker.WIDTH_DP, PlacePicker.HEIGHT_DP) },
+        panel(R.id.lumiere_glow, { ScreenGlow.Panel() }) { (TheaterStage.current ?: TheaterGeometry.room(1920, 1080)).let { ScreenGlow.settings(it.widthM, it.heightM) } },
+        panel(R.id.lumiere_pause, { PauseCard.Panel() }) { clear(PauseCard.WIDTH_M, PauseCard.HEIGHT_M, PauseCard.WIDTH_DP, PauseCard.HEIGHT_DP) },
     )
 
     override fun onSceneReady() {
@@ -149,14 +151,19 @@ class LumiereSpace : AppSystemActivity() {
                     val inFilm = OpenApp.state?.top is Screen.Player
                     val wasUp = FilmBar.isUp
                     FilmBar.wake()
-                    if (!inFilm || wasUp) Gestures.keysFor(gesture, inFilm).forEach(Remote::deliver)
+                    if (Gestures.delivers(inFilm, wasUp)) Gestures.keysFor(gesture, inFilm).forEach(Remote::deliver)
                 }.onFailure { android.util.Log.w("Lumiere", "gesture", it) }
             }
         }.onFailure { android.util.Log.w("Lumiere", "no hand gestures", it) }
         walls = mruk?.let { RoomWalls(this, it) }
         val sky = Sky { e -> systemManager.findSystem<com.meta.spatial.toolkit.SceneObjectSystem>().getSceneObject(e) }
         theater = TheaterStage(scene, ScreenPlace(this), sky, walls) { window }
+        // A screen on a place's drawn one keeps to it as your head moves, every frame as the picture does (HeadFollow).
+        systemManager.registerSystem(EachFrame { theater?.followHead() })
         FilmLight.enabled = { headset.getBoolean("questFilmLight", true) }
+        Lights.enabled = { headset.getBoolean("questLightsOnPause", true) }
+        ScreenGlow.enabled = { headset.getBoolean("questScreenGlow", true) }
+        PauseCard.twentyFour = { android.text.format.DateFormat.is24HourFormat(this) }
         // Ten times a second: a film starting, its controls coming and going, its end.
         scope.launch {
             while (true) {

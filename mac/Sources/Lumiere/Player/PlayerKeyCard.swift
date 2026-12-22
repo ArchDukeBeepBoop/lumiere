@@ -30,7 +30,7 @@ struct PlayerKeyCard: View {
             + PlayerKeyBinding.display(PlayerKeyBinding.frameForward.key)
         return [
             ("Space", "Play or pause"),
-            ("← →", "Back or forward — hold to scan"),
+            ("← →", "Back or forward. Hold to scan"),
             (frames, "One frame at a time, while paused"),
             ("↑ ↓", "Volume"),
             (PlayerKeyBinding.display(PlayerKeyBinding.fullScreen.key), "Full screen"),

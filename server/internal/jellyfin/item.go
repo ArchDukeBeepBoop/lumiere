@@ -73,13 +73,15 @@ type BaseItem struct {
 
 	// ImageTags' value is a cache key, not a filename: the client caches on it
 	// forever and only refetches when it changes (§7.1).
-	ImageTags               map[string]string `json:"ImageTags"`
-	BackdropImageTags       []string          `json:"BackdropImageTags"`
-	ParentBackdropItemId    string            `json:"ParentBackdropItemId,omitempty"`
-	ParentBackdropImageTags []string          `json:"ParentBackdropImageTags,omitempty"`
-	SeriesPrimaryImageTag   string            `json:"SeriesPrimaryImageTag,omitempty"`
-	ParentLogoItemId        string            `json:"ParentLogoItemId,omitempty"`
-	ParentLogoImageTag      string            `json:"ParentLogoImageTag,omitempty"`
+	ImageTags map[string]string `json:"ImageTags"`
+	// Where the poster came from; see store.PosterSource. Lumiere's own field.
+	LumierePosterSource     string   `json:"LumierePosterSource,omitempty"`
+	BackdropImageTags       []string `json:"BackdropImageTags"`
+	ParentBackdropItemId    string   `json:"ParentBackdropItemId,omitempty"`
+	ParentBackdropImageTags []string `json:"ParentBackdropImageTags,omitempty"`
+	SeriesPrimaryImageTag   string   `json:"SeriesPrimaryImageTag,omitempty"`
+	ParentLogoItemId        string   `json:"ParentLogoItemId,omitempty"`
+	ParentLogoImageTag      string   `json:"ParentLogoImageTag,omitempty"`
 
 	Album       string   `json:"Album,omitempty"`
 	AlbumId     string   `json:"AlbumId,omitempty"`
@@ -91,8 +93,6 @@ type BaseItem struct {
 	MediaSources []MediaSource `json:"MediaSources,omitempty"`
 	MediaStreams []MediaStream `json:"MediaStreams,omitempty"`
 	Chapters     []Chapter     `json:"Chapters,omitempty"`
-	// Scrubbing previews, keyed by media source then width. See media.MakeTrickplay.
-	Trickplay any `json:"Trickplay,omitempty"`
 	// The library (as the client's UserViews names it) the item is in, so a
 	// client without a local catalogue can keep private libraries out of
 	// Continue Watching and search.

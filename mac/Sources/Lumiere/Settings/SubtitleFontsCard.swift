@@ -50,9 +50,7 @@ struct SubtitleFontsCard: View {
             Divider()
             ForEach(families, id: \.self) { Text($0).tag($0) }
         }
-        SettingsNote("Overrides the face named by the style above, and nothing else about "
-              + "it — the outline, size and position stay as the style sets them. As "
-              + "with the style, an ASS or SSA script keeps its own typesetting.")
+        SettingsNote("Replaces the style's font and nothing else. Styled ASS subtitles keep their own.")
 
         if files.isEmpty {
             SettingsNote("No fonts added yet. Lumiere ships three, and any TrueType "
@@ -63,10 +61,7 @@ struct SubtitleFontsCard: View {
             }
         }
 
-        SettingsNote("Fonts are copied into Lumiere rather than referenced, so "
-                   + "tidying up your Downloads folder later cannot quietly change "
-                   + "how subtitles look. A change applies to the next file you "
-                   + "play.")
+        SettingsNote("Fonts are copied into Lumiere, so moving the originals changes nothing. Applies from the next video.")
 
         if let message {
             Text(message)

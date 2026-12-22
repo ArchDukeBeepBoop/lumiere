@@ -33,6 +33,17 @@ extension LibraryRepository {
                     """,
                 arguments: [libraryId]
             )
+            try db.execute(sql: Self.releaseDateSQL + " AND libraryId = ?", arguments: [libraryId])
         }
     }
+
+    /// A show's release date: its premiere, or — 311 shows here had none from the
+    /// server, this season's anime most of all — its first episode's air date.
+    /// They sorted as undated, and in an anime library headed the grid as
+    /// "Release date unknown" (2026-12-19).
+    static let releaseDateSQL = """
+        UPDATE item SET releaseDate = COALESCE(premiereDate,
+            (SELECT min(e.premiereDate) FROM item e WHERE e.seriesId = item.id AND e.type = 'Episode'))
+        WHERE type = 'Series'
+        """
 }

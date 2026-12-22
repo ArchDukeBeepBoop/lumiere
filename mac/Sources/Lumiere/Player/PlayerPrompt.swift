@@ -18,9 +18,9 @@ struct PlayerPrompt: View {
     let onNextEpisode: () -> Void
     /// Whether the picture is moving; the countdown waits while it is not.
     var isPlaying = true
-    /// Watch Credits: true once chosen for this episode, which stops the
-    /// countdown; the next episode then starts only when this one ends.
-    var watchesCredits = false
+    /// Whether this offer runs the countdown — `EndOfEpisodeOffer` decides,
+    /// so the pill and the Up Next stage never both count.
+    var countsDown = false
     var onWatchCredits: (() -> Void)?
 
     @State private var isHovering = false
@@ -29,8 +29,6 @@ struct PlayerPrompt: View {
     /// — the credits — rather than from the end of the file, which made a
     /// season binge sit through every ending in full.
     @State private var countdown: Int?
-    @AppStorage(Preference.playsNextAutomatically.name) private var autoplays
-        = Preference.playsNextAutomatically.defaultValue
 
     var body: some View {
         // No `Spacer` and no outer `HStack` any more. The pill used to push itself
@@ -78,8 +76,10 @@ struct PlayerPrompt: View {
                     ZStack {
                         GlassFill(shape: shape)
                         shape.fill(
+                            // The lamp, as on the Next card's Play: the one
+                                // warm light in the room is what you press.
                             isHovering
-                                ? Theme.PlayerPalette.primaryFill
+                                ? Theme.Palette.accentOnArtwork
                                 : Theme.PlayerPalette.surfaceBottom
                         )
                     }
@@ -114,12 +114,12 @@ struct PlayerPrompt: View {
                     .labelledHelp("Stay for the credits; the next episode starts when this one ends")
             }
         }
-        .task(id: isPlaying) { await countDown() }
+        .task(id: [isPlaying, countsDown]) { await countDown() }
     }
 
     /// Ten seconds, paused while the picture is, then the next episode.
     private func countDown() async {
-        guard autoplays, !watchesCredits, SleepTimer.mode != .afterEpisode, case .nextEpisode = prompt,
+        guard countsDown, SleepTimer.mode != .afterEpisode, case .nextEpisode = prompt,
               !StillWatching.isAsking
         else { countdown = nil; return }
         if countdown == nil { countdown = 10 }
@@ -138,10 +138,10 @@ struct PlayerPrompt: View {
         switch prompt {
         case .skip(let label, _): return label
         case .nextEpisode(let title):
-            if autoplays, StillWatching.isAsking { return "Still watching? Next: \(title)" }
+            if Preference.playsNextAutomatically.value, StillWatching.isAsking { return "Still watching? Next: \(title)" }
             return countdown.map { "Next: \(title) · \($0)" } ?? "Next: \(title)"
         case .resumed(let from):
-            return "Resuming from \(PlayerModel.timecode(from)) — Start Over"
+            return "Resuming from \(Timecode.string(from)) — Start Over"
         }
     }
 

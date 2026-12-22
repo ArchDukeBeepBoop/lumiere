@@ -145,7 +145,7 @@ final class SignInModel {
             if !discovered.isEmpty {
                 let names = discovered.map { "\($0.name) at \($0.displayAddress)" }
                 message += names.count == 1
-                    ? "\n\nFound \(names[0]) on your network — try that instead."
+                    ? "\n\nFound \(names[0]) on your network. Try that instead."
                     : "\n\nFound these on your network: " + names.joined(separator: ", ")
             } else if !isDiscovering {
                 message += "\n\nNothing answered a search of your local network either."

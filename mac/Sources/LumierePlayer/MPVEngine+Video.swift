@@ -52,16 +52,11 @@ extension MPVEngine {
     /// Loud sounds: a gentle compressor with make-up gain, so quiet lines rise
     /// and explosions do not jump.
     public func setAudioFilters(enhanceDialogue: Bool, reduceLoud: Bool) async {
-        commandAsync(["af", "remove", "@dialogue"])
-        commandAsync(["af", "remove", "@quieter"])
-        if enhanceDialogue {
-            commandAsync(["af", "add",
-                          "@dialogue:lavfi=[highpass=f=100,equalizer=f=2200:t=q:w=1.2:g=5]"])
+        let wanted = AudioFilterPlan.wanted(enhanceDialogue: enhanceDialogue, reduceLoud: reduceLoud)
+        for command in AudioFilterPlan.commands(active: activeAudioFilters, wanted: wanted) {
+            commandAsync(command)
         }
-        if reduceLoud {
-            commandAsync(["af", "add",
-                          "@quieter:lavfi=[acompressor=threshold=0.1:ratio=4:attack=20:release=250:makeup=3]"])
-        }
+        activeAudioFilters = wanted
     }
 
     // MARK: - Video geometry
@@ -79,7 +74,7 @@ extension MPVEngine {
         guard handle != nil else { return false }
         let target = url.isFileURL ? url.path : url.absoluteString
         command(["sub-add", target, "select", title, language])
-        reloadTracks()
+        await reloadTracks()
         return true
     }
 
@@ -105,7 +100,7 @@ extension MPVEngine {
         // picture stayed as it was. While flipped, frames are copied back so
         // the filter can work; unflipped, zero-copy returns. The copy costs
         // memory only for the rare file that needs flipping.
-        setProperty("hwdec", filters.isEmpty ? "videotoolbox" : "videotoolbox-copy")
+        setProperty("hwdec", HardwareDecode.mpvValue(softwareFilters: !filters.isEmpty))
         setProperty("vf", filters.joined(separator: ","))
     }
 
@@ -175,25 +170,25 @@ extension MPVEngine {
         get async {
             var stats = PlaybackStatistics(engineName: "mpv")
 
-            stats.videoCodec = stringProperty("video-codec")
-                ?? stringProperty("video-format").map { MediaSummary.normalise(codec: $0) }
-            stats.audioCodec = stringProperty("audio-codec-name")
+            let format = await stringProperty("video-format").map { MediaSummary.normalise(codec: $0) }
+            stats.videoCodec = await stringProperty("video-codec") ?? format
+            stats.audioCodec = await stringProperty("audio-codec-name")
                 .map { MediaSummary.normalise(codec: $0) }
 
-            if let width = intProperty("width"), let height = intProperty("height") {
+            if let width = await intProperty("width"), let height = await intProperty("height") {
                 stats.resolution = "\(width) × \(height)"
             }
-            stats.containerFPS = doubleProperty("container-fps")
-            stats.estimatedFPS = doubleProperty("estimated-vf-fps")
-            stats.droppedFrames = intProperty("frame-drop-count").map(Int.init)
-            stats.videoBitrate = intProperty("video-bitrate").map(Int.init)
-            stats.audioBitrate = intProperty("audio-bitrate").map(Int.init)
-            stats.cacheSeconds = doubleProperty("demuxer-cache-duration")
+            stats.containerFPS = await doubleProperty("container-fps")
+            stats.estimatedFPS = await doubleProperty("estimated-vf-fps")
+            stats.droppedFrames = await intProperty("frame-drop-count").map(Int.init)
+            stats.videoBitrate = await intProperty("video-bitrate").map(Int.init)
+            stats.audioBitrate = await intProperty("audio-bitrate").map(Int.init)
+            stats.cacheSeconds = await doubleProperty("demuxer-cache-duration")
 
             // "no" is mpv's answer when it fell back to software, and reporting
             // that as a hardware decoder would hide the very problem the HUD
             // exists to reveal.
-            let decoder = stringProperty("hwdec-current")
+            let decoder = await stringProperty("hwdec-current")
             stats.hardwareDecoder = (decoder == "no" || decoder?.isEmpty == true) ? nil : decoder
 
             return stats

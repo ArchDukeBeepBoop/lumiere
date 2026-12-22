@@ -28,30 +28,7 @@ struct ComputerRecentList: View {
                         : "Recent files are off in Settings › On This Computer."
                 )
             } else {
-                ComputerGroup {
-                    ForEach(Array(recents.prefix(12).enumerated()), id: \.element) { index, url in
-                        if index > 0 { Divider().padding(.leading, 52) }
-                        ComputerRow(
-                            icon: Self.icon(for: url),
-                            title: Self.title(for: url),
-                            detail: Self.detail(for: url),
-                            isMissing: url.isFileURL && !FileManager.default.fileExists(atPath: url.path),
-                            previewURL: url.isFileURL && !url.hasDirectoryPath ? url : nil,
-                            action: { open(url) }
-                        )
-                        .contextMenu {
-                            if url.isFileURL {
-                                Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([url]) }
-                            } else {
-                                Button("Copy Address") {
-                                    NSPasteboard.general.clearContents()
-                                    NSPasteboard.general.setString(url.absoluteString, forType: .string)
-                                }
-                            }
-                            Button("Remove from Recent") { OpenRecents.forget(url) }
-                        }
-                    }
-                }
+                ComputerRecentTable(recents: recents, open: open)
             }
         }
     }
@@ -148,7 +125,7 @@ struct ComputerRow: View {
                 VStack(alignment: .leading, spacing: Theme.Space.xxs) {
                     Text(title).font(Theme.Font.cardTitleLarge).lineLimit(1)
                         .foregroundStyle(isMissing ? Theme.Palette.textMuted : Theme.Palette.textPrimary)
-                    Text(isMissing ? "Not found — is its drive connected?" : detail)
+                    Text(isMissing ? "Not found. Is its drive connected?" : detail)
                         .font(Theme.Font.caption).lineLimit(1).truncationMode(.middle)
                         .foregroundStyle(Theme.Palette.textSecondary)
                 }

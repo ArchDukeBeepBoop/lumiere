@@ -69,12 +69,7 @@ struct CollectionSeriesSheet: View {
     private func row(_ c: DiscoveredCollection) -> some View {
         let held = roomHeld(c)
         return HStack(alignment: .top, spacing: Theme.Space.md) {
-            AsyncImage(url: c.poster.flatMap(URL.init(string:))) { image in
-                image.resizable().scaledToFill()
-            } placeholder: {
-                Theme.Palette.surface
-            }
-            .frame(width: 64, height: 96)
+            PreviewImage(url: c.poster.flatMap(URL.init(string:)), width: 64, height: 96)
             .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.control, style: .continuous))
             VStack(alignment: .leading, spacing: 4) {
                 Text(c.name).font(Theme.Font.cardTitleLarge)

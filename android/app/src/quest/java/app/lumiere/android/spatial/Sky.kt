@@ -9,6 +9,7 @@ import com.meta.spatial.toolkit.Material
 import com.meta.spatial.toolkit.Mesh
 import com.meta.spatial.toolkit.MeshCollision
 import com.meta.spatial.toolkit.Transform
+import com.meta.spatial.toolkit.Visible
 
 /**
  * The picture round you in a place: the SDK's skybox, unlit, a sphere far
@@ -27,6 +28,10 @@ class Sky(private val sceneObjects: (Entity) -> java.util.concurrent.Completable
     private var level = 1f
     private var tint: FilmLight.Rgb? = null
     private var applied: Triple<Float, Float, Float>? = null
+    /** The pictures shown from now are a pair, one per eye, the left above the right (Place.stereo); set by the stage. */
+    var stereo = false
+    /** Tipped up this many degrees with you when you lean back (Recline), so a place's own screen stays behind the film's. */
+    var tip = 0f
 
     /** [picture] (a drawable) round you, its middle ahead along [yaw] radians, at [brightness]; none for null. */
     fun show(picture: Int?, yaw: Float, brightness: Float = 1f) {
@@ -38,7 +43,20 @@ class Sky(private val sceneObjects: (Entity) -> java.util.concurrent.Completable
                 Mesh("mesh://skybox".toUri(), hittable = MeshCollision.NoCollision),
                 Material().apply { baseTextureAndroidResourceId = picture; unlit = true },
                 Transform(Pose(Vector3(0f), facing(yaw))),
+                // A pair stays hidden until it's split, or for a moment you'd see both halves at once.
+                Visible(!stereo),
             ))
+            // A pair: each eye its own half, as a 3D film's frame is split (StereoMode.UpDown: the left eye the upper).
+            if (picture != null && stereo) sky?.let { e ->
+                val made = sceneObjects(e)
+                // Never left hidden: with nothing to wait on it shows at once, split or not.
+                if (made == null) { android.util.Log.w("Lumiere", "sky stereo: no scene object"); e.setComponent(Visible(true)) }
+                else made.thenAccept { obj ->
+                    runCatching { obj.mesh?.materials?.forEach { it.setStereoMode(com.meta.spatial.runtime.StereoMode.UpDown) } }
+                        .onFailure { android.util.Log.w("Lumiere", "sky stereo", it) }
+                    runCatching { if (sky == e) e.setComponent(Visible(true)) }
+                }
+            }
             level = 1f
             applied = null
             tint = null
@@ -72,6 +90,10 @@ class Sky(private val sceneObjects: (Entity) -> java.util.concurrent.Completable
      * half round about the up axis as well, its middle is ahead of you.
      * Quaternion is (w, x, y, z): w first (HANDOVER §3).
      */
-    private fun facing(yaw: Float): Quaternion =
-        Quaternion.fromDirection(Vector3(kotlin.math.sin(yaw), 0f, kotlin.math.cos(yaw))) * Quaternion(0f, 0f, 1f, 0f)
+    private fun facing(yaw: Float): Quaternion {
+        val up = Math.toRadians(tip.toDouble())
+        val level = kotlin.math.cos(up).toFloat()
+        return Quaternion.fromDirection(Vector3(kotlin.math.sin(yaw) * level, kotlin.math.sin(up).toFloat(), kotlin.math.cos(yaw) * level)) *
+            Quaternion(0f, 0f, 1f, 0f)
+    }
 }

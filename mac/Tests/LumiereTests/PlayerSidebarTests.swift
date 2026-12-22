@@ -9,11 +9,24 @@ import LumiereKit
 @MainActor
 func registerPlayerSidebarTests(_ t: TestRunner) {
 
+    // One fixed name, cleared on every use. A new name per test left a
+    // preferences file behind each time: 675 of them in ~/Library/Preferences.
     func scratchDefaults() -> UserDefaults {
-        let name = "lumiere-tests-\(UUID().uuidString)"
+        let name = "lumiere-tests-scratch"
         let defaults = UserDefaults(suiteName: name)!
         defaults.removePersistentDomain(forName: name)
         return defaults
+    }
+
+    t.suite("Scratch preferences") { t in
+        t.test("regression: every test reuses one scratch domain instead of leaving a file each") {
+            // A fresh name per test left 675 preferences files behind.
+            let first = scratchDefaults()
+            first.set(1, forKey: "probe")
+            let second = scratchDefaults()
+            t.expectNil(second.object(forKey: "probe"))
+            t.expectNil(first.object(forKey: "probe"), "the scratch domains were different ones")
+        }
     }
 
     t.suite("Show presets") { t in
@@ -125,10 +138,15 @@ func registerSubtitleMatcherTests(_ t: TestRunner) {
 @MainActor
 func registerAccentThemeTests(_ t: TestRunner) {
     t.suite("Accent colour") { t in
-        t.test("prism, the default, leaves every colour as it is") {
-            UserDefaults.standard.removeObject(forKey: AccentTheme.storageKey)
-            t.expectEqual(AccentTheme.current, .prism)
+        // The default became the lamp (IDENTITY.md §10); Indigo, chosen, still changes nothing.
+        t.test("indigo leaves every colour as it is; the lamp, the default, stands down where told") {
+            UserDefaults.standard.set(AccentTheme.prism.rawValue, forKey: AccentTheme.storageKey)
             t.expectEqual(AccentTheme.map(0x9296FF), 0x9296FF)
+            t.expectEqual(AccentTheme.map(0x123456), 0x123456)
+            UserDefaults.standard.removeObject(forKey: AccentTheme.storageKey)
+            t.expectEqual(AccentTheme.current, .lamp)
+            t.expectEqual(AccentTheme.map(0x9296FF), 0xF0B25C)
+            t.expectEqual(AccentTheme.map(0x9296FF, lampAllowed: false), 0x9296FF)
             t.expectEqual(AccentTheme.map(0x123456), 0x123456)
         }
         t.test("another accent replaces only the accent family") {

@@ -76,9 +76,7 @@ struct EditTrackSheet: View {
             field("Title", $name)
             field("Album", $album)
             field("Album artist", $albumArtist)
-            SettingsNote("What groups the album on an artist page. A compilation "
-                       + "tagged with a different album artist per track arrives as "
-                       + "a dozen one-track albums — this is the field that fixes it.")
+            SettingsNote("Groups albums on an artist page. Set one name to join a compilation that arrived as one-track albums.")
 
             field("Artists", $artists)
             SettingsNote("Performers on this track, separated by semicolons. A guest "
@@ -106,9 +104,7 @@ struct EditTrackSheet: View {
                     .scrollContentBackground(.hidden)
                     .padding(Theme.Space.xs)
                     .background(Theme.Palette.surfaceRaised, in: .rect(cornerRadius: Theme.Radius.control))
-                SettingsNote("Paste in lyrics you already have. Lumiere does not fetch "
-                           + "them — they go to the server as a file beside the track, "
-                           + "so every client sees them.")
+                SettingsNote("Paste lyrics you have. They're saved beside the track on the server, so every app sees them.")
             } else {
                 SettingsNote("This server has no lyrics endpoint. It arrived in "
                            + "a current server; on an older one the tags above still "

@@ -28,17 +28,25 @@ extension Color {
         Color(nsColor: NSColor(name: nil) { appearance in
             let isDark = appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
             // The accent chosen in Settings › Look. See `AccentTheme`.
-            let light = AccentTheme.map(light), dark = AccentTheme.map(dark)
+            let lampAllowed = !RoomTheme.isOn && !PaperTheme.isOn
+            let light = AccentTheme.map(light, lampAllowed: lampAllowed)
+            let dark = AccentTheme.map(dark, lampAllowed: lampAllowed)
             // The private room: the dark values, drained of colour. See RoomTheme.
             if RoomTheme.isOn {
-                return NSColor(hex: RoomTheme.map(dark), alpha: darkOpacity)
+                let hex = BlackTheme.isOn ? BlackTheme.inRoom(dark, room: RoomTheme.map) : RoomTheme.map(dark)
+                return NSColor(hex: hex, alpha: darkOpacity)
             }
             // Paper is a light theme; its values stand in for the light ones.
             if PaperTheme.isOn {
                 return NSColor(hex: PaperTheme.map(light), alpha: lightOpacity)
             }
+            // Black is a dark theme on true black. See `BlackTheme`.
+            if BlackTheme.isOn {
+                return NSColor(hex: BlackTheme.map(dark), alpha: darkOpacity)
+            }
+            // The cinema, unless Navy was chosen. See `CinemaTheme`.
             return NSColor(
-                hex: isDark ? dark : light,
+                hex: isDark ? CinemaTheme.dark(dark) : CinemaTheme.light(light),
                 alpha: isDark ? darkOpacity : lightOpacity
             )
         })
@@ -73,6 +81,6 @@ extension Color {
     /// video or artwork, which are dark whatever the system says. Follows the
     /// choice in Settings › Look. See `AccentTheme`.
     static let fixedAccent = Color(nsColor: NSColor(name: nil) { _ in
-        NSColor(hex: ArtworkAccent.hex ?? AccentTheme.map(0x9296FF), alpha: 1)
+        NSColor(hex: ArtworkAccent.hex ?? AccentTheme.map(0x9296FF, lampAllowed: !RoomTheme.isOn), alpha: 1)
     })
 }

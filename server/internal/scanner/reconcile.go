@@ -67,10 +67,10 @@ func (s *Scanner) reconcile(libraryID string, known, seen map[string]bool, resul
 			continue
 		}
 		if err := s.adoptMove(id, file); err != nil {
-			s.Log.Info("scan: could not record move", "from", path, "to", file.Path, "error", err)
+			s.Log.Info("scan: could not record move", "item", id, "error", err)
 			continue
 		}
-		s.Log.Info("scan: moved", "from", path, "to", file.Path)
+		s.Log.Info("scan: moved", "item", id)
 		result.Moved++
 		result.Added--
 	}

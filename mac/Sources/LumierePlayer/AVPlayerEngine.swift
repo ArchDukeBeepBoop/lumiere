@@ -69,6 +69,7 @@ public final class AVPlayerEngine: NSObject, PlayerEngine {
               let group = try? await item.asset.loadMediaSelectionGroup(for: characteristic) else {
             return []
         }
+        let current = item.currentMediaSelection.selectedMediaOption(in: group)
         return group.options.enumerated().map { index, option in
             MediaTrack(
                 id: index,
@@ -77,7 +78,8 @@ public final class AVPlayerEngine: NSObject, PlayerEngine {
                 codec: nil,
                 channels: nil,
                 isDefault: index == 0,
-                isForced: option.hasMediaCharacteristic(.containsOnlyForcedSubtitles)
+                isForced: option.hasMediaCharacteristic(.containsOnlyForcedSubtitles),
+                isSelected: option == current
             )
         }
     }

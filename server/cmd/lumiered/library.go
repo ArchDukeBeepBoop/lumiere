@@ -2,6 +2,7 @@ package main
 
 import (
 	"log/slog"
+	"lumiere-server/internal/background"
 	"net/http"
 	"os"
 	"os/signal"
@@ -28,8 +29,10 @@ func outliveTheController() { signal.Ignore(syscall.SIGPIPE) }
 // The order is the point. Old backups move out first, so they count as
 // evidence; the check runs before store.Open, which would otherwise create
 // an empty database in the lost one's place; and the emptied-file check runs
-// after, for the file an older server already made. A refusal exits with
-// store.ExitLibraryMissing so the menu can offer Restore or Start Fresh.
+// after, for the file an older server already made. A refusal is written to
+// cfg.Refusal for the menu, which offers Restore or Start Fresh, and exits 0:
+// launchd restarts a job that exits non-zero, and a refusal retried every ten
+// seconds is not a refusal. See refuse.
 func openLibrary(cfg *config.Config, log *slog.Logger) *store.Store {
 	log.Info("starting", "commit", commit, "pid", os.Getpid(), "parent", os.Getppid())
 	if moved, err := store.MoveOldBackups(cfg.DataDir, cfg.BackupDir); err != nil {
@@ -42,8 +45,7 @@ func openLibrary(cfg *config.Config, log *slog.Logger) *store.Store {
 		log.Warn("starting with a new library, as asked")
 		store.ForgetWitness(cfg.Witness)
 	} else if err := store.CheckLibraryPresent(cfg.DataDir, cfg.Witness, places); err != nil {
-		log.Error(err.Error())
-		os.Exit(store.ExitLibraryMissing)
+		refuse(cfg, log, err, nil)
 	}
 
 	db, err := store.Open(cfg.DataDir)
@@ -53,11 +55,10 @@ func openLibrary(cfg *config.Config, log *slog.Logger) *store.Store {
 	}
 	if !cfg.StartFresh {
 		if err := db.CheckNotEmptied(cfg.DataDir, cfg.Witness); err != nil {
-			log.Error(err.Error())
-			db.Close()
-			os.Exit(store.ExitLibraryMissing)
+			refuse(cfg, log, err, db)
 		}
 	}
+	os.Remove(cfg.Refusal) // a library opened: nothing is refused now
 	db.KeepBackedUp(places, log)
 	useCacheFolder(db, cfg, log)
 	return db
@@ -72,11 +73,11 @@ func keepWitness(db *store.Store, cfg config.Config, serverID string, log *slog.
 		}
 	}
 	record()
-	go func() {
-		for range time.Tick(6 * time.Hour) {
+	background.Go("witness", func() {
+		for background.Sleep(6 * time.Hour) {
 			record()
 		}
-	}()
+	})
 }
 
 // live is GET /health/live: the process can answer, nothing more. No lock,
@@ -86,4 +87,17 @@ func keepWitness(db *store.Store, cfg config.Config, serverID string, log *slog.
 func live(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// refuse records why the server will not start and exits — successfully, so
+// launchd leaves it stopped until the person chooses Restore or Start Fresh.
+func refuse(cfg *config.Config, log *slog.Logger, why error, db *store.Store) {
+	log.Error(why.Error())
+	if err := store.WriteRefusal(cfg.Refusal, why); err != nil {
+		log.Warn("could not record the refusal", "error", err)
+	}
+	if db != nil {
+		db.Close()
+	}
+	os.Exit(0)
 }

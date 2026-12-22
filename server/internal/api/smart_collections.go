@@ -3,6 +3,7 @@ package api
 import (
 	"encoding/json"
 	"io"
+	"lumiere-server/internal/background"
 	"net/http"
 	"strings"
 	"time"
@@ -40,7 +41,13 @@ func (h CollectionSuggestHandler) SmartList(w http.ResponseWriter, r *http.Reque
 		Count    int
 	}
 	var out []entry
+	// Each room lists its own: a private collection's name is not shown
+	// outside the room, and the room does not list the rest.
+	inRoom := r.URL.Query().Get("Room") == "private"
 	for id, rules := range h.Store.SmartCollections() {
+		if h.Store.ItemValue(id, "room:private") == "1" != inRoom {
+			continue
+		}
 		var name string
 		var count int
 		h.Store.DB.QueryRow(`SELECT name FROM item WHERE id = ?`, id).Scan(&name)
@@ -90,6 +97,12 @@ func (h CollectionSuggestHandler) SmartSave(w http.ResponseWriter, r *http.Reque
 		writeJSON(w, http.StatusBadRequest, errorBody{err.Error()})
 		return
 	}
+	// Made in the room, kept in the room: without a rule naming one of its
+	// libraries the collection would land in the Collections library, outside.
+	if r.URL.Query().Get("Room") == "private" && h.smartRoom(body.Rules) == "" {
+		writeJSON(w, http.StatusBadRequest, errorBody{"in the private room, add a rule naming one of its libraries"})
+		return
+	}
 	raw, _ := json.Marshal(body.Rules)
 	id := body.Id
 	if id == "" {
@@ -131,9 +144,11 @@ func (h CollectionSuggestHandler) smartRoom(rules store.SmartRules) string {
 // cheap queries, so a title added, watched or rated shows up where it now
 // belongs without anyone pressing anything.
 func (h CollectionSuggestHandler) KeepSmartFresh() {
-	go func() {
+	background.Go("smart collections", func() {
 		for {
-			time.Sleep(10 * time.Minute)
+			if !background.Sleep(10 * time.Minute) {
+				return
+			}
 			private := h.privateFolders()
 			for id, rules := range h.Store.SmartCollections() {
 				members, err := h.Store.SmartMembers(rules, private)
@@ -147,5 +162,5 @@ func (h CollectionSuggestHandler) KeepSmartFresh() {
 				}
 			}
 		}
-	}()
+	})
 }

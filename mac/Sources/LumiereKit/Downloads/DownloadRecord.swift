@@ -93,11 +93,14 @@ public enum DownloadError: LocalizedError {
     /// the server sent something no Jellyfin server should, and that is worth
     /// saying rather than swallowing.
     case unusableItemId(String)
+    case notEnoughSpace
 
     public var errorDescription: String? {
         switch self {
         case .unusableItemId:
             return "The server gave this item an id Lumiere will not write to disk."
+        case .notEnoughSpace:
+            return "Not enough space on this Mac — Lumiere keeps 5 GB free. Make room, then retry."
         }
     }
 }

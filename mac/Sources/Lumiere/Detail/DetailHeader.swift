@@ -16,7 +16,6 @@ struct DetailHeader: View {
     @Environment(\.displayScale) private var scale
     @Environment(\.folderLibraryIds) private var folderLibraryIds
     @Environment(\.animeLibraryIds) private var animeLibraryIds
-    @AppStorage("titleStyle") private var titleStyle: TitleStyle = .metadataTitle
     @State private var isHoveringPlay = false
 
     /// Taller now that the poster no longer sits beside the text. Infuse leads a
@@ -116,10 +115,9 @@ struct DetailHeader: View {
                     alignment: .leading
                 )
         } else {
-            Text(FolderTitle.title(
-                for: entry, style: titleStyle, folderLibraryIds: folderLibraryIds
-            ))
+            Text(HeadingTitle.title(for: entry, folderLibraryIds: folderLibraryIds))
                 .font(Theme.Font.detailTitle)
+                .textCase(.uppercase)
                 .foregroundStyle(Theme.Palette.onArtworkText)
                 .lineLimit(3)
                 .minimumScaleFactor(0.6)

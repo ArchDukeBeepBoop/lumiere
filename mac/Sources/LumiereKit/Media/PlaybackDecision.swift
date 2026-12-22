@@ -244,31 +244,12 @@ public enum PlaybackPlanner {
         case "h264", "avc":
             return true
         case "hevc", "h265":
-            // HEVC always goes to mpv, whatever this machine can decode.
+            // HEVC always goes to mpv.
             //
-            // Not a decoder limitation — a container one, and an invisible one.
-            // AVFoundation accepts HEVC in MP4 only when the sample entry is
-            // `hvc1`, which carries its parameter sets in the sample description.
-            // The other legal spelling, `hev1`, carries them in-band, and
-            // AVFoundation refuses it outright: measured on a real file from this
-            // library, `Veep - 1x08 - Tears.mp4` reports `isPlayable = false`,
-            // `isDecodable = false`, and image generation fails, while its AAC
-            // track decodes perfectly. That is precisely the reported symptom —
-            // sound, controls and a clock, and no picture.
-            //
-            // The reason this cannot be decided per file is that nothing tells us
-            // which spelling it is. Jellyfin sends no `CodecTag` on a MediaStream
-            // — null on all 574 cached streams here, MP4 and MKV alike — and no
-            // profile string either, so the tag is knowable only by reading the
-            // file's own boxes, which a client streaming over HTTP cannot do
-            // before it has to choose an engine.
-            //
-            // So the choice is between an engine that plays every HEVC file and
-            // one that plays some of them and shows a black window for the rest
-            // with nothing said. mpv decodes HEVC through the same VideoToolbox
-            // hardware, so the cost is not performance: it is Picture in Picture,
-            // which is AVPlayer's alone. A missing PiP button is a feature you can
-            // see is absent. A missing picture is a bug you cannot explain.
+            // AVFoundation plays HEVC in MP4 only when the sample entry is `hvc1`. The
+            // other legal spelling, `hev1`, gives sound and no picture. The server sends no
+            // codec tag, so the two can't be told apart before an engine is chosen. mpv
+            // uses the same hardware decoder; the cost is AVPlayer's Picture in Picture.
             return false
         case "av1":
             // Software AV1 through AVFoundation is not a real option at 4K.

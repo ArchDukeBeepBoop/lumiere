@@ -2,6 +2,7 @@ package api
 
 import (
 	"encoding/json"
+	"lumiere-server/internal/logsafe"
 	"net/http"
 	"strings"
 
@@ -47,6 +48,10 @@ func (h PrivateHandler) saveList(w http.ResponseWriter, r *http.Request, key str
 	if err := h.Store.SetMeta(key, strings.Join(body.Libraries, ",")); err != nil {
 		writeJSON(w, http.StatusInternalServerError, errorBody{"could not save"})
 		return
+	}
+	if key == metaPrivateLibraries {
+		logsafe.SetPrivateRoots(h.Store.PrivateRoots())
+		logsafe.SetPrivateNames(h.Store.PrivateLibraryNames())
 	}
 	w.WriteHeader(http.StatusNoContent)
 }

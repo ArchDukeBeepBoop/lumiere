@@ -5,6 +5,20 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class TheaterGeometryTest {
+    // A PGS line 600 px wide on a 1920 px film was drawn across 0.8 of the strip: 2.3 times its size, its top cut off.
+    @Test fun `regression - a picture subtitle is drawn at its own size, not stretched across the strip`() {
+        val line = 600f / 1920f
+        assertEquals(line / TheaterGeometry.CAPTIONS_SHARE, CaptionStyle.pictureWidth(line), 1e-4f)
+        // As wide as the film, it fills the strip and no more; unknown (Cue.DIMEN_UNSET), the old share.
+        assertEquals(1f, CaptionStyle.pictureWidth(1f), 0f)
+        assertEquals(0.8f, CaptionStyle.pictureWidth(-Float.MAX_VALUE), 0f)
+        // Two lines of it, in the strip's height: the strip is 2.6 lines of 1.8° under the film's foot.
+        val spec = TheaterGeometry.sized(5.5f, 1920, 1080, 5.3f)
+        val c = TheaterGeometry.captions(spec)
+        val picture = c.widthM * CaptionStyle.pictureWidth(0.5f) / (1000f / 150f)
+        assertTrue("a two-line PGS ${picture} m in a ${c.heightM} m strip", picture <= c.heightM)
+    }
+
     @Test fun aSizeIsAShareOfYourView() {
         val s = TheaterGeometry.room(1920, 1080)
         // Everyone starts at 45° across: at 3 m about 2.5 m wide, a big TV rather than a wall of picture.

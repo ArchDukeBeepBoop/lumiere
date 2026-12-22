@@ -106,16 +106,19 @@ fun HomeScreen(state: AppState, refreshKey: Int) {
         val result = runCatching {
             coroutineScope {
                 val resume = async { server.resume(session.userId) }
-                val watched = async { runCatching { server.watchedLately(session.userId) }.getOrDefault(emptyList()) }
+                // No answer is not an empty answer: a row whose request failed keeps what it showed (Kept).
+                val before = rows
+                val watched = async { runCatching { server.watchedLately(session.userId) }.getOrNull() }
                 val next = async { server.nextUp(session.userId) }
                 runCatching { server.privateLibraries() }.onSuccess { state.macPrivate = it }
                 val all = server.views(session.userId)
                 state.views = all
                 val views = all.filter { it.collectionType != "boxsets" && it.collectionType != "playlists" }
                 val latest = views.filter { it.collectionType != "music" }
-                    .map { v -> async { v to runCatching { server.latest(session.userId, v.id) }
-                    .getOrDefault(emptyList()) } }
-                HomeRows(state.ledger.apply(resume.await()), next.await(), views, latest.map { it.await() }, watched.await())
+                    .map { v -> async { v to Kept.orOld(runCatching { server.latest(session.userId, v.id) }.getOrNull(),
+                        before?.latest?.firstOrNull { it.first.id == v.id }?.second) } }
+                HomeRows(state.ledger.apply(resume.await()), next.await(), views, latest.map { it.await() },
+                    Kept.orOld(watched.await(), before?.watched))
             }
         }.onSuccess {
             rows = it; error = null
@@ -221,3 +224,12 @@ private fun HomeRows.toTv(state: AppState): TvRows = TvRows(
         items.filter { it.id !in state.settings.notInterested && it.seriesId !in state.settings.notInterested } },
     libraries = state.visibleViews(views),
 )
+
+/**
+ * No answer is not an empty answer. A request that failed or timed out ([answer] null) leaves
+ * the row showing what it had; only a real answer, empty included, replaces it. The Mac's Up Next
+ * once shrank to one title on a slow reply, and Home's rows here emptied the same way. Pure, so it's tested.
+ */
+object Kept {
+    fun <T> orOld(answer: List<T>?, old: List<T>?): List<T> = answer ?: old.orEmpty()
+}

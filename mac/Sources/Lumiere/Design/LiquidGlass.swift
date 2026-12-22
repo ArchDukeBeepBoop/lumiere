@@ -1,10 +1,10 @@
 import SwiftUI
 import LumiereKit
 
-/// How the app's chrome is drawn: solid-ish frosted panels, or Liquid Glass.
+/// How floating controls and panels are drawn: frosted, or Liquid Glass.
 ///
-/// Chrome only — the navigation bar, banners, the player's controls and panels,
-/// the strip chevrons. Never a poster or a thumbnail: a blur samples what is
+/// The player's controls and panels, sheets, the strip chevrons. Never a bar or
+/// the sidebar: those are solid, see `barSurface`. Never a poster or a thumbnail: a blur samples what is
 /// behind it every frame it is on screen, and a shelf of two hundred cards each
 /// sampling its own backdrop is the cost this app exists to avoid. A dozen
 /// chrome surfaces is a cost the window server absorbs without noticing.
@@ -90,46 +90,17 @@ extension View {
     }
 }
 
-/// The navigation bar in the chosen style: a floating rounded pane of glass,
-/// or the flat frosted strip with a rule under it.
-struct ChromeBar: ViewModifier {
-    @AppStorage(ChromeStyle.storageKey) private var style = ChromeStyle.liquid
-
-    func body(content: Content) -> some View {
-        if style == .liquid {
-            let shape = RoundedRectangle(cornerRadius: Theme.Radius.glassCard, style: .continuous)
-            content
-                .background {
-                    GlassFill(shape: shape, material: .ultraThinMaterial)
-                        // One soft shadow, on one surface: what lifts the pane
-                        // off the page. Cheap at this count; never on cards.
-                        .shadow(color: .black.opacity(0.18), radius: 12, y: 4)
-                }
-                .padding(.horizontal, Theme.Space.md)
-                .padding(.top, Theme.Space.xs)
-                .padding(.bottom, Theme.Space.sm)
-        } else {
-            content
-                .background(Theme.Palette.chrome.opacity(0.92))
-                .overlay(alignment: .bottom) {
-                    Rectangle().fill(Theme.Palette.border).frame(height: 1)
-                }
-        }
-    }
-}
-
 /// The Settings row for `ChromeStyle`.
 struct ChromeStylePicker: View {
     @AppStorage(ChromeStyle.storageKey) private var style = ChromeStyle.liquid
 
     var body: some View {
-        Picker("Controls and bars", selection: $style) {
+        Picker("Controls and panels", selection: $style) {
             ForEach(ChromeStyle.allCases) { Text($0.title).tag($0) }
         }
         Text(style == .liquid
-             ? "A floating glass bar, and glass on banners and player controls — never "
-               + "on posters, so it costs nothing you would notice."
-             : "Plain frosted panels, as before.")
+             ? "Glass on player controls and panels. Bars, the sidebar and posters are always solid."
+             : "Plain frosted controls and panels. Bars and the sidebar are always solid.")
             .font(Theme.Font.caption)
             .foregroundStyle(Theme.Palette.textMuted)
             .fixedSize(horizontal: false, vertical: true)
@@ -144,6 +115,21 @@ struct ThemePicker: View {
         Picker("Theme", selection: $theme) {
             Text("Standard").tag("standard")
             Text("Paper").tag(PaperTheme.paper)
+            Text("Black").tag(BlackTheme.black)
+            Text("Navy").tag(CinemaTheme.navy)
+        }
+        if theme == CinemaTheme.navy {
+            Text("The dark navy Lumiere had before its warm black, with grey text in light mode.")
+                .font(Theme.Font.caption)
+                .foregroundStyle(Theme.Palette.textMuted)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        if theme == BlackTheme.black {
+            Text("True black behind everything, for OLED screens: always dark and never "
+               + "see-through. Posters and the player are unchanged.")
+                .font(Theme.Font.caption)
+                .foregroundStyle(Theme.Palette.textMuted)
+                .fixedSize(horizontal: false, vertical: true)
         }
         if theme == PaperTheme.paper {
             PaperGrainSlider()

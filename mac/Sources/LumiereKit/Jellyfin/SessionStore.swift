@@ -24,7 +24,12 @@ public enum SessionStore {
               let token = TokenStore.value(account: session.serverId) else {
             return nil
         }
-        return JellyfinClient(session: session, token: token)
+        // A server on this Mac is reached at 127.0.0.1. See `LocalServerRoute`.
+        let routed = LocalServerRoute.routed(session, localServerId: LocalServerRoute.witnessedServerId())
+        if routed.serverURL != session.serverURL {
+            Diagnostics.log("[launch] the server on this Mac: reached at \(routed.serverURL.host ?? "?")")
+        }
+        return JellyfinClient(session: routed, token: token)
     }
 
     public static func clear() {

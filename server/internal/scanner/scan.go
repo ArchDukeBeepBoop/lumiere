@@ -215,8 +215,11 @@ func (s *Scanner) insert(libraryID, root string, file Found, result *Result) err
 	if probe.DurationSeconds > 0 {
 		ticks = int64(probe.DurationSeconds * 10_000_000)
 	}
-	var season, episode any
+	var season, episode, seasonID any
 	if file.Layout.Kind == KindEpisode {
+		// The season it sits in, linked now: seasons are listed by season_id,
+		// and leaving it to the seat repair hid every new episode until then.
+		seasonID = nullString(parentID)
 		if file.Layout.Season >= 0 {
 			season = file.Layout.Season
 		}
@@ -227,13 +230,13 @@ func (s *Scanner) insert(libraryID, root string, file Found, result *Result) err
 
 	res, err := tx.Exec(`
 		INSERT INTO item (
-			id, type, name, sort_name, library_id, parent_id, series_id,
+			id, type, name, sort_name, library_id, parent_id, series_id, season_id,
 			parent_index_number, index_number, path, size, runtime_ticks,
 			container, total_bitrate, production_year, extra_type, is_folder, date_created
-		) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,0,?)
+		) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,0,?)
 		ON CONFLICT DO NOTHING`,
 		id, itemType, name, name, libraryID,
-		nullString(parentID), nullString(seriesID),
+		nullString(parentID), nullString(seriesID), seasonID,
 		season, episode, file.Path, file.Size, ticks,
 		nullString(probe.Container), nullInt(probe.Bitrate),
 		nullInt64(int64(file.Layout.Year)),

@@ -28,11 +28,15 @@ from envkit import _mesh_object  # noqa: E402,F401
 import bmesh  # noqa: E402
 from mathutils import Vector, Matrix  # noqa: E402
 from cinema import rod, shifted  # noqa: E402
+from finishes import planks, wood, plaster, uv_box, leather, fabric, brass, glaze, grade  # noqa: E402
+from finishes import timber, ledgestone, charred, flames, wool_rug  # noqa: E402
+from plants import fiddle_fig, leaf_material  # noqa: E402
 
 SCREEN_W = 5.5
 SCREEN_H = SCREEN_W * 9 / 16
 SCREEN_MID = 1.72
 SCREEN_BOTTOM = SCREEN_MID - SCREEN_H / 2
+SCREEN_FACE = 0.005         # the screen's face, 5 mm proud of the battens'
 HALF = 4.6                  # side walls' faces
 BACK = -9.4                 # the back wall's face (the farthest sofa is 5.3 m out, its back 0.8 behind you)
 CEILING = 4.4
@@ -51,29 +55,43 @@ DUSK = (0.45, 0.58, 1.0)
 
 def materials():
     M = {}
-    M["oak"] = textured("oak", (0.42, 0.27, 0.15), (0.30, 0.18, 0.09), "wood", scale=1.4, rough=0.5)
-    M["batten"] = textured("batten", (0.11, 0.07, 0.045), (0.07, 0.042, 0.026), "wood", scale=2.0, rough=0.6)
-    M["walnut"] = textured("walnut", (0.16, 0.085, 0.045), (0.09, 0.045, 0.022), "wood", scale=1.2, rough=0.45)
-    M["beam"] = textured("beam", (0.30, 0.19, 0.11), (0.20, 0.12, 0.06), "wood", scale=0.8, rough=0.6)
-    M["plaster"] = textured("plaster", (0.46, 0.40, 0.33), (0.40, 0.35, 0.29), "cloth", scale=2, rough=0.9)
-    M["stone"] = textured("stone", (0.36, 0.33, 0.29), (0.18, 0.16, 0.14), "carpet", scale=2.2, rough=0.9, bump=0.3)
+    M["oak"] = planks("oak", (0.50, 0.33, 0.18), (0.28, 0.17, 0.08), gloss=0.18)
+    M["batten"] = wood("batten", (0.12, 0.075, 0.045), (0.05, 0.03, 0.018), scale=2.0, gloss=0.25)
+    M["walnut"] = wood("walnut", (0.17, 0.09, 0.045), (0.06, 0.03, 0.014), scale=1.2, gloss=0.6)
+    # Oiled timber, matte, its figure streaked the way each piece runs: beams across the room (x),
+    # the ridge, mantel, sill and head along it, the piers up; a boarded ceiling between the beams.
+    beam = ((0.34, 0.21, 0.115), (0.22, 0.13, 0.07))
+    M["beam"] = timber("beam", *beam, grain='X', rough=0.6)
+    M["ridge"] = timber("ridge", *beam, grain='Y', rough=0.6)
+    M["pier"] = timber("pier", *beam, grain='Z', rough=0.6)
+    M["ceiling"] = timber("ceiling", (0.19, 0.115, 0.065), (0.11, 0.065, 0.035), grain='Y', rough=0.7, boards=0.13)
+    M["plaster"] = plaster("plaster", (0.45, 0.39, 0.32))
+    M["stone"] = ledgestone("stone", (0.46, 0.41, 0.34), (0.22, 0.20, 0.18), (0.03, 0.027, 0.024))
     M["slate"] = material("slate", (0.06, 0.06, 0.065), rough=0.7)
     M["soot"] = material("soot", (0.01, 0.009, 0.008), rough=1)
-    M["rug"] = textured("rug", (0.55, 0.50, 0.42), (0.40, 0.35, 0.28), "carpet", scale=3.0, rough=1)
-    M["leather"] = textured("leather", (0.42, 0.19, 0.08), (0.30, 0.12, 0.05), "cloth", scale=4, rough=0.55)
-    M["linen"] = textured("linen", (0.70, 0.66, 0.58), (0.58, 0.54, 0.46), "cloth", scale=8, rough=0.9)
-    M["wool"] = textured("wool", (0.48, 0.18, 0.12), (0.34, 0.12, 0.08), "cloth", scale=6, rough=1)
+    # A deep indigo wool rug, a madder border with an ivory chain, the trellis a shade off the field and a
+    # little gold in each lozenge: cool against the oak and the cognac leather.
+    M["rug"] = wool_rug("rug", (0.05, 0.07, 0.12), (0.20, 0.055, 0.035), (0.50, 0.43, 0.32), 3.8, 2.5,
+                        trellis=(0.10, 0.13, 0.20), motif=(0.30, 0.22, 0.11))
+    M["leather"] = leather("leather", (0.40, 0.17, 0.07), coat=0.35)
+    M["linen"] = fabric("linen", (0.66, 0.62, 0.54), sheen=0.15)
+    M["wool"] = fabric("wool", (0.45, 0.16, 0.10), sheen=0.35)
     M["black"] = material("black", (0.012, 0.012, 0.012), rough=0.6)
-    M["brass"] = material("brass", (0.45, 0.30, 0.11), rough=0.35)
-    M["ceramic"] = material("ceramic", (0.72, 0.70, 0.66), rough=0.3)
+    M["brass"] = brass("brass")
+    M["ceramic"] = glaze("ceramic", (0.72, 0.70, 0.66))
     M["green"] = textured("leafy", (0.06, 0.16, 0.05), (0.03, 0.09, 0.03), "cloth", scale=10, rough=0.8)
-    M["terracotta"] = material("terracotta", (0.45, 0.20, 0.10), rough=0.8)
+    M["terracotta"] = plaster("terracotta", (0.45, 0.20, 0.10))
+    M["soil"] = material("soil", (0.025, 0.018, 0.012), rough=1)
+    M["leaf"] = leaf_material("leaf")
+    M["bark"] = plaster("bark", (0.20, 0.16, 0.12))
     M["mullion"] = material("mullion", (0.035, 0.032, 0.03), rough=0.5)
     M["books"] = [material("book%d" % i, c, rough=0.7) for i, c in enumerate([
         (0.35, 0.08, 0.06), (0.10, 0.18, 0.30), (0.55, 0.45, 0.25), (0.12, 0.25, 0.14), (0.62, 0.58, 0.50),
         (0.20, 0.10, 0.22), (0.45, 0.30, 0.12), (0.08, 0.08, 0.09)])]
     M["screen"] = lamp("screen", (0.06, 0.06, 0.065))
-    M["fire"] = glow("fire", (1.0, 0.55, 0.18))
+    M["fire"] = flames("fire", 0.39, 0.46)
+    M["log"] = charred("log")
+    M["firewood"] = timber("firewood", (0.22, 0.16, 0.11), (0.11, 0.08, 0.055), grain='X', rough=0.9)
     M["ember"] = glow("ember", (0.9, 0.25, 0.05))
     M["shade"] = lamp("shade", (1.0, 0.82, 0.58))
     M["flame"] = glow("candle", (1.0, 0.75, 0.40))
@@ -101,16 +119,17 @@ def room(M):
         planks.append(box("plank", (x + 0.003, -0.05, BACK), (min(x + w, HALF) - 0.003, 0.0, WALL_FACE), M["oak"], bevel=0.004, segments=1))
         x += w; i += 1
     hall += planks
-    hall.append(box("ceiling", (-HALF, CEILING, BACK), (HALF, CEILING + 0.1, WALL_FACE), M["batten"]))
+    hall.append(box("ceiling", (-HALF, CEILING, BACK), (HALF, CEILING + 0.1, WALL_FACE), M["ceiling"]))
     z = -0.9
     while z > BACK + 0.4:
         hall.append(box("beam", (-HALF, CEILING - 0.32, z - 0.12), (HALF, CEILING, z + 0.12), M["beam"], bevel=0.02, segments=2))
         z -= 2.1
-    hall.append(box("ridge", (-0.14, CEILING - 0.4, BACK), (0.14, CEILING, WALL_FACE), M["beam"], bevel=0.02, segments=2))
+    hall.append(box("ridge", (-0.14, CEILING - 0.4, BACK), (0.14, CEILING, WALL_FACE), M["ridge"], bevel=0.02, segments=2))
 
     # The screen wall: battens floor to ceiling, the screen on them; tall speakers either side; a low shelf under it.
     battens(hall, M, -HALF, HALF, 0.0, CEILING, WALL_FACE)
-    glows.append(box("screen", (-SCREEN_W / 2, SCREEN_BOTTOM, 0.005), (SCREEN_W / 2, SCREEN_BOTTOM + SCREEN_H, 0.02), M["screen"]))
+    glows.append(box("screen", (-SCREEN_W / 2, SCREEN_BOTTOM, SCREEN_FACE), (SCREEN_W / 2, SCREEN_BOTTOM + SCREEN_H, 0.02), M["screen"]))
+    drawn_screen(SCREEN_W, SCREEN_H, SCREEN_MID, SCREEN_FACE)
     hall.append(box("bezel", (-SCREEN_W / 2 - 0.04, SCREEN_BOTTOM - 0.04, 0.02), (SCREEN_W / 2 + 0.04, SCREEN_BOTTOM + SCREEN_H + 0.04, 0.04), M["black"]))
     for side in (1, -1):
         cx = side * (SCREEN_W / 2 + 0.55)
@@ -118,30 +137,43 @@ def room(M):
         hall.append(box("grille", (cx - 0.15, 0.08, -0.43), (cx + 0.15, 1.16, -0.42), M["black"]))
     hall.append(box("shelf", (-2.0, 0.0, -0.38), (2.0, 0.16, 0.0), M["walnut"], bevel=0.01, segments=2))
 
-    # Left: the stone chimney breast with its fire, mantel and candles; logs in a niche beside it.
+    # Left: the ledgestone chimney breast with its fire, mantel and candles; logs in a niche beside it.
     cz0, cz1 = -4.2, -2.4
     xin = HALF - 0.7
-    left.append(box("chimney", (xin, 0.0, cz0), (HALF, CEILING, cz1), M["stone"], bevel=0.02, segments=2))
-    left.append(box("firebox", (xin - 0.01, 0.35, cz0 + 0.35), (xin + 0.35, 1.0, cz1 - 0.35), M["soot"]))
+    # The breast is laid round a real opening, below, above and either side of it, the firebox a soot-black
+    # recess [deep] into it. It was one solid block with a black face 1 cm proud, and the fire behind that.
+    fy0, fy1, fz0, fz1, deep = 0.35, 1.0, cz0 + 0.35, cz1 - 0.35, 0.45
+    for lo, hi in (((xin, 0.0, cz0), (HALF, fy0, cz1)), ((xin, fy1, cz0), (HALF, CEILING, cz1)),
+                   ((xin, fy0, cz0), (HALF, fy1, fz0)), ((xin, fy0, fz1), (HALF, fy1, cz1))):
+        left.append(box("chimney", lo, hi, M["stone"]))
+    left.append(box("fireback", (xin + deep, fy0, fz0), (HALF, fy1, fz1), M["soot"]))
+    for lo, hi in (((xin, fy0, fz0), (xin + deep, fy0 + 0.01, fz1)), ((xin, fy1 - 0.01, fz0), (xin + deep, fy1, fz1)),
+                   ((xin, fy0, fz0), (xin + deep, fy1, fz0 + 0.01)), ((xin, fy0, fz1 - 0.01), (xin + deep, fy1, fz1))):
+        left.append(box("firebox", lo, hi, M["soot"]))
     left.append(box("hearth", (xin - 0.55, 0.0, cz0 - 0.15), (xin, 0.12, cz1 + 0.15), M["slate"], bevel=0.01, segments=1))
-    left.append(box("mantel", (xin - 0.16, 1.3, cz0 - 0.1), (xin + 0.05, 1.4, cz1 + 0.1), M["beam"], bevel=0.015, segments=2))
+    left.append(box("mantel", (xin - 0.16, 1.3, cz0 - 0.1), (xin + 0.05, 1.4, cz1 + 0.1), M["ridge"], bevel=0.015, segments=2))
     for i, z in enumerate((cz0 + 0.2, cz0 + 0.35, cz1 - 0.25)):
         h = (0.22, 0.16, 0.28)[i]
         left.append(cylinder("candle", xin - 0.07, z, 0.035, 1.4, 1.4 + h, M["ceramic"], segments=12))
         glows.append(cylinder("flame", xin - 0.07, z, 0.012, 1.4 + h, 1.4 + h + 0.05, M["flame"], segments=8))
+    # In it: logs across a bed of embers, charred and glowing in their cracks, the flames among and above
+    # them; the light they throw comes from inside (it stays up with the house lights down: glow:), so the
+    # logs stand dark against their own fire and the hearth and floor take the glow.
     for k in range(5):
-        left.append(rod("log", (xin - 0.05 - 0.05 * (k % 2), 0.42 + 0.07 * (k // 2), cz0 + 0.45), (xin + 0.2, 0.42 + 0.07 * (k // 2), cz1 - 0.45), 0.055, M["beam"]))
-    glows.append(box("fire", (xin + 0.04, 0.4, cz0 + 0.5), (xin + 0.2, 0.75, cz1 - 0.5), M["fire"]))
-    glows.append(box("embers", (xin + 0.02, 0.36, cz0 + 0.45), (xin + 0.25, 0.4, cz1 - 0.45), M["ember"]))
-    point("fire", (xin - 0.25, 0.65, (cz0 + cz1) / 2), 180, (1.0, 0.5, 0.2), radius=0.25)
-    point("fire_low", (xin - 0.05, 0.45, (cz0 + cz1) / 2), 80, (1.0, 0.4, 0.12), radius=0.2)
+        y, x0 = fy0 + 0.07 + 0.065 * (k // 2), xin + 0.08 + 0.07 * (k % 2)
+        ends = ((x0, fz0 + 0.1), (x0 + 0.15, fz1 - 0.1)) if k % 2 == 0 else ((x0 + 0.15, fz0 + 0.1), (x0, fz1 - 0.1))
+        left.append(rod("log", (ends[0][0], y, ends[0][1]), (ends[1][0], y, ends[1][1]), 0.055, M["log"]))
+    glows.append(box("fire", (xin + 0.10, fy0 + 0.04, fz0 + 0.15), (xin + 0.32, fy0 + 0.50, fz1 - 0.15), M["fire"]))
+    glows.append(box("embers", (xin + 0.06, fy0 + 0.005, fz0 + 0.08), (xin + 0.36, fy0 + 0.03, fz1 - 0.08), M["ember"]))
+    point("glow:fire", (xin + 0.16, 0.72, (cz0 + cz1) / 2), 180, (1.0, 0.5, 0.2), radius=0.2)
+    point("glow:fire_low", (xin + 0.30, 0.55, (cz0 + cz1) / 2), 60, (1.0, 0.4, 0.12), radius=0.1)
     # A log niche beside the breast, and plaster walls round it.
     nz0, nz1 = cz1 + 0.3, cz1 + 1.3
     left.append(box("niche", (HALF - 0.45, 0.0, nz0), (HALF, 1.5, nz1), M["soot"]))
     for row in range(5):
         for k in range(4):
             y = 0.1 + row * 0.14
-            left.append(rod("logs", (HALF - 0.42, y, nz0 + 0.12 + k * 0.24), (HALF - 0.05, y, nz0 + 0.12 + k * 0.24), 0.065, M["beam"], sides=8))
+            left.append(rod("logs", (HALF - 0.42, y, nz0 + 0.12 + k * 0.24), (HALF - 0.05, y, nz0 + 0.12 + k * 0.24), 0.065, M["firewood"], sides=8))
     left.append(panel("leftwall", HALF + 0.1, -1, [(WALL_FACE, 0.0), (WALL_FACE, CEILING), (BACK, CEILING), (BACK, 0.0)], 0.1, M["plaster"]))
     left.append(box("framed", (HALF - 0.04, 1.5, -6.7), (HALF, 2.6, -5.1), M["walnut"], bevel=0.01, segments=1))
     left.append(box("canvas", (HALF - 0.05, 1.56, -6.64), (HALF - 0.04, 2.54, -5.16), M["linen"]))
@@ -149,31 +181,19 @@ def room(M):
     # Right: glass from floor to ceiling between oak piers, the dusk beyond; thin mullions across.
     piers = [WALL_FACE - 0.2, -2.0, -4.0, -6.0, -8.0, BACK + 0.2]
     for z in piers:
-        right.append(box("pier", (-HALF - 0.1, 0.0, z - 0.15), (-HALF + 0.12, CEILING, z + 0.15), M["beam"], bevel=0.015, segments=2))
+        right.append(box("pier", (-HALF - 0.1, 0.0, z - 0.15), (-HALF + 0.12, CEILING, z + 0.15), M["pier"], bevel=0.015, segments=2))
     for y in (0.35, 2.6):
         right.append(box("transom", (-HALF - 0.06, y - 0.03, BACK), (-HALF + 0.04, y + 0.03, WALL_FACE), M["mullion"]))
-    right.append(box("sill", (-HALF - 0.1, 0.0, BACK), (-HALF + 0.15, 0.12, WALL_FACE), M["beam"]))
-    right.append(box("head", (-HALF - 0.1, CEILING - 0.25, BACK), (-HALF + 0.15, CEILING, WALL_FACE), M["beam"]))
+    right.append(box("sill", (-HALF - 0.1, 0.0, BACK), (-HALF + 0.15, 0.12, WALL_FACE), M["ridge"]))
+    right.append(box("head", (-HALF - 0.1, CEILING - 0.25, BACK), (-HALF + 0.15, CEILING, WALL_FACE), M["ridge"]))
     for a, b in zip(piers, piers[1:]):
         area("dusk", (-HALF - 0.05, 2.0, (a + b) / 2), abs(a - b) - 0.3, 55, DUSK, aim=(0, 1.2, (a + b) / 2), size_y=3.6)
     # A big plant by the glass.
     px, pz = -HALF + 0.7, -1.4
     right.append(cylinder("pot", px, pz, 0.26, 0.0, 0.5, M["terracotta"], segments=20))
-    # A fiddle-leaf fig: broad leaves on short stalks up a trunk, each tipped and turned its own way.
-    import random
-    rl = random.Random(3)
-    for k in range(26):
-        a = k * 2.399
-        y = 0.75 + 0.05 * k
-        r = 0.12 + 0.18 * rl.random()
-        bm = bmesh.new()
-        bmesh.ops.create_uvsphere(bm, u_segments=10, v_segments=6, radius=1.0)
-        bmesh.ops.scale(bm, vec=(0.15, 0.02, 0.09), verts=bm.verts)
-        m = (Matrix.Translation(P(px + r * math.cos(a), y, pz + r * math.sin(a))) @ Matrix.Rotation(-a, 4, 'Z')
-             @ Matrix.Rotation(rl.uniform(-0.6, 0.3), 4, 'X') @ Matrix.Translation((0.12, 0, 0)))
-        bmesh.ops.transform(bm, matrix=m, verts=bm.verts)
-        right.append(_mesh_object("leaf", bm, M["green"], smooth=True))
-    right.append(rod("stem", (px, 0.5, pz), (px, 2.05, pz), 0.03, M["beam"]))
+    # A fiddle-leaf fig (plants.py): broad, wavy leaves spiralling up a slender trunk, in dark soil.
+    right.append(cylinder("soil", px, pz, 0.24, 0.46, 0.475, M["soil"], segments=20))
+    right.append(fiddle_fig(px, pz, 0.47, 2.0, M["leaf"], M["bark"]))
 
     # Behind you: a wall of books, oak shelves floor to ceiling, a reading lamp.
     hall.append(back_panel("backwall", BACK - 0.1, 1, [(-HALF, 0.0), (-HALF, CEILING), (HALF, CEILING), (HALF, 0.0)], 0.1, M["plaster"]))
@@ -217,7 +237,7 @@ def sofa(M):
     rug, cushions and a throw, a coffee table before you, side tables with a mug and a candle."""
     s = []
     seat_y, back_top = 0.44, 0.82
-    s.append(box("rug", (-1.9, 0.0, -1.2), (1.9, 0.015, 1.3), M["rug"], bevel=0.005, segments=1))
+    s.append(uv_box(box("rug", (-1.9, 0.0, -1.2), (1.9, 0.015, 1.3), M["rug"], bevel=0.005, segments=1), (-1.9, 0.0, -1.2), (1.9, 0.015, 1.3)))
     s.append(box("plinth", (-1.15, 0.0, -0.75), (1.15, 0.12, 0.2), M["black"]))
     s.append(box("base", (-1.15, 0.12, -0.75), (1.15, 0.30, 0.25), M["leather"], bevel=0.03, segments=2))
     for i in range(3):
@@ -231,13 +251,14 @@ def sofa(M):
     s.append(box("cushion", (-0.98, seat_y, -0.52), (-0.6, seat_y + 0.34, -0.4), M["linen"], bevel=0.06, segments=3))
     s.append(box("throw", (0.2, back_top - 0.04, -0.76), (0.7, back_top + 0.01, -0.45), M["wool"], bevel=0.015, segments=2))
     s.append(box("throwfall", (0.2, 0.2, -0.79), (0.7, back_top, -0.76), M["wool"], bevel=0.01, segments=1))
-    # The coffee table, low, before you (under every sightline to the screen's foot).
-    s.append(box("tabletop", (-0.6, 0.30, 0.55), (0.6, 0.35, 1.05), M["walnut"], bevel=0.015, segments=2))
-    for (x, z) in ((-0.52, 0.62), (0.52, 0.62), (-0.52, 0.98), (0.52, 0.98)):
+    # The coffee table, low, before you (under every sightline to the screen's foot); a step further out
+    # than a real one, as the stereo picture is hard on the eyes for anything nearer than a metre.
+    s.append(box("tabletop", (-0.6, 0.30, 0.85), (0.6, 0.35, 1.35), M["walnut"], bevel=0.015, segments=2))
+    for (x, z) in ((-0.52, 0.92), (0.52, 0.92), (-0.52, 1.28), (0.52, 1.28)):
         s.append(box("tableleg", (x - 0.025, 0.0, z - 0.025), (x + 0.025, 0.30, z + 0.025), M["walnut"]))
-    s.append(box("tablebook", (-0.35, 0.35, 0.7), (-0.05, 0.38, 0.92), M["books"][1], bevel=0.004, segments=1))
-    s.append(box("tablebook2", (-0.33, 0.38, 0.72), (-0.08, 0.41, 0.9), M["books"][4], bevel=0.004, segments=1))
-    s.append(cylinder("bowl", 0.25, 0.8, 0.13, 0.35, 0.42, M["ceramic"], segments=20))
+    s.append(box("tablebook", (-0.35, 0.35, 1.0), (-0.05, 0.38, 1.22), M["books"][1], bevel=0.004, segments=1))
+    s.append(box("tablebook2", (-0.33, 0.38, 1.02), (-0.08, 0.41, 1.2), M["books"][4], bevel=0.004, segments=1))
+    s.append(cylinder("bowl", 0.25, 1.1, 0.13, 0.35, 0.42, M["ceramic"], segments=20))
     # Side tables with a mug and a candle.
     for side in (1, -1):
         cx = side * 1.5
@@ -273,7 +294,7 @@ def main(name="cabin", restyle=None, extra=None, with_sofa=True):
     glow_obj = join(glows, "lights")
     log("triangles", {k: triangles([o]) for k, o in groups.items()}, "glows", triangles([glow_obj]))
     exposure = float(os.environ.get("EXPOSURE", "1.0"))
-    s.view_settings.exposure = math.log2(exposure)
+    grade(os.environ.get("PANO_LOOK", "AgX - Medium High Contrast"), exposure)
 
     def view(k, look=None):
         eye = (0.0, EYE, -DISTANCES[k])
@@ -308,7 +329,7 @@ def main(name="cabin", restyle=None, extra=None, with_sofa=True):
     with open(os.path.join(out, name + ".json"), "w") as f:
         json.dump({"screen": {"width": SCREEN_W, "height": SCREEN_H, "middle": SCREEN_MID, "z": 0.0},
                    "room": {"halfWidth": HALF, "back": BACK, "ceiling": CEILING},
-                   "sofa": {"tableFront": 1.05, "tableTop": 0.41}}, f, indent=1)
+                   "sofa": {"tableFront": 1.35, "tableTop": 0.41}}, f, indent=1)
     sofa_obj.data.transform(Matrix.Translation(P(0, 0, sofa_at)))
     for o in bpy.data.objects:
         if o.type == 'LIGHT': o.hide_render = True

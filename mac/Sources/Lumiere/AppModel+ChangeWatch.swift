@@ -34,7 +34,8 @@ extension AppModel {
                 // Off: look again for the setting in a minute, do nothing else.
                 try? await Task.sleep(for: .seconds(seconds > 0 ? pace : 60))
                 guard !Task.isCancelled, let self else { return }
-                guard seconds > 0, self.isSignedIn, !self.isOffline, !self.feedIsLive else { continue }
+                guard seconds > 0, self.isSignedIn, !self.isOffline, !self.feedIsLive,
+                      !self.isPresentingMedia else { continue }
                 await self.checkForServerChanges()
             }
         }

@@ -47,3 +47,25 @@ public enum FolderTitle {
         return (name as NSString).deletingPathExtension
     }
 }
+
+/// The title a page's heading shows: the Home banner, a detail page's big title
+/// and its episode line.
+///
+/// Always the metadata title, whatever Settings › Title style says. The filename
+/// styles append the year — "A Certain Dark Item (2026)" — or spell out the whole
+/// file — "Show - 1x01 - Episode.mkv" — and a heading's own line beneath already
+/// gives the year and the episode, while the detail page's footer gives the file.
+/// Folder libraries and a library's own title order still apply, through
+/// `FolderTitle`. Cards keep the chosen style: they are the file listing.
+public enum HeadingTitle {
+    public static func title(for entry: LibraryEntry, folderLibraryIds: Set<String>) -> String {
+        FolderTitle.title(for: entry, style: .metadataTitle, folderLibraryIds: folderLibraryIds)
+    }
+}
+
+/// The big title on the Home banner: the show for an episode, else the heading.
+public enum HeroTitle {
+    public static func title(for entry: LibraryEntry, folderLibraryIds: Set<String>) -> String {
+        entry.item.seriesName ?? HeadingTitle.title(for: entry, folderLibraryIds: folderLibraryIds)
+    }
+}

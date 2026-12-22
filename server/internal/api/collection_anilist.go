@@ -10,10 +10,12 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 
 	"lumiere-server/internal/anilist"
 	"lumiere-server/internal/mosaic"
 	"lumiere-server/internal/store"
+	"lumiere-server/internal/wikidata"
 )
 
 // Anime franchises, from AniList.
@@ -48,6 +50,7 @@ func (h CollectionSuggestHandler) AniListFranchises(ctx context.Context, lookups
 
 	matched := h.Store.AniListMatched()
 	nodes := h.walkAniList(ctx, client, matched)
+	h.refreshPopularity(ctx, client, matched, time.Now())
 	h.refreshArt(ctx, client, nodes, matched)
 	rooms := h.Store.LibraryRooms(h.privateViews())
 	naming := h.Store.FranchiseNaming()
@@ -90,6 +93,10 @@ func (h CollectionSuggestHandler) AniListFranchises(ctx context.Context, lookups
 	}
 	if made+changed > 0 {
 		h.Log.Info("collections: anime franchises", "made", made, "changed", changed)
+	}
+	if m, c := h.womenCreators(ctx, client, wikidata.NewClient()); m+c > 0 {
+		h.Log.Info("collections: anime by women creators", "made", m, "changed", c)
+		made, changed = made+m, changed+c
 	}
 	h.seasonCovers(ctx, client, nodes, matched)
 	h.showArt(ctx, nodes, matched)

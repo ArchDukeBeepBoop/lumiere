@@ -1,23 +1,11 @@
 import Foundation
 
-/// Every setting in the app, by name, so the window can be searched.
+/// Every setting by name, for the search field. Written by hand, because the
+/// views can't be listed without building them: a new setting needs a line
+/// here. Card names match the panes' titles exactly.
 ///
-/// Settings grew to six panes and thirty-odd controls, and the only way to find one
-/// was to remember which pane it was filed under. That is the problem tvOS and iOS
-/// solved with a search field above the sidebar, and it is the difference between a
-/// window you configure once and one you actually use: nobody remembers that the
-/// bitrate cap is under Playback rather than Library, but everybody can type "bit".
-///
-/// A hand-written list rather than something derived from the views, and the honest
-/// cost is that adding a setting means adding a line here or it will not be
-/// findable. A view hierarchy cannot be enumerated without building it, and a
-/// search that has to build all six panes to answer a keystroke is not a search.
-/// The card names below are the pane's own card titles, verbatim, so the two can be
-/// compared by eye.
-///
-/// `keywords` carry the words someone would actually type but that do not appear on
-/// screen: "dark" for Appearance, "hdr" for hardware decoding, "password" for the
-/// server card. They are matched but never displayed.
+/// `keywords` are words people type that aren't on screen, such as "dark" for
+/// Appearance. They are matched, never shown.
 struct SettingsEntry: Identifiable {
     let category: SettingsView.Category
     /// The card this setting lives in, exactly as the pane titles it.
@@ -146,6 +134,8 @@ enum SettingsIndex {
                          "files", "usb", "external", "without jellyfin"]),
         .init(category: .library, card: "Server",
               keywords: ["jellyfin", "sign out", "log out", "address", "url", "account"]),
+        .init(category: .library, card: "Server Schedule", row: "Work on the drive when Lumiere is closed",
+              keywords: ["drive", "disk", "hdd", "external", "removable", "rest", "idle", "cpu", "background", "scan"]),
         .init(category: .advanced, card: "Artwork cache",
               keywords: ["disk", "space", "storage", "clear", "images"]),
 
@@ -159,9 +149,6 @@ enum SettingsIndex {
         .init(category: .playback, card: "Subtitle Fonts",
               keywords: ["font", "typeface", "add", "install", "ttf", "otf",
                          "japanese", "cjk", "fansub", "typeset"]),
-        .init(category: .playback, card: "Scrubbing Previews",
-              keywords: ["trickplay", "thumbnail", "preview", "scrub", "seek",
-                         "chapter", "frame", "hover", "timeline"]),
         .init(category: .playback, card: "Streaming", row: "Maximum bitrate",
               keywords: ["bandwidth", "quality", "transcode", "cap", "mbps", "data"]),
         .init(category: .playback, card: "Engine",

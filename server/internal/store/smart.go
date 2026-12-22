@@ -64,8 +64,8 @@ func (r SmartRule) clause() (string, []any, error) {
 		}
 		return sql, []any{value}, nil
 	case "type":
-		if value != "Movie" && value != "Series" {
-			return "", nil, fmt.Errorf("type is Movie or Series")
+		if value != "Movie" && value != "Series" && value != "Video" {
+			return "", nil, fmt.Errorf("type is Movie, Series or Video")
 		}
 		return `i.type = ?`, []any{value}, nil
 	case "year", "rating":
@@ -128,7 +128,14 @@ func (s *Store) SmartMembers(rules SmartRules, privateFolders []string) ([]strin
 	if rules.Match == "any" {
 		join = " OR "
 	}
-	where := `i.type IN ('Movie', 'Series') AND i.extra_type IS NULL AND (` + strings.Join(parts, join) + `)`
+	// Videos only where a rule names a library: most of the private room is
+	// videos, and a collection there was otherwise empty. Elsewhere unchanged,
+	// so no existing collection gains members it did not have.
+	types := `'Movie', 'Series'`
+	if namesLibrary {
+		types += `, 'Video'`
+	}
+	where := `i.type IN (` + types + `) AND i.extra_type IS NULL AND (` + strings.Join(parts, join) + `)`
 	if !namesLibrary && len(privateFolders) > 0 {
 		where += ` AND COALESCE(i.library_id, '') NOT IN (?` + strings.Repeat(",?", len(privateFolders)-1) + `)`
 		for _, f := range privateFolders {

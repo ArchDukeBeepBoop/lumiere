@@ -65,7 +65,6 @@ fun TvMenuBar(tabs: List<BarTab>, top: Screen, state: AppState) {
     val activity = LocalContext.current as? android.app.Activity
     val ctx = LocalContext.current
     val scope = androidx.compose.runtime.rememberCoroutineScope()
-    var installing by remember { mutableStateOf(false) }
     LaunchedEffect(state.tvMenuOpen) {
         if (state.tvMenuOpen) { kotlinx.coroutines.delay(60); runCatching { first.requestFocus() } }
     }
@@ -102,13 +101,16 @@ fun TvMenuBar(tabs: List<BarTab>, top: Screen, state: AppState) {
             if (app.lumiere.android.music.Music.isPlaying)
                 Pill("Now Playing", true, Modifier.fillMaxWidth(), state.tvMenuOpen, icon = { Icon(app.lumiere.android.ui.Symbols.note, null, Modifier.size(20.dp)) }) { state.tvMenuOpen = false; state.push(Screen.NowPlaying) }
             // The update installs from here: fetched, then Android's own install prompt.
-            state.updateReady?.let { name ->
-                Pill(if (installing) "Fetching $name…" else "Update to $name", true, Modifier.fillMaxWidth(), state.tvMenuOpen) {
+            app.lumiere.android.Updater.ready?.let { update ->
+                val label = when (val st = app.lumiere.android.Updater.status) {
+                    is app.lumiere.android.Updater.Status.Fetching -> st.fraction?.let { "Downloading ${(it * 100).toInt()}%" } ?: "Downloading…"
+                    is app.lumiere.android.Updater.Status.Confirming -> "Install ${update.name}"
+                    else -> "Update to ${update.name}"
+                }
+                Pill(label, true, Modifier.fillMaxWidth(), state.tvMenuOpen, icon = { Icon(app.lumiere.android.ui.Symbols.download, null, Modifier.size(18.dp)) }) {
                     val srv = state.server
-                    if (!installing && srv != null && ctx != null) {
-                        installing = true
-                        scope.launch { app.lumiere.android.Updater.install(ctx, srv)?.let { installing = false } }
-                    }
+                    if (!app.lumiere.android.Updater.busy && srv != null && ctx != null)
+                        scope.launch { app.lumiere.android.Updater.install(ctx, srv) }
                 }
             }
             if (state.privateLibraries.isNotEmpty() && activity != null) {

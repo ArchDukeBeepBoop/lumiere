@@ -110,7 +110,7 @@ fun AlbumScreen(state: AppState, id: String) {
                         }
                         a?.let { al ->
                             LButton(primary = false, onClick = {
-                                scope.launch { server.setFavorite(al.id, !al.favorite); album = al.copy(favorite = !al.favorite) }
+                                scope.launch { if (runCatching { server.setFavorite(al.id, !al.favorite) }.isSuccess) album = al.copy(favorite = !al.favorite) }
                             }) { Text(if (al.favorite) "★" else "☆") }
                         }
                     }

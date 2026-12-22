@@ -22,9 +22,22 @@ import (
 // is not: a witness file outside the data folder, and the backups, which have
 // their own folder. Either is enough to refuse.
 
-// ExitLibraryMissing is the exit status for a refusal, so LumiereControl can
-// offer Restore and Start Fresh rather than only an error.
-const ExitLibraryMissing = 3
+// Refusal is what a refused start leaves for LumiereControl, which offers
+// Restore and Start Fresh rather than only an error. A file rather than an exit
+// status: under launchd the status is launchd's, not the menu's.
+type Refusal struct {
+	Reason string `json:"reason"`
+	At     string `json:"at"`
+}
+
+// WriteRefusal records why the library was refused.
+func WriteRefusal(path string, why error) error {
+	raw, _ := json.Marshal(Refusal{Reason: why.Error(), At: time.Now().UTC().Format(time.RFC3339)})
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return err
+	}
+	return os.WriteFile(path, raw, 0o600)
+}
 
 // Witness is what the server last knew about its library.
 type Witness struct {

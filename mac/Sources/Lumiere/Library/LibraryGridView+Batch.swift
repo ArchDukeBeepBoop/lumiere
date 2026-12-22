@@ -53,7 +53,7 @@ extension LibraryGridView {
     func batchQueueSubtitles() async {
         let shows = visibleEntries.filter { selection.ids.contains($0.id) && $0.item.itemType == .series }
         guard !shows.isEmpty else {
-            app?.report("Queue Subtitles works on shows — select one or more.")
+            app?.report("Queue Subtitles works on shows. Select one or more.")
             return
         }
         let language = Preference.subtitleSearchLanguage.value.split(separator: ",").first
@@ -99,10 +99,7 @@ extension LibraryGridView {
             } message: {
                 // What survives, because "delete" beside a wall of posters reads as
                 // though it deletes the films.
-                Text("Removes the collection from your server. Every film and series "
-                   + "in it stays in your library exactly where it is — a collection "
-                   + "groups titles, it does not contain them. Nothing is deleted "
-                   + "from disk.")
+                Text("Removes the collection from your server. Its titles stay in your library, and nothing is deleted from disk.")
             }
             .sheet(isPresented: Binding(
                 get: { !batchCollectionIds.isEmpty },

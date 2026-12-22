@@ -2,6 +2,8 @@ module lumiere-server
 
 go 1.27
 
+toolchain go1.27.5
+
 require (
 	golang.org/x/image v0.46.0
 	modernc.org/sqlite v1.58.0

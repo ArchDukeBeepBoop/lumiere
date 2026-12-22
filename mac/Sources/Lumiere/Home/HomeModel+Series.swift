@@ -21,23 +21,6 @@ extension HomeModel {
         return out
     }
 
-    /// One sentence of news under the hero, or nil when there is none: new
-    /// episodes of what you are following, and the next film of a series under
-    /// way. Said only when true; most days, nothing is drawn.
-    var newsLine: String? {
-        var parts: [String] = []
-        let fresh = newEpisodeIds.count
-        if fresh > 0 {
-            parts.append("\(fresh) new episode\(fresh == 1 ? "" : "s") of shows you are watching")
-        }
-        if let film = continueSeries.first {
-            parts.append("next in its series: \(film.item.name)")
-        }
-        guard !parts.isEmpty else { return nil }
-        let sentence = parts.joined(separator: " · ")
-        return sentence.prefix(1).uppercased() + sentence.dropFirst()
-    }
-
     /// The title of the "what next" row: merged, it answers for all three.
     var nextUpTitle: String { mergesUpNext ? "Up Next" : "Next Up" }
     /// What the Next Up row draws: everything, when the rows are merged —

@@ -5,6 +5,7 @@ import (
 	"log/slog"
 	"net/http"
 
+	"lumiere-server/internal/background"
 	"lumiere-server/internal/jellyfin"
 	"lumiere-server/internal/store"
 )
@@ -53,6 +54,12 @@ func (h WatchHandler) Playing(stopped bool) http.HandlerFunc {
 			return
 		}
 
+		// The server's own work waits while this plays. See background.Playing.
+		if stopped {
+			background.Stopped(id)
+		} else {
+			background.Playing(id)
+		}
 		if err := h.Store.RecordProgress(store.Progress{
 			ItemID:        id,
 			PositionTicks: report.PositionTicks,

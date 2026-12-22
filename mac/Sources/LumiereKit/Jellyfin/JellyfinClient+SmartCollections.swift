@@ -102,9 +102,11 @@ public struct AniListStatus: Decodable, Sendable {
     /// Franchises wear AniList's key art (and shows borrow the pictures they
     /// lack) rather than a mosaic of posters. Nil from a server before it.
     public let art: Bool?
+    /// Anime by Women Creators is kept (level 17). Nil from a server before it.
+    public let women: Bool?
     enum CodingKeys: String, CodingKey {
         case libraries = "Libraries", checked = "Checked", matched = "Matched"
-        case franchises = "Franchises", running = "Running", art = "Art"
+        case franchises = "Franchises", running = "Running", art = "Art", women = "Women"
     }
 }
 
@@ -121,12 +123,19 @@ private struct SavedSmart: Decodable, Sendable {
 
 public extension JellyfinClient {
 
-    func smartCollections() async throws -> [SmartCollectionSummary] {
-        try await send(Items<SmartCollectionSummary>.self, path: "Lumiere/SmartCollections").items ?? []
+    /// `room`: the private room's own — its ideas, its collections — and a
+    /// save there must name one of its libraries (server level 14).
+    func smartCollections(room: Bool = false) async throws -> [SmartCollectionSummary] {
+        try await send(Items<SmartCollectionSummary>.self, path: "Lumiere/SmartCollections",
+                       query: Self.roomQuery(room)).items ?? []
     }
 
-    func smartIdeas() async throws -> [SmartIdea] {
-        try await send(Items<SmartIdea>.self, path: "Lumiere/SmartCollections/Ideas").items ?? []
+    func smartIdeas(room: Bool = false) async throws -> [SmartIdea] {
+        try await send(Items<SmartIdea>.self, path: "Lumiere/SmartCollections/Ideas", query: Self.roomQuery(room)).items ?? []
+    }
+
+    static func roomQuery(_ room: Bool) -> [URLQueryItem] {
+        room ? [URLQueryItem(name: "Room", value: "private")] : []
     }
 
     func smartChoices() async throws -> SmartChoices {
@@ -140,10 +149,10 @@ public extension JellyfinClient {
 
     /// Creates, or with an id updates, a smart collection; returns its id and size.
     @discardableResult
-    func saveSmartCollection(id: String?, name: String, rules: SmartRules) async throws -> (id: String, count: Int) {
+    func saveSmartCollection(id: String?, name: String, rules: SmartRules, room: Bool = false) async throws -> (id: String, count: Int) {
         var object: [String: Any] = ["Name": name, "Rules": try JSONSerialization.jsonObject(with: JSONEncoder().encode(rules))]
         if let id { object["Id"] = id }
-        let saved = try await send(SavedSmart.self, path: "Lumiere/SmartCollections", method: "POST",
+        let saved = try await send(SavedSmart.self, path: "Lumiere/SmartCollections", method: "POST", query: Self.roomQuery(room),
                                    body: try JSONSerialization.data(withJSONObject: object))
         return (saved.id, saved.count)
     }
@@ -153,10 +162,12 @@ public extension JellyfinClient {
     }
 
     /// The libraries looked up on AniList, and with `art` whether franchises
-    /// wear AniList's key art; a pass starts on the server.
-    func setAniListLibraries(_ ids: [String], art: Bool? = nil) async throws {
+    /// wear AniList's key art, with `women` whether Anime by Women Creators is
+    /// kept; a pass starts on the server.
+    func setAniListLibraries(_ ids: [String], art: Bool? = nil, women: Bool? = nil) async throws {
         var object: [String: Any] = ["Libraries": ids]
         if let art { object["Art"] = art }
+        if let women { object["Women"] = women }
         let body = try JSONSerialization.data(withJSONObject: object)
         _ = try await sendData(path: "Lumiere/Collections/AniList", method: "POST", body: body)
     }
@@ -166,6 +177,12 @@ public extension JellyfinClient {
     func setFranchiseNames(_ names: [String: String]) async throws {
         let body = try JSONSerialization.data(withJSONObject: ["Names": names])
         _ = try await sendData(path: "Lumiere/Collections/AniList/Names", method: "POST", body: body)
+    }
+
+    /// A collection's named rows, in order, empty when it leaves them to the
+    /// app; and whether its own order is a ranking (nil from an older server).
+    func collectionShelves(_ id: String) async throws -> CollectionLayout {
+        try await send(CollectionLayout.self, path: "Lumiere/CollectionShelves/\(id)")
     }
 
     func runAniList() async throws {

@@ -33,8 +33,10 @@ extension JellyfinClient {
         searchTerm: String? = nil,
         filters: [String] = [],
         genres: [String] = [],
+        tags: [String] = [],  // every one held; see LibraryRepository+Tags.swift
         years: [Int] = [],
         personIds: [String] = [],  // see LibraryRepository+People.swift
+        personTypes: [String] = [],  // Actor, GuestStar, Director… See `PersonRole`.
         ids: [String] = [],  // see LibraryRepository+ChangeFeed.swift
         fields: FieldSet = .list
     ) async throws -> ItemsResponse {
@@ -66,6 +68,9 @@ extension JellyfinClient {
         if !genres.isEmpty {
             query.append(.init(name: "Genres", value: genres.joined(separator: "|")))
         }
+        if !tags.isEmpty {
+            query.append(.init(name: "Tags", value: tags.joined(separator: "|")))
+        }
         if !years.isEmpty {
             query.append(.init(name: "Years", value: years.map(String.init).joined(separator: ",")))
         }
@@ -75,6 +80,9 @@ extension JellyfinClient {
         }
         if !personIds.isEmpty {
             query.append(.init(name: "PersonIds", value: personIds.joined(separator: ",")))
+        }
+        if !personTypes.isEmpty {
+            query.append(.init(name: "PersonTypes", value: personTypes.joined(separator: ",")))
         }
 
         return try await send(ItemsResponse.self, path: "Items", query: query)
@@ -90,23 +98,6 @@ extension JellyfinClient {
     }
 
     // MARK: - Home shelves
-
-    /// Partly-watched items, newest first. This is what the hero backdrop shows.
-    public func resumeItems(limit: Int = 20) async throws -> [JellyfinItem] {
-        let response = try await send(
-            ItemsResponse.self,
-            path: "UserItems/Resume",
-            query: [
-                URLQueryItem(name: "userId", value: session.userId),
-                URLQueryItem(name: "Limit", value: String(limit)),
-                URLQueryItem(name: "Recursive", value: "true"),
-                URLQueryItem(name: "Fields", value: FieldSet.list.value),
-                URLQueryItem(name: "MediaTypes", value: "Video"),
-                URLQueryItem(name: "EnableImageTypes", value: "Primary,Backdrop,Thumb,Logo"),
-            ]
-        )
-        return response.items
-    }
 
     /// The next unwatched episode of every series in progress, or of one series
     /// when `seriesId` is given.
@@ -130,18 +121,6 @@ extension JellyfinClient {
             query: query
         )
         return response.items
-    }
-
-    /// Recently added. Note this endpoint returns a bare array, not an `ItemsResponse`.
-    public func latestItems(parentId: String? = nil, limit: Int = 20) async throws -> [JellyfinItem] {
-        var query = [
-            URLQueryItem(name: "userId", value: session.userId),
-            URLQueryItem(name: "Limit", value: String(limit)),
-            URLQueryItem(name: "Fields", value: FieldSet.list.value),
-            URLQueryItem(name: "EnableImageTypes", value: "Primary,Backdrop,Thumb,Logo"),
-        ]
-        if let parentId { query.append(.init(name: "ParentId", value: parentId)) }
-        return try await send([JellyfinItem].self, path: "Items/Latest", query: query)
     }
 
     // MARK: - Series structure

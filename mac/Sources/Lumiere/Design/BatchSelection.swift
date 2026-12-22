@@ -53,11 +53,9 @@ final class BatchSelection {
         case (0, false): nil
         case (0, true): "Stopped after \(done) of \(targets.count)."
         case (let count, _):
-            "\(count) of \(done) didn't apply — the server refused or was unreachable."
+            "\(count) of \(done) didn’t apply. The server refused or was unreachable."
         }
     }
-
-    func clearOutcome() { outcome = nil }
 
     func contains(_ id: String) -> Bool { ids.contains(id) }
 
@@ -128,6 +126,8 @@ struct BatchActionBar: View {
     /// Queues subtitles for every selected show. Nil where the selection
     /// cannot hold shows.
     var onQueueSubtitles: (() async -> Void)? = nil
+    /// Opens the folder picker. Folder view only: the one place that is the disk.
+    var onMove: (() -> Void)? = nil
 
     @State private var isWorking = false
 
@@ -177,6 +177,9 @@ struct BatchActionBar: View {
                     Button("Add to Playlist…", action: onAddToPlaylist)
                         .font(Theme.Font.caption)
                 }
+                if let onMove {
+                    Button("Move To…", action: onMove).font(Theme.Font.caption)
+                }
                 if let onQueueSubtitles {
                     action("Queue Subtitles", icon: "captions.bubble") { await onQueueSubtitles() }
                 }
@@ -187,7 +190,7 @@ struct BatchActionBar: View {
         }
         .padding(.horizontal, Theme.Space.xxl)
         .padding(.vertical, Theme.Space.md)
-        .liquidGlass(Rectangle())
+        .barSurface()
         .overlay(alignment: .top) { Divider() }
     }
 

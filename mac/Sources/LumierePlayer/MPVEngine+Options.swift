@@ -15,57 +15,24 @@ extension MPVEngine {
         }
         self.handle = handle
 
-        // The host owns the surface; mpv renders into it on demand.
-        setOption("vo", "libmpv")
+        // Metal: mpv draws into the host view itself (see `MPVHostView`).
+        // OpenGL: the host owns the surface and mpv renders into it on demand.
+        for (key, value) in MPVVideoOutput.options(metal: view.usesMetal, windowID: view.windowID) {
+            setOption(key, value)
+        }
 
-        // Asked for, and — measured, on the vendored mpv 0.41 — never granted. Every
-        // file this engine plays is decoded in software.
-        //
-        // The blocker is the embedding, not the option. This engine renders through
-        // libmpv's render API with `MPV_RENDER_API_TYPE_OPENGL` into an
-        // `NSOpenGLView` (MPVVideoView+Context.swift), and mpv 0.41 has no OpenGL
-        // interop left to hand VideoToolbox surfaces through — `--gpu-api=opengl` is
-        // not even a valid value any more: "Option gpu-api: 'opengl' isn't
-        // supported." So the hwdec is disabled and `hwdec-current` reports "no".
-        //
-        // Verified from both ends. The same libmpv on its own Metal backend prints
-        // "Using hardware decoding (videotoolbox)" for a real file off this library,
-        // and `--hwdec=help` lists h264-videotoolbox; in the app, both
-        // `videotoolbox` and `videotoolbox-copy` log `decode: Software`, so
-        // copy-back is not a way around it either.
-        //
-        // Kept as `videotoolbox` rather than `-copy` because neither engages, and
-        // zero-copy is the value worth keeping if that ever changes: copy-back reads
-        // every frame into system memory, 12 MB a frame at 4K, which an earlier audit
-        // measured as 143 MB of malloc against 416 KB of IOSurface.
-        //
-        // The real fix is to stop embedding through OpenGL — hand mpv a view via
-        // `wid` and let it run its own Metal `vo=gpu` — which is a rewrite of the
-        // video surface rather than an option change. Until then the log line
-        // `[playback] decode:` and the HUD's Decode row both say Software, honestly.
-        setOption("hwdec", "videotoolbox")
+        // Hardware decoding, zero-copy if this embedding can take it and
+        // copy-back when it cannot — which, through the OpenGL render API, it
+        // cannot. Asking for zero-copy alone left every file decoded in
+        // software. See `HardwareDecode`.
+        setOption("hwdec", HardwareDecode.preferred)
         // Only where this Mac has the hardware. See `hardwareDecodeCodecs`.
         setOption("hwdec-codecs", SystemCapabilities.detect().hardwareDecodeCodecs)
 
-        // No direct rendering. This is the freeze.
-        //
-        // With DR on, a software decoder asks the video output for its frame
-        // buffers, and under the render API the video output is this app's main
-        // thread — so a decoder thread sits in `dr_helper_get_image` waiting for
-        // the main thread to service the render context. Meanwhile any
-        // synchronous libmpv call from the main thread (`mpv_get_property` in
-        // `reloadTracks`, `mpv_command` for a seek) waits for the core's dispatch
-        // lock, and the core is waiting on the decoder. Three threads, each
-        // waiting for the next: the picture stops, the controls stop, and a
-        // sample of the process shows all three parked in `pthread_cond_wait`.
-        // libmpv's own documentation warns of exactly this under "Threading" for
-        // the render API. It surfaced every few seeks once seeks started landing
-        // as fast as the picture could take them; it was always latent.
-        //
-        // Off, the decoder allocates its own buffers and the render thread is
-        // never something the core has to wait for. The cost is one copy per
-        // frame into the GPU upload path, which every hardware-decoded file was
-        // already paying — and on this embedding every file is software-decoded.
+        // No direct rendering: it deadlocks. A software decoder then takes its frame
+        // buffers from the thread that renders, while a synchronous libmpv call on that
+        // thread waits for the core, and the core waits for the decoder. libmpv's docs
+        // warn of this under "Threading". The cost is one copy per frame.
         setOption("vd-lavc-dr", "no")
 
         // The seekable cache lets a scrub back over ground already read come
@@ -166,6 +133,11 @@ extension MPVEngine {
         setOption("demuxer-max-bytes", "32MiB")
         setOption("demuxer-max-back-bytes", "16MiB")
         setOption("audio-channels", "auto-safe")
+        // Frames paced to the display, as VLC's output is. See `SmoothMotion`.
+        let fps = Double(NSScreen.main?.maximumFramesPerSecond ?? 60)
+        for (key, value) in SmoothMotion.options(enabled: Preference.smoothMotion.value, displayFPS: fps) {
+            setOption(key, value)
+        }
 
         Diagnostics.log("[mpv] initialising, view ready: \(view.isReady)")
         guard mpv_initialize(handle) >= 0 else {
@@ -193,7 +165,7 @@ extension MPVEngine {
         setProperty("keepaspect", "yes")
 
         // The render context must come after initialise and before playback.
-        try view.createRenderContext(mpv: handle)
+        try view.surface?.createRenderContext(mpv: handle)
 
         observeProperties(handle)
         startEventPump(handle)

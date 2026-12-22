@@ -210,6 +210,9 @@ func (t *TMDB) get(ctx context.Context, path string, query url.Values, into any)
 	if response.StatusCode == http.StatusUnauthorized {
 		return fmt.Errorf("tmdb %s: %w", path, ErrKeyRejected)
 	}
+	if response.StatusCode == http.StatusNotFound {
+		return fmt.Errorf("tmdb %s: %w", path, ErrNotFound)
+	}
 	if response.StatusCode != http.StatusOK {
 		return fmt.Errorf("tmdb %s: %s", path, response.Status)
 	}

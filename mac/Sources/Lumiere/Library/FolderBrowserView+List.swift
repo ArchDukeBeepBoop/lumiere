@@ -11,7 +11,7 @@ extension FolderBrowserView {
 
     var listContent: some View {
         ScrollViewReader { proxy in
-            ScrollView {
+            keepingPlace(ScrollView {
                 LazyVStack(spacing: 0) {
                     // Folders first, as on the wall — the same order, so switching
                     // layout does not also reshuffle what you were looking at.
@@ -21,7 +21,7 @@ extension FolderBrowserView {
                     }
                 }
                 .padding(.vertical, Theme.Space.sm)
-            }
+            })
             .overlay(alignment: .trailing) {
                 if visibleEntries.count > 12 {
                     AlphabetRail(destinations: railDestinations, proxy: proxy)

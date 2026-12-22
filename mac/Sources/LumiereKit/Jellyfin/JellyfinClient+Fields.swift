@@ -84,7 +84,7 @@ extension JellyfinClient {
                      + (self == .listWithVersions ? ",MediaSources" : "")
             case .detail:
                 return [
-                    "Overview", "Genres", "Studios", "People", "Taglines", "Chapters",
+                    "Overview", "Genres", "Tags", "Studios", "People", "Taglines", "Chapters",
                     "MediaSources", "MediaStreams", "ProductionYear", "DateCreated",
                     "OfficialRating", "ParentBackdropItemId", "ParentBackdropImageTags",
                     // SortName is not returned unless asked for, and the metadata

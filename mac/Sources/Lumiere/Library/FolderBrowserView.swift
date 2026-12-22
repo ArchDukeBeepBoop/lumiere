@@ -37,7 +37,12 @@ struct FolderBrowserView: View {
     /// Per-folder, and reset on navigation: a filter that survived stepping into a
     /// subfolder would hide most of what you just opened.
     @State var shelfFilter = ""
+    /// Files found under this folder at any depth while searching. See +Search.
+    @State var deepResults: [LibraryEntry]?
     @State var selection = BatchSelection()
+    @State var moving: [LibraryEntry] = []  // The Move sheet's items. See +Move.
+    @State var scrollPlace = ScrollPosition(edge: .top)  // See +Place.
+    @State var restoredPlace: String?
     /// One folder's listing per parent id, for the column layout. Kept across
     /// navigation on purpose: walking back up a path you already opened should not
     /// re-read every level above you.
@@ -81,29 +86,8 @@ struct FolderBrowserView: View {
         isLandscape ? Theme.Art.thumbAspect : 1
     }
 
-    /// How wide a video file is drawn, which is the episode still's width.
-    ///
-    /// These libraries hold loose files with no cover art, so a 2:3 poster over one
-    /// was a tall grey rectangle with a filename under it — the shape promised
-    /// artwork that does not exist. A 16:9 card is the shape the content actually
-    /// is, and `WideCard` draws a titled `GeneratedThumb` when the server has no
-    /// still either, so the tile always says what the file is.
-    ///
-    /// Exactly `DetailMetrics.episodeWidth`, not a fraction of it. It used to be
-    /// scaled by the tile slider, so a video file matched an anime episode's still
-    /// at one slider position and was a different size everywhere else; these are
-    /// the same kind of thing and are drawn the same size. The slider still sizes
-    /// the *folder* posters beside them.
-    /// One width for every tile in the wall, folder or file.
-    ///
-    /// Both shapes are the same size now, which is what lets the two grids below
-    /// become one. They were split because a single `.adaptive` column has a single
-    /// minimum: sized for 360-wide file cards it stranded each folder poster in a
-    /// column two and a half times its own width, and sized for posters it wrapped
-    /// every file card onto its own row. With files drawn at the folders' width that
-    /// conflict is gone, and folders and files sit side by side in one flow — the
-    /// way a home shelf runs one row of equal tiles rather than sorting them into
-    /// pens by shape.
+    /// One width for every tile, folder or file, so both flow in one grid. A
+    /// landscape tile is 1.6 times the poster width.
     var cellWidth: CGFloat { CGFloat(tileWidth) * (isLandscape ? 1.6 : 1) }
 
     /// How wide a video file is drawn: exactly a Continue Watching card.
@@ -114,10 +98,13 @@ struct FolderBrowserView: View {
     /// as the one on the home row, and two sizes for one kind of thing is the
     /// mismatch that was visible between the two screens.
     ///
-    /// Fixed rather than driven by the tile slider. The slider still sizes the
-    /// *folder* tiles above them, which is the thing on this wall whose size is a
-    /// matter of taste; a video card that matches the home screen is not.
-    var fileWidth: CGFloat { Theme.Art.continueCardWidth }
+    /// Driven by the tile slider, in proportion, since 2026-12-07: fixed, the
+    /// slider did nothing in a folder of videos. At the slider's default it is
+    /// still the home card's width. See `TileScale`.
+    var fileWidth: CGFloat {
+        TileScale.fileWidth(tile: tileWidth, defaultTile: Double(Theme.Art.posterWidth),
+                            card: Theme.Art.continueCardWidth)
+    }
 
     /// The two shapes, kept apart. Sorted folders-first already, so splitting the
     /// list preserves the order rather than inventing one.
@@ -137,7 +124,7 @@ struct FolderBrowserView: View {
             }
     }
 
-    private var currentId: String { path.last?.id ?? libraryId }
+    var currentId: String { path.last?.id ?? libraryId }
 
     // Not private, here and below: FolderBrowserView+Wall.swift draws with these
     // and Swift scopes `private` to the file.
@@ -148,10 +135,11 @@ struct FolderBrowserView: View {
         // filename here, so that has to match; the metadata name is kept as a
         // second key because it is sometimes the tidier of the two and someone
         // typing it should not come up empty.
-        return entries.filter {
+        let here = entries.filter {
             displayName($0).lowercased().contains(needle)
                 || $0.item.name.lowercased().contains(needle)
         }
+        return withDeepResults(here)
     }
 
     /// Folders and files share one rail. They are sorted folders-first, so the
@@ -170,7 +158,7 @@ struct FolderBrowserView: View {
         VStack(spacing: 0) {
             breadcrumb
             Divider()
-            content
+            withMoveSheet(content)
         }
         .background(Theme.Palette.canvas)
         // The shared sheets. Most stay shut here — see `allowsMetadata` in
@@ -186,13 +174,16 @@ struct FolderBrowserView: View {
                     onFavourite: nil,
                     onMarkWatched: { await batchWatched($0) },
                     onAddToCollection: nil,
-                    onAddToPlaylist: nil
+                    onAddToPlaylist: nil,
+                    onMove: app?.client == nil ? nil : { beginBatchMove() }
                 )
                 .transition(.move(edge: .bottom))
             }
         }
         .animation(Theme.Motion.transition, value: selection.isActive)
         .task(id: currentId) { await load() }
+        .onChange(of: path.map(\.id), initial: true) { old, new in pathChanged(initial: old == new && new.isEmpty) }
+        .task(id: shelfFilter + "\u{1}" + currentId) { await searchBelow() }
         // A whole reload, unlike the paged grids: this is one folder's listing,
         // it does not page, and the tick on a file is the thing most likely to
         // have changed while the player was over this view.
@@ -231,7 +222,7 @@ struct FolderBrowserView: View {
             Spacer()
             ShelfSearchField(
                 text: $shelfFilter,
-                placeholder: "Filter folder",
+                placeholder: path.isEmpty ? "Search library" : "Search this folder",
                 matchCount: visibleEntries.count
             )
             Button { selection.isActive ? selection.end() : selection.begin() } label: {

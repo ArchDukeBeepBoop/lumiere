@@ -18,7 +18,9 @@ import (
 // filenameTitle reads the title after a season-and-episode marker:
 // `Show - 3x03 - Kid Stuff` and `Show - S02E17 - Lake Laogai` give the part
 // after the marker. Pure, so it can be tested against real names.
-var filenameTitle = regexp.MustCompile(`(?i)(?:\b\d{1,2}x\d{1,4}|\bS\d{1,2}E\d{1,4})\s*-\s*(.+)$`)
+// Specials name themselves too: `Show - Special 1 - Side Story`, `Show - SP03 -
+// Clips`. See ParseSpecial.
+var filenameTitle = regexp.MustCompile(`(?i)(?:\b\d{1,2}x\d{1,4}|\bS\d{1,2}E\d{1,4}|-\s*special\s*\d{1,3}|\bSP\d{1,3}(?:E\d{1,3})?)\s*-\s*(.+)$`)
 
 // TitleFromFilename is the episode title a filename carries, if any.
 func TitleFromFilename(name string) (string, bool) {
@@ -131,4 +133,113 @@ func (s *Store) UndoFileTitles() (int, error) {
 	n, _ := res.RowsAffected()
 	s.DB.Exec(`DELETE FROM item_value WHERE kind = 'name:before-file-title'`)
 	return int(n), nil
+}
+
+// TitlesAgree is whether a provider's title and a filename's name the same
+// episode.
+//
+// The naming pass matches by number, and where a provider counts seasons
+// differently from the folders its numbers point at a different episode:
+// Ascendance of a Bookworm's second season took its titles from the fourth.
+// Wording varies honestly between a release and a database — "Life
+// Improvement and My Stone Slate" against "Life Improvements and Slates" — so
+// this compares words, not strings: half the shorter title's words, plurals
+// folded and small words dropped, must appear in the other.
+func TitlesAgree(a, b string) bool {
+	wa, wb := titleWords(a), titleWords(b)
+	if len(wa) == 0 || len(wb) == 0 {
+		return true // nothing to judge by: not evidence of a mismatch
+	}
+	shorter, longer := wa, wb
+	if len(wb) < len(wa) {
+		shorter, longer = wb, wa
+	}
+	shared := 0
+	for w := range shorter {
+		if longer[w] {
+			shared++
+		}
+	}
+	return shared*2 >= len(shorter)
+}
+
+var titleWord = regexp.MustCompile(`[\p{L}\p{N}]+`)
+
+var smallWords = map[string]bool{"a": true, "an": true, "the": true, "and": true,
+	"of": true, "to": true, "in": true, "on": true, "my": true, "is": true, "for": true}
+
+func titleWords(title string) map[string]bool {
+	words := map[string]bool{}
+	for _, w := range titleWord.FindAllString(strings.ToLower(title), -1) {
+		if smallWords[w] {
+			continue
+		}
+		if len(w) > 3 && strings.HasSuffix(w, "s") {
+			w = strings.TrimSuffix(w, "s")
+		}
+		words[w] = true
+	}
+	return words
+}
+
+// TitleVerdict is what a provider's title says about the episode it was
+// matched to.
+type TitleVerdict int
+
+const (
+	// TitleMatches: the provider is describing this episode, or a translation
+	// of it — use everything it says.
+	TitleMatches TitleVerdict = iota
+	// TitleShifted: the provider's title is another file's in the same show.
+	// Its numbering is offset from the folders', so it is describing a
+	// different episode: the file's title stands, and the synopsis and still
+	// are not this episode's.
+	TitleShifted
+	// TitleGeneric: "Episode 4" — a placeholder, worse than the file's own
+	// title, though its synopsis may still be right.
+	TitleGeneric
+)
+
+var genericTitle = regexp.MustCompile(`(?i)^\s*(episode|ep\.?|chapter)\s*\d+\s*$`)
+
+// JudgeProviderTitle decides between those, from the provider's title, this
+// file's own title, and the titles the show's other files carry.
+//
+// Matching another file is the only evidence of a shift that is not also what
+// an honest translation looks like: "Destinies Converge" against "The
+// Inevitable Encounter" matches no other file, and its synopsis is right.
+func JudgeProviderTitle(provider, own string, others []string) TitleVerdict {
+	if genericTitle.MatchString(provider) && !genericTitle.MatchString(own) && own != "" {
+		return TitleGeneric
+	}
+	if own == "" || TitlesAgree(provider, own) {
+		return TitleMatches
+	}
+	for _, other := range others {
+		if other != own && titlesMatchClosely(provider, other) {
+			return TitleShifted
+		}
+	}
+	return TitleMatches
+}
+
+// titlesMatchClosely holds two titles to the longer one's words, not the
+// shorter's: one shared word between "Meeting" and "Meeting Again" is not
+// enough to call an episode shifted.
+func titlesMatchClosely(a, b string) bool {
+	wa, wb := titleWords(a), titleWords(b)
+	if len(wa) == 0 || len(wb) == 0 {
+		return false
+	}
+	longer, shorter := wa, wb
+	if len(wb) > len(wa) {
+		longer, shorter = wb, wa
+	}
+	shared := 0
+	for w := range shorter {
+		if longer[w] {
+			shared++
+		}
+	}
+	return shared*2 >= len(longer)
 }

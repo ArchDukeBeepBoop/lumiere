@@ -18,8 +18,12 @@ type Query struct {
 	Recursive bool
 	Types     []string
 	Genres    []string
+	Tags      []string // every one, like Genres; see tagClause
 	Years     []int
 	PersonIDs []string
+	// PersonTypes narrows PersonIDs to kinds of credit — Actor, GuestStar,
+	// Director. Empty means any. See personClause.
+	PersonTypes []string
 	// ArtistIDs narrows to what an artist made: albums filed under them or
 	// credited to them, and tracks naming them. See the clause below.
 	ArtistIDs []string
@@ -30,6 +34,8 @@ type Query struct {
 	OneArtistPerName bool
 	// credited is filled by Items for a library's artists. See artistsInLibrary.
 	credited []string
+	// works is filled by Items when ArtistIDs. See artistWorks.
+	works []string
 	// dropped is filled by Items when OneArtistPerName. See duplicateArtists.
 	dropped []string
 	// IDs narrows to exactly these items, in any order. `GET /Items?ids=` is
@@ -176,37 +182,18 @@ func (q Query) where() (string, []any) {
 			           AND lower(v.value) = lower(?))`)
 		args = append(args, g)
 	}
-	if len(q.PersonIDs) > 0 {
-		clauses = append(clauses,
-			`EXISTS (SELECT 1 FROM person p WHERE p.item_id = i.id
-			           AND p.person_id IN (`+placeholders(len(q.PersonIDs))+`))`)
-		for _, p := range q.PersonIDs {
-			args = append(args, p)
-		}
-	}
-	// An artist's albums and tracks. Ignored until now, so "this artist's
-	// albums" answered with the first albums of the whole library, sorted by
-	// date — an artist page full of other people's music.
-	//
-	// Filed under the artist, credited to them as album artist, or — for a
-	// track — naming them among its artists (Jellyfin keeps those pipe-
-	// separated). An album counts too when a track on it names them, which
-	// is how a featured artist's page finds the compilation they are on.
+	clauses, args = q.tagClause(clauses, args)
+	clauses, args = q.personClause(clauses, args)
+	// An artist's albums and tracks: filed under them, or crediting them. The
+	// credits are matched once, in Go: see artistWorks.
 	if len(q.ArtistIDs) > 0 {
-		ids := placeholders(len(q.ArtistIDs))
-		clauses = append(clauses, `(
-			i.parent_id IN (`+ids+`)
-			OR i.album_artist IN (SELECT a.name FROM item a WHERE a.id IN (`+ids+`))
-			OR (i.type = 'Audio' AND EXISTS (SELECT 1 FROM item a WHERE a.id IN (`+ids+`)
-			    AND '|' || COALESCE(i.artists, '') || '|' LIKE '%|' || a.name || '|%'))
-			OR (i.type = 'MusicAlbum' AND EXISTS (SELECT 1 FROM item t, item a
-			    WHERE t.parent_id = i.id AND t.type = 'Audio' AND a.id IN (`+ids+`)
-			    AND '|' || COALESCE(t.artists, '') || '|' LIKE '%|' || a.name || '|%')))`)
-		for n := 0; n < 4; n++ {
-			for _, a := range q.ArtistIDs {
-				args = append(args, a)
-			}
+		works, _ := json.Marshal(append([]string{}, q.works...)) // never "null"; see dropped
+		clauses = append(clauses, `(i.parent_id IN (`+placeholders(len(q.ArtistIDs))+`)
+			OR i.id IN (SELECT value FROM json_each(?)))`)
+		for _, a := range q.ArtistIDs {
+			args = append(args, a)
 		}
+		args = append(args, string(works))
 	}
 	if q.OneArtistPerName {
 		// The duplicates are found once, in Go: see duplicateArtists.
@@ -218,22 +205,22 @@ func (q Query) where() (string, []any) {
 	}
 	for _, f := range q.Filters {
 		switch strings.ToLower(f) {
+		// IN, not EXISTS, for the filters that keep few rows: EXISTS probed all
+		// 59,000 items, twice, to find a few dozen — a second per request, five
+		// on a busy server. Same set either way; see TestFiltersAnswerAsTheyDid.
 		case "isplayed":
-			clauses = append(clauses, `EXISTS (SELECT 1 FROM user_data u
-			    WHERE u.item_id = i.id AND u.played = 1)`)
+			clauses = append(clauses, `i.id IN (SELECT u.item_id FROM user_data u WHERE u.played = 1)`)
 		case "isunplayed":
 			clauses = append(clauses, `NOT EXISTS (SELECT 1 FROM user_data u
 			    WHERE u.item_id = i.id AND u.played = 1)`)
 		case "isfavorite", "isfavourite":
-			clauses = append(clauses, `EXISTS (SELECT 1 FROM user_data u
-			    WHERE u.item_id = i.id AND u.is_favorite = 1)`)
+			clauses = append(clauses, `i.id IN (SELECT u.item_id FROM user_data u WHERE u.is_favorite = 1)`)
 		case "isfolder":
 			clauses = append(clauses, "i.is_folder = 1")
 		case "isnotfolder":
 			clauses = append(clauses, "i.is_folder = 0")
 		case "isresumable":
-			clauses = append(clauses, `EXISTS (SELECT 1 FROM user_data u
-			    WHERE u.item_id = i.id AND u.position_ticks > 0)`)
+			clauses = append(clauses, `i.id IN (SELECT u.item_id FROM user_data u WHERE u.position_ticks > 0)`)
 			// Anything unrecognised is ignored rather than rejected. §9.3 says the
 			// set Lumiere sends is unenumerated, and a filter this server has not
 			// seen must not turn a working shelf into an error.

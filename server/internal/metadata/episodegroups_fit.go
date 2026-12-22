@@ -36,14 +36,26 @@ type groupEpisodeRef struct {
 
 // Fit is the share of the library's seasons (specials aside) whose episode
 // count equals the group's part of the same number, 0–1. Pure.
+//
+// The newest season may hold fewer than its part, where there are seasons
+// before it to go by: it is still airing, or still arriving. Requiring every
+// count to match meant no show being broadcast could fit at all — As a
+// Reincarnated Aristocrat's folders are 12, 12 and the 8 of season 3 aired so
+// far, against TMDB's 12, 12, 12.
 func Fit(local, group map[int]int) float64 {
-	seasons, matched := 0, 0
+	seasons, matched, newest := 0, 0, 0
+	for season := range local {
+		if season > 0 {
+			seasons++
+			newest = max(newest, season)
+		}
+	}
 	for season, count := range local {
 		if season == 0 {
 			continue
 		}
-		seasons++
-		if group[season] == count {
+		airing := season == newest && seasons > 1 && count > 0 && count < group[season]
+		if group[season] == count || airing {
 			matched++
 		}
 	}

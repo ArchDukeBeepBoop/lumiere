@@ -109,7 +109,7 @@ public enum Theme {
         public static let artworkPlaceholder = Color(nsColor: NSColor(name: nil) { _ in
             // Dark in both, for the white type over it — but warm on Paper,
             // where a cool grey block stands out on the page.
-            PaperTheme.isOn ? NSColor(hex: 0x3A3128) : NSColor(hex: 0x161A30)
+            PaperTheme.isOn ? NSColor(hex: 0x3A3128) : NSColor(hex: BlackTheme.isOn ? 0x191714 : CinemaTheme.isOn ? 0x1C1A17 : 0x161A30)
         })
 
         public static let onArtworkText = Color.white
@@ -259,9 +259,17 @@ public enum Theme {
         /// A detail page's title where the server has no logo artwork to stand
         /// in for it. `hero` (34) is sized for the home hero's 460pt band; a
         /// detail backdrop is a full-width 16:9, roughly twice that tall.
-        public static let detailTitle = SwiftUI.Font.system(size: 46, weight: .heavy)
+        public static let detailTitle = SwiftUI.Font.system(size: 56, weight: .heavy).width(.compressed)
         /// A Top 10 rank, set beside its poster as the TV app does.
         public static let rankNumeral = SwiftUI.Font.system(size: 168, weight: .black, design: .rounded)
+
+        // The identity's roles (IDENTITY.md §3). Marquee: the one title a page is about.
+        public static let marqueeHero = SwiftUI.Font.system(size: 64, weight: .heavy).width(.compressed)
+        /// Programme: the uppercase eyebrow over a shelf or a fact line; tracked by its view.
+        public static let programmeLabel = SwiftUI.Font.system(size: 11, weight: .semibold).width(.condensed)
+        /// Voice: the curator's sentences, and only those.
+        public static let voice = SwiftUI.Font.system(size: 15, design: .serif).italic()
+        public static let voiceHero = SwiftUI.Font.system(size: 17, design: .serif).italic()
     }
 
     // MARK: - Motion

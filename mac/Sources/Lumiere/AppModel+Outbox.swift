@@ -64,15 +64,6 @@ extension AppModel {
         pendingOfflineProgress = (try? await repository.pendingPlaybackCount()) ?? 0
     }
 
-    /// How many titles have progress this Mac has not managed to report.
-    ///
-    /// Surfaced rather than flushed in silence: progress that has not left the
-    /// machine is worth knowing about, and a number that stays above zero is the
-    /// only visible sign that a flush is failing.
-    func refreshPendingOfflineCount() async {
-        pendingOfflineProgress = (try? await repository?.pendingPlaybackCount()) ?? 0
-    }
-
     /// Watched ticks and favourites made while the server was away, oldest
     /// first. A row the server refuses outright is dropped — the next sync
     /// then shows the server's answer — and a transport failure stops the

@@ -82,12 +82,47 @@ public extension LibraryRepository {
         guard LocalLibrary.isLocal(itemId: itemId),
               let parent = try await entry(id: itemId)?.item.parentId
         else { return [] }
-        return try await entries(parentId: parent, types: [.video, .audio], sort: .title, limit: 2_000)
+        return try await filesIn(folder: parent)
+    }
+
+    /// The videos beside one in a folder library, in Finder's order — Next and
+    /// Previous, and the queue, for a clip that has no season. Only where the
+    /// parent is a real folder: a film's parent is its whole library, and "the
+    /// next film" by filename is not a thing anyone means.
+    func folderSiblings(of itemId: String) async throws -> [LibraryEntry] {
+        guard let item = try await entry(id: itemId)?.item,
+              item.itemType != .episode, let parent = item.parentId,
+              let folder = try await entry(id: parent)?.item, folder.itemType == .folder
+        else { return [] }
+        return try await filesIn(folder: parent)
+    }
+
+    private func filesIn(folder parent: String) async throws -> [LibraryEntry] {
+        try await entries(parentId: parent, types: [.video, .movie, .audio], sort: .title, limit: 2_000)
             .filter { !$0.item.isFolder }
             .sorted { a, b in
                 // A playlist's channels keep the list's order; files go by name.
                 if let x = a.item.indexNumber, let y = b.item.indexNumber { return x < y }
                 return (a.item.path ?? "").localizedStandardCompare(b.item.path ?? "") == .orderedAscending
             }
+    }
+}
+
+public extension LibraryRepository {
+    /// The library title a file on this Mac is, when the server has it — so a
+    /// file double-clicked in Finder plays as itself: its artwork, its place,
+    /// its watched state and Next Episode, not as an anonymous file
+    /// (2026-12-21). Only a title the open room may show: a private file opened
+    /// with the room closed stays a plain local file, and nothing names it.
+    func libraryItemId(forFile url: URL) async throws -> String? {
+        guard url.isFileURL else { return nil }
+        let privacy = privacyFilter()
+        let serverId = self.serverId
+        return try await database.writer.read { db in
+            var sql = "SELECT item.id FROM item WHERE item.serverId = ? AND item.path = ? "
+                + "AND item.type IN ('Movie', 'Episode', 'Video')"
+            if let privacy { sql += " AND \(privacy)" }
+            return try String.fetchOne(db, sql: sql + " LIMIT 1", arguments: [serverId, url.path])
+        }
     }
 }

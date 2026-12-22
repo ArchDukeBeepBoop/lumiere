@@ -93,6 +93,7 @@ struct LibraryGridView: View {
     @AppStorage("gridTileWidth") var tileWidth: Double = Double(Theme.Art.posterWidth)
     /// The slider's live value while it is being dragged. See `tileSizeControl`.
     @State var draftTileWidth: Double = Double(Theme.Art.posterWidth)
+    @State var layoutCache = GridLayoutCache()
     /// Where the arrow keys are. See `GridKeyboard`.
     @State var keyboard = GridKeyboard()
     @FocusState var gridHasFocus: Bool
@@ -109,10 +110,24 @@ struct LibraryGridView: View {
         ScrollViewReader { proxy in
             ScrollView {
                     LazyVGrid(columns: columns, spacing: Theme.Space.xl) {
-                        ForEach(visibleEntries) { entry in
-                            tile(entry)
-                                .id(entry.id)
-                                .task { await loadMoreIfNeeded(currentItem: entry) }
+                        let layout = gridLayout
+                        let byID = layout.byID
+                        ForEach(layout.sections) { section in
+                            Section {
+                                ForEach(section.entryIDs.compactMap { byID[$0] }) { entry in
+                                    tile(entry)
+                                        .id(entry.id)
+                                        .task { await loadMoreIfNeeded(currentItem: entry) }
+                                }
+                            } header: {
+                                if !section.title.isEmpty {
+                                    Text(section.title)
+                                        .font(Theme.Font.shelfHeader)
+                                        .foregroundStyle(Theme.Palette.textPrimary)
+                                        .frame(maxWidth: .infinity, alignment: .leading)
+                                        .padding(.top, Theme.Space.lg)
+                                }
+                            }
                         }
                     }
                     .padding(Theme.Space.xxl)

@@ -42,7 +42,8 @@ public extension LibraryRepository {
         sortBy: [String] = ["SortName"],
         sortOrder: JellyfinClient.SortOrder = .ascending,
         offset: Int = 0,
-        limit: Int = 200
+        limit: Int = 200,
+        searchTerm: String? = nil
     ) async throws -> MusicPage {
         // Artists stay the exception: they are derived from track tags rather than
         // stored as children, so only `/Artists` returns them and `/Items` answers
@@ -57,14 +58,15 @@ public extension LibraryRepository {
         }
         if types == [.musicArtist] {
             let response = try await client.artists(
-                parentId: parentId, startIndex: offset, limit: limit
+                parentId: parentId, startIndex: offset, limit: limit, searchTerm: searchTerm
             )
             return try await page(from: response)
         }
 
         let response = try await client.items(
             parentId: parentId, types: types, recursive: true,
-            sortBy: sortBy, sortOrder: sortOrder, startIndex: offset, limit: limit
+            sortBy: sortBy, sortOrder: sortOrder, startIndex: offset, limit: limit,
+            searchTerm: searchTerm
         )
         return try await page(from: response)
     }

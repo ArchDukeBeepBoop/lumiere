@@ -58,6 +58,10 @@ extension DetailModel {
         var isFirst = true
         for await _ in await repository.watchStateChanges(under: itemId) {
             if isFirst { isFirst = false; continue }
+            // regression: behind a playing episode this re-read the page every
+            // ten seconds, once per resume position the feed wrote. It waits
+            // for the player to close, then redraws once.
+            await PlaybackActivity.shared.untilIdle()
             await refreshFromCache()
         }
     }

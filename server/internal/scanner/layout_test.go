@@ -123,6 +123,12 @@ func TestExtraType(t *testing.T) {
 		{root + "/Show/Specials/Making of.mkv", "BehindTheScenes"},
 		{root + "/Film (2019)/Film - Deleted Scenes.mkv", "DeletedScene"},
 		{root + "/Film (2019)/Film - Trailer.mkv", "Trailer"},
+		// regression: creditless songs in their own folders, named for the
+		// song — the import had them as Naruto's Season 1 episodes.
+		{root + "/Naruto/NC/NCOP/01 - R★O★C★K★S.mkv", "Clip"},
+		{root + "/Naruto Shippuden/NC/NCED/38 [A] - Pino and Amélie.mkv", "Clip"},
+		{root + "/Unlimited Fafnir/Creditless/[HR] Juuou Mujin no Fafnir ED01 [1080p][x265].mkv", "Clip"},
+		{root + "/Psychic Detective Yakumo/NC/Psychic Detective Yakumo - ED.mkv", "Clip"},
 
 		// Content, and the reason the patterns are narrow. An episode wrongly
 		// classified is an episode nobody can find.
@@ -132,6 +138,8 @@ func TestExtraType(t *testing.T) {
 		// Anchoring is what saves these: the word is in the title, not the role.
 		{root + "/Show/Season 1/Show - 1x03 - Trailer Park.mkv", ""},
 		{root + "/Show/Season 1/Show - 1x04 - The Interview.mkv", ""},
+		// A folder name, not a word in a title: an episode called NC is content.
+		{root + "/Show/Season 1/Show - 1x05 - NC.mkv", ""},
 	}
 	for _, c := range cases {
 		if got := ExtraType(root, c.path); got != c.want {

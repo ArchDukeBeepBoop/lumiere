@@ -16,6 +16,15 @@ type Theme struct {
 	Genres   []string `json:"Genres"`
 	Enabled  bool     `json:"Enabled"`
 	Custom   bool     `json:"Custom"`
+	// MatchNames also finds titles whose name or original title holds one of
+	// the keywords as whole words, for libraries the movie database has no
+	// keywords for — the private room's, mostly.
+	MatchNames bool `json:"MatchNames"`
+	// Rule names a built-in that finds its titles by a ranking rather than
+	// keywords — "binge", "openings" (themes_rules.go) — in ranked order, kept
+	// to Limit after the room's filter. Never set on a theme someone adds.
+	Rule  string `json:"Rule,omitempty"`
+	Limit int    `json:"Limit,omitempty"`
 }
 
 // DefaultThemes are the themes Lumiere comes with, all on.
@@ -43,16 +52,47 @@ var DefaultThemes = []Theme{
 	{Slug: "dc", Name: "DC Universe", Keywords: []string{"dc extended universe (dceu)", "dc universe (dcu)", "dc animated movie universe", "dc comics"}},
 	{Slug: "shared-universes", Name: "Cinematic Universes", Keywords: []string{"shared universe", "cinematic universe", "monsterverse", "the conjuring universe", "dark universe", "wizarding world"}},
 	{Slug: "haunted", Name: "Haunted", Keywords: []string{"haunted house", "ghost", "haunting"}},
+	// Special collections (2026-12-21). Winter is anime only, and takes the
+	// cosy (iyashikei) beside the snow: holiday anime alone are a handful.
+	{Slug: "winter-holidays", Name: "Anime for the Winter Holidays", Genres: []string{"Animation"},
+		Keywords: []string{"christmas", "christmas eve", "christmas party", "santa claus", "winter", "snow",
+			"snowy mountains", "new year's eve", "new year", "holiday", "family holiday", "iyashikei"}},
+	{Slug: "bingeable", Name: "Binge-Worthy", Rule: RuleBinge, Limit: 100},
+	{Slug: "top-openings", Name: "Top 100 Anime Openings", Rule: RuleOpenings, Limit: 100},
 }
 
 const metaThemes = "theme_collections"
 
-// Themes is the built-in list with the owner's changes over it, then the
-// themes they added.
+// Each room keeps its own list (2026-12-20). The private room's key; until it
+// is first saved, the private room reads the shared list it used to follow.
+const metaThemesPrivate = "theme_collections_private"
+
+func themesKey(private bool) string {
+	if private {
+		return metaThemesPrivate
+	}
+	return metaThemes
+}
+
+// Themes is the main room's list.
 func (s *Store) Themes() []Theme {
-	raw, _ := s.Meta(metaThemes)
+	themes, _ := s.ThemesFor(false)
+	return themes
+}
+
+// ThemesFor is one room's list: the built-in themes with that room's switches
+// over them, then the themes added in that room. ok is false when the saved
+// list could not be read — the defaults then stand in, and nothing may be
+// removed on their word: no answer is not "no themes".
+func (s *Store) ThemesFor(private bool) (themes []Theme, ok bool) {
+	raw, err := s.Meta(themesKey(private))
+	if err == nil && raw == "" && private {
+		raw, err = s.Meta(metaThemes)
+	}
 	var saved []Theme
-	json.Unmarshal([]byte(raw), &saved)
+	if err == nil && raw != "" {
+		err = json.Unmarshal([]byte(raw), &saved)
+	}
 	bySlug := map[string]Theme{}
 	for _, t := range saved {
 		bySlug[t.Slug] = t
@@ -65,30 +105,39 @@ func (s *Store) Themes() []Theme {
 		// day it was saved, so improving one never reached anyone.
 		if own, ok := bySlug[t.Slug]; ok {
 			t.Enabled = own.Enabled
+			t.MatchNames = own.MatchNames
 		}
 		out = append(out, t)
 	}
 	for _, t := range saved {
 		if t.Custom {
+			t.Rule, t.Limit = "", 0 // rules are built-in only
 			out = append(out, t)
 		}
 	}
-	return out
+	return out, err == nil
 }
 
-// SaveThemes keeps the list as given.
-func (s *Store) SaveThemes(themes []Theme) error {
+// SaveThemes keeps the main room's list as given.
+func (s *Store) SaveThemes(themes []Theme) error { return s.SaveThemesFor(false, themes) }
+
+// SaveThemesFor keeps one room's list as given.
+func (s *Store) SaveThemesFor(private bool, themes []Theme) error {
 	data, err := json.Marshal(themes)
 	if err != nil {
 		return err
 	}
-	return s.SetMeta(metaThemes, string(data))
+	return s.SetMeta(themesKey(private), string(data))
 }
 
-// ThemeMembers lists the films and shows a theme matches.
-func (s *Store) ThemeMembers(t Theme) []string {
+// ThemeMembers lists the films and shows a theme matches: by tag, and by
+// name too when the theme asks for it.
+func (s *Store) ThemeMembers(t Theme) (members []string, ok bool) {
+	if t.Rule != "" {
+		return s.ruleMembers(t.Rule)
+	}
 	if len(t.Keywords) == 0 {
-		return nil
+		return nil, true
 	}
 	args := []any{}
 	marks := make([]string, len(t.Keywords))
@@ -98,26 +147,53 @@ func (s *Store) ThemeMembers(t Theme) []string {
 	}
 	query := `SELECT DISTINCT i.id FROM item i JOIN item_value v ON v.item_id = i.id
 		WHERE i.type IN ('Movie','Series') AND v.kind = 'tag' AND lower(v.value) IN (` + strings.Join(marks, ",") + `)`
-	if len(t.Genres) > 0 {
-		gm := make([]string, len(t.Genres))
-		for i, g := range t.Genres {
-			gm[i] = "?"
-			args = append(args, strings.ToLower(g))
-		}
-		query += ` AND EXISTS (SELECT 1 FROM item_value g WHERE g.item_id = i.id AND g.kind = 'genre' AND lower(g.value) IN (` + strings.Join(gm, ",") + `))`
+	genre, gargs := genreClause(t.Genres)
+	query += genre
+	args = append(args, gargs...)
+	ids, ok := s.idRead(query, args...)
+	if !ok {
+		return nil, false
 	}
-	rows, err := s.DB.Query(query+` ORDER BY COALESCE(i.premiere_date, ''), i.name`, args...)
+	if t.MatchNames {
+		named, ok := s.nameMatches(t)
+		if !ok {
+			return nil, false
+		}
+		ids = append(ids, named...)
+	}
+	return s.inPremiereOrder(ids)
+}
+
+// genreClause narrows a query over item i to the theme's genres, if it names any.
+func genreClause(genres []string) (string, []any) {
+	if len(genres) == 0 {
+		return "", nil
+	}
+	gm := make([]string, len(genres))
+	args := make([]any, len(genres))
+	for i, g := range genres {
+		gm[i] = "?"
+		args[i] = strings.ToLower(g)
+	}
+	return ` AND EXISTS (SELECT 1 FROM item_value g WHERE g.item_id = i.id AND g.kind = 'genre' AND lower(g.value) IN (` + strings.Join(gm, ",") + `))`, args
+}
+
+// idRead reads a list of ids. ok is false when the read failed, which is not
+// the same as finding none.
+func (s *Store) idRead(query string, args ...any) (ids []string, ok bool) {
+	rows, err := s.DB.Query(query, args...)
 	if err != nil {
-		return nil
+		return nil, false
 	}
 	defer rows.Close()
-	var out []string
 	for rows.Next() {
 		var id string
-		rows.Scan(&id)
-		out = append(out, id)
+		if rows.Scan(&id) != nil {
+			return nil, false
+		}
+		ids = append(ids, id)
 	}
-	return out
+	return ids, rows.Err() == nil
 }
 
 // ThemeCollectionFor is the collection made for a theme in one room, if any.
@@ -136,22 +212,6 @@ func (s *Store) ThemeCollectionFor(slug string, private bool, rooms LibraryRooms
 		}
 	}
 	return ""
-}
-
-// ThemeCollections lists every theme collection, for removing a theme's.
-func (s *Store) ThemeCollections(slug string) []string {
-	rows, err := s.DB.Query(`SELECT item_id FROM item_value WHERE kind = 'theme' AND value = ?`, slug)
-	if err != nil {
-		return nil
-	}
-	defer rows.Close()
-	var out []string
-	for rows.Next() {
-		var id string
-		rows.Scan(&id)
-		out = append(out, id)
-	}
-	return out
 }
 
 // SyncLinks makes a collection hold exactly these members.

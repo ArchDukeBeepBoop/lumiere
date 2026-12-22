@@ -23,7 +23,7 @@ struct ServerLibraryEditor: View {
             if isLoading && libraries.isEmpty {
                 ProgressView().controlSize(.small)
             } else if libraries.isEmpty && !isAdding {
-                SettingsNote("No libraries yet. Add one and choose the folders that hold your films, shows or music — nothing in them is moved or changed.")
+                SettingsNote("No libraries yet. Add one and choose the folders that hold your films, shows or music. Nothing in them is moved or changed.")
             }
             ForEach(libraries) { library in libraryRow(library) }
             if isAdding {

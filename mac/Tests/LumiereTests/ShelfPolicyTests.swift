@@ -149,10 +149,12 @@ func registerSegmentTrustTests(_ t: TestRunner) {
 @MainActor
 func registerEpisodeOrderTests(_ t: TestRunner) {
 
-    func episode(_ file: String, title: String, index: Int?) throws -> LibraryEntry {
+    func episode(_ file: String, title: String, index: Int?, season: Int? = nil) throws -> LibraryEntry {
         var object: [String: Any] = ["Id": file, "Name": title, "Type": "Episode",
                                      "Path": "/m/Show/Season 1/" + file]
         if let index { object["IndexNumber"] = index }
+        // With no season, ItemRecord recovers both numbers from the filename.
+        if let season { object["ParentIndexNumber"] = season }
         let data = try JSONSerialization.data(withJSONObject: object)
         let item = try JellyfinClient.decoder.decode(JellyfinItem.self, from: data)
         return LibraryEntry(item: ItemRecord(from: item, serverId: "s", syncedAt: Date()), userData: nil)
@@ -178,6 +180,28 @@ func registerEpisodeOrderTests(_ t: TestRunner) {
             t.expectEqual(eps.orderedAsEpisodes(byFilename: true).map(\.item.name), ["y", "x"])
         }
 
+        t.test("regression: a season named two ways goes by its numbers (As a Reincarnated Aristocrat's Season 2)") {
+            // Listed 8 to 12, then 1 to 7: "As a…" sorts before "Tensei…".
+            var eps = try (20...24).map { n in
+                try episode("As a Reincarnated Aristocrat, I'll Use My Appraisal Skill to Rise in the World - 1x\(n) - Title.mkv",
+                            title: "t\(n)", index: n - 12, season: 2)
+            }
+            eps += try (1...7).map { (n: Int) in
+                try episode("Tensei Kizoku, Kantei Skill de Nariagaru - S02E0\(n).mkv", title: "s\(n)", index: n, season: 2)
+            }
+            t.expectEqual(eps.orderedAsEpisodes(byFilename: true).compactMap(\.item.indexNumber), Array(1...12))
+        }
+
+        t.test("named one way, the filename still decides over a number someone gave") {
+            // The setting's own case: files `Show - 01`, `Show - 02`, numbered
+            // otherwise later. A digit in the show's name is still one naming.
+            let eps = [
+                try episode("Mob Psycho 100 - 02.mkv", title: "second", index: 1),
+                try episode("Mob Psycho 100 - 01.mkv", title: "first", index: 2),
+            ]
+            t.expectEqual(eps.orderedAsEpisodes(byFilename: true).map(\.item.name), ["first", "second"])
+        }
+
         t.test("off, the number decides and the unnumbered go last") {
             let eps = [
                 try episode("b.mkv", title: "Beta", index: nil),
@@ -186,6 +210,26 @@ func registerEpisodeOrderTests(_ t: TestRunner) {
             ]
             t.expectEqual(eps.orderedAsEpisodes(byFilename: false).map(\.item.name),
                           ["Alpha", "Gamma", "Beta"])
+        }
+    }
+}
+
+/// Opening a file while a video plays.
+@MainActor
+func registerOpenRoutingTests(_ t: TestRunner) {
+    t.suite("Open routing") { t in
+        t.test("nothing playing: the player opens on the file") {
+            t.expectEqual(OpenRouting.route(opened: "b", playing: nil, previous: nil), .start("b"))
+        }
+        t.test("regression: a file opened from Finder replaces the video already playing") {
+            t.expectEqual(OpenRouting.route(opened: "b", playing: "a", previous: nil),
+                          .replace(PlaybackReplacement(itemId: "b", serial: 1)))
+        }
+        t.test("regression: reopening the first file after Next is still a request") {
+            // The player opened on "a" and moved on; "a" again must not be a no-op.
+            let first = PlaybackReplacement(itemId: "a", serial: 4)
+            t.expectEqual(OpenRouting.route(opened: "a", playing: "a", previous: first),
+                          .replace(PlaybackReplacement(itemId: "a", serial: 5)))
         }
     }
 }

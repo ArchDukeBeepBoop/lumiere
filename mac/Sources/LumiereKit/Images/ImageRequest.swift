@@ -7,7 +7,7 @@ public struct ImageRequest: Sendable, Hashable {
     public let kind: JellyfinImageURL.ImageKind
     public let tag: String?
 
-    /// Set for images that are not item artwork — trickplay sheets, for one —
+    /// Set for images that are not item artwork — a studio logo, for one —
     /// where the URL is known outright rather than derived from an item and tag.
     private let explicitURL: URL?
     private let explicitKey: String?
@@ -39,7 +39,7 @@ public struct ImageRequest: Sendable, Hashable {
     /// A request for an image at a known URL.
     ///
     /// Goes through the same bounded caches as artwork, which is the point: a
-    /// long scrub through trickplay sheets must evict like everything else
+    /// long run of them must evict like everything else
     /// rather than growing without limit.
     public init(
         explicitURL: URL,
@@ -74,25 +74,12 @@ public struct ImageRequest: Sendable, Hashable {
         )
     }
 
-    /// The longest edge this image is decoded to, quantised, and capped for the
-    /// kinds that are drawn full-bleed.
+    /// The longest edge this image is decoded to.
     ///
-    /// Two problems, one property.
-    ///
-    /// **The cap.** Backdrops are requested at the window's own width, and the only
-    /// ceiling was 4096. At a 1680pt window that decodes 3360x1890 — 24.2 MB and
-    /// ~600 ms for a single image, against 922 KB for a shelf poster. One hero was
-    /// worth twenty-six posters and evicted about three shelves out of the 96 MB
-    /// cache every time it was drawn. 2560 costs 14.1 MB and looks the same behind
-    /// `BackdropTextWash` at any window this app runs in.
-    ///
-    /// **The quantisation.** `decodePixelSize` feeds `cacheKey`, and the backdrop
-    /// sites pass `geometry.size.width` unrounded — so every pixel width touched
-    /// during a live window resize was a distinct cache key, a distinct decode, and
-    /// a distinct 14–24 MB insertion, none of them cancellable. Rounding up to a
-    /// 256-pixel step turns a 1200→2000pt drag into four decodes instead of eight
-    /// hundred, and makes re-widening to a size already visited a cache hit. The
-    /// disk layer already had a ladder; only the decode did not.
+    /// Capped at 2560 for full-bleed kinds: a backdrop at 3360 × 1890 is 24 MB
+    /// against 0.9 MB for a poster, and evicted three shelves from the cache each
+    /// time it was drawn. Rounded up to a 256-pixel step, because this feeds
+    /// `cacheKey` and a live window resize made a new decode for every width.
     public var decodePixelSize: Int {
         let raw = Downsample.targetPixelSize(
             displayWidth: displayWidth,

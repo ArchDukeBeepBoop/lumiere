@@ -18,7 +18,7 @@ struct RecentlyAddedCard: View {
     var body: some View {
         SettingsCard(
             title: "Recently Added",
-            icon: "sparkles",
+            icon: "clock",
             subtitle: "Which libraries appear in the home screen's Recently Added row"
         ) {
             if candidates.isEmpty {
@@ -39,9 +39,7 @@ struct RecentlyAddedCard: View {
                 }
             }
 
-            SettingsNote("Each library's own row still shows its newest titles. "
-                       + "This only decides what the row that mixes every library "
-                       + "together is allowed to draw from.")
+            SettingsNote("Decides what the mixed Recently Added row draws from. Each library's own row is unchanged.")
         }
     }
 

@@ -33,9 +33,9 @@ extension SetupGuide {
     var librariesPage: some View {
         VStack(alignment: .leading, spacing: 0) {
             SetupHeading(title: "Add your libraries",
-                         detail: "A library is a shelf of one kind of thing — Films, TV Shows, Anime, Music — fed by one or more folders. Lumiere reads the folders, scans them, and keeps watching for anything new.")
+                         detail: "A library is a shelf of one kind of thing, such as Films or Anime, filled from one or more folders. Lumiere reads the folders, scans them, and keeps watching for anything new.")
             ServerLibraryEditor(app: app, showsRoom: false)
-            SettingsNote("Tip: name files the usual way — “Film Title (2019).mkv”, “Show/Season 1/Show S01E01.mkv” — and Lumiere matches them on its own. Folders on this Mac only, without the server, can be added later under Settings › Library.")
+            SettingsNote("Tip: files named like “Film Title (2019).mkv” or “Show/Season 1/Show S01E01.mkv” match on their own. Folders played without the server can be added later in Settings › Library.")
                 .padding(.top, Theme.Space.lg)
         }
     }

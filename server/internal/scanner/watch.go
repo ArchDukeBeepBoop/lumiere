@@ -4,6 +4,7 @@ import (
 	"hash/fnv"
 	"io/fs"
 	"log/slog"
+	"lumiere-server/internal/background"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -49,50 +50,63 @@ func (w *Watcher) Start() {
 	if w.Settle <= 0 {
 		w.Settle = 45 * time.Second
 	}
-	go w.loop()
+	background.Go("watcher", func() { w.loop() })
+}
+
+// watchState is the fingerprint as last scanned, and as last seen. They differ
+// while a change is pending — either still settling, or offered and refused.
+type watchState struct {
+	scanned, seen uint64
+	seenAt        time.Time
+	started       bool
 }
 
 func (w *Watcher) loop() {
-	// The fingerprint as last scanned, and as last seen. They differ while a
-	// change is pending — either still settling, or offered and refused.
-	var scanned, seen uint64
-	var seenAt time.Time
-	first := true
-
-	for {
-		time.Sleep(w.Interval)
-
-		roots, err := w.Roots()
-		if err != nil {
-			continue
-		}
-		print, ok := fingerprint(roots)
-		if !ok {
-			// A root could not be read. On this machine the library lives on an
-			// external volume, and an unmounted drive makes every root vanish
-			// at once — which is indistinguishable, from here, from someone
-			// deleting their entire library. Doing nothing is the only safe
-			// reading, and it is why this returns rather than scans.
-			continue
-		}
-
-		if first {
-			scanned, seen, first = print, print, false
-			continue
-		}
-		if print != seen {
-			seen, seenAt = print, time.Now()
-			continue
-		}
-		if print == scanned || time.Since(seenAt) < w.Settle {
-			continue
-		}
-		if w.OnChange == nil || !w.OnChange() {
-			continue
-		}
-		w.Log.Info("disk changed; scanning", "settled_for", w.Settle.String())
-		scanned = print
+	var st watchState
+	for background.Sleep(w.Interval) {
+		w.step(&st)
 	}
+}
+
+// step is one look at the disk.
+func (w *Watcher) step(st *watchState) {
+	// Nothing is using Lumiere: the drive is left alone. Walking every folder
+	// every 45 seconds kept a removable drive spinning, seeking and its CPU
+	// busy for an app no one had open. The first look after use resumes
+	// compares against the last scanned fingerprint, so what changed while
+	// resting is found then. See background.InUse.
+	if !background.InUse() {
+		return
+	}
+	roots, err := w.Roots()
+	if err != nil {
+		return
+	}
+	print, ok := fingerprint(roots)
+	if !ok {
+		// A root could not be read. On this machine the library lives on an
+		// external volume, and an unmounted drive makes every root vanish
+		// at once — which is indistinguishable, from here, from someone
+		// deleting their entire library. Doing nothing is the only safe
+		// reading, and it is why this returns rather than scans.
+		return
+	}
+	if !st.started {
+		st.scanned, st.seen, st.started = print, print, true
+		return
+	}
+	if print != st.seen {
+		st.seen, st.seenAt = print, time.Now()
+		return
+	}
+	if print == st.scanned || time.Since(st.seenAt) < w.Settle {
+		return
+	}
+	if w.OnChange == nil || !w.OnChange() {
+		return
+	}
+	w.Log.Info("disk changed; scanning", "settled_for", w.Settle.String())
+	st.scanned = print
 }
 
 // fingerprint hashes every directory's path and modification time.

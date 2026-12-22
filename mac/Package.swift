@@ -51,7 +51,7 @@ let package = Package(
 
         .executableTarget(
             name: "Lumiere",
-            dependencies: ["LumiereKit", "LumierePlayer"],
+            dependencies: ["LumiereKit", "LumierePlayer", "ControlCore"],
             path: "Sources/Lumiere",
             swiftSettings: [.swiftLanguageMode(.v6)]
         ),
@@ -63,6 +63,21 @@ let package = Package(
             name: "TestKit",
             path: "Sources/TestKit",
             swiftSettings: [.swiftLanguageMode(.v6)]
+        ),
+
+        // The server's switch, folded in from LumiereControl on 2026-11-23: the
+        // parts that touch the server's files and launchd, apart so they can be
+        // tested. `swift run ControlTests` (Swift 5 mode, as it was there).
+        .target(
+            name: "ControlCore",
+            path: "Sources/ControlCore",
+            swiftSettings: [.swiftLanguageMode(.v6)]
+        ),
+        .executableTarget(
+            name: "ControlTests",
+            dependencies: ["ControlCore"],
+            path: "Sources/ControlTests",
+            swiftSettings: [.swiftLanguageMode(.v5)]
         ),
 
         .executableTarget(

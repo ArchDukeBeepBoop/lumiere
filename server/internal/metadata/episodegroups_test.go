@@ -43,7 +43,7 @@ func TestChoosingAnOrderReleasesTheShowForRenaming(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(batches) != 1 || batches[0].Group != "grp" || batches[0].Episodes[3] != "e1" {
+	if len(batches) != 1 || batches[0].Group != "grp" || len(batches[0].Episodes[3]) != 1 || batches[0].Episodes[3][0] != "e1" {
 		t.Fatalf("batches = %+v, want e1 asked for under grp", batches)
 	}
 	if _, locked := batches[0].Episodes[4]; locked {
@@ -56,7 +56,7 @@ func TestChoosingAnOrderReleasesTheShowForRenaming(t *testing.T) {
 	}
 
 	// And a title under the new order replaces the one from the old.
-	if err := e.nameEpisode("e1", EpisodeFacts{Name: "Kids' Stuff", Overview: "Right."}); err != nil {
+	if _, err := e.nameEpisode("e1", EpisodeFacts{Name: "Kids' Stuff", Overview: "Right."}); err != nil {
 		t.Fatal(err)
 	}
 	var name string

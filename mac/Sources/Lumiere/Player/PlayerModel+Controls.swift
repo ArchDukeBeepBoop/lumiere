@@ -72,34 +72,33 @@ extension PlayerModel {
         guard let engine = engineRef else { return }
         audioTracks = await engine.audioTracks
         subtitleTracks = await engine.subtitleTracks
+        // What the engine is playing, where nothing has been chosen by hand.
+        // Without this the menus ticked nothing until a track was picked — on a
+        // file with one audio and one subtitle language, never — and a remembered
+        // choice saved from an empty selection wrote "no audio preference".
+        selectedAudioTrack = TrackSelection.seeded(
+            current: selectedAudioTrack, tracks: audioTracks, id: \.id, isSelected: \.isSelected)
+        selectedSubtitleTrack = TrackSelection.seeded(
+            current: selectedSubtitleTrack, tracks: subtitleTracks, id: \.id, isSelected: \.isSelected)
     }
 
-    /// Waits until the engine has actually parsed the file's tracks.
+    /// Waits until the engine has parsed the file's tracks. Both engines load
+    /// them after `play()` returns, so an early read is empty, and the language
+    /// menus and remembered tracks would stay that way.
     ///
-    /// Asking once, immediately after `play()`, is a race — and one that lost often
-    /// enough to read as a bug. mpv reports nothing until it has demuxed the header,
-    /// and AVFoundation loads its tracks asynchronously too, so that first read came
-    /// back empty; nothing re-read them afterwards, so the language menus stayed
-    /// empty and the remembered audio and subtitle choices had no track list to
-    /// match against. Reopening the same file found it warm and worked, which is
-    /// exactly the shape of a race.
-    ///
-    /// Polled rather than awaited on a notification, because the two engines signal
-    /// readiness in completely different ways and neither exposes it through
-    /// `PlayerEngine`. Bounded, so a genuinely track-less file costs a moment rather
-    /// than hanging.
-    ///
-    /// Until the tracks are there or the file is visibly playing — not four
-    /// seconds. A file on a drive still spinning up took 46 s to show its
-    /// first frame, the four-second wait had long given up, and the menus
-    /// stayed empty with the remembered languages never applied.
+    /// Polled, because the engines signal readiness differently. Ends when the
+    /// tracks arrive or the file is visibly playing; a drive still spinning up
+    /// has taken 46 s to show a first frame.
     func waitForTracks(timeout: Duration = .seconds(90)) async {
         let deadline = ContinuousClock.now.advanced(by: timeout)
+        var playingSince: ContinuousClock.Instant?
         while ContinuousClock.now < deadline {
             await refreshTracks()
-            if !audioTracks.isEmpty { return }
-            // Playing with no audio track at all: a silent file, not a slow one.
-            if duration > 0, position > 1 { return }
+            // Playing with no audio track for a while: a silent file, not a slow
+            // one. Not "past one second": a resumed film starts far past it. See `TrackWait`.
+            if playingSince == nil, duration > 0, position > 0 { playingSince = .now }
+            let playingFor = playingSince.map { Double(($0.duration(to: .now)).components.seconds) }
+            if TrackWait.shouldStop(hasAudio: !audioTracks.isEmpty, playingFor: playingFor) { return }
             try? await Task.sleep(for: .milliseconds(120))
             if Task.isCancelled { return }
         }
@@ -267,19 +266,14 @@ extension PlayerModel {
     // MARK: - Time formatting
 
     /// Elapsed, as `1:02:03` or `2:03`.
-    var elapsedText: String { Self.timecode(position) }
+    var elapsedText: String { Timecode.string(position) }
 
     /// Remaining, negative-signed. Infuse shows time left rather than duration,
     /// which is the number you actually want mid-film.
     var remainingText: String {
         guard duration > 0 else { return "--:--" }
-        return "-" + Self.timecode(max(0, duration - position))
+        return "-" + Timecode.string(max(0, duration - position))
     }
 
-    var durationText: String { Self.timecode(duration) }
-
-    /// Forwards to the one implementation. See `Timecode`.
-    static func timecode(_ seconds: Double) -> String {
-        Timecode.string(seconds)
-    }
+    var durationText: String { Timecode.string(duration) }
 }

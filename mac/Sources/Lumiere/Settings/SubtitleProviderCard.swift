@@ -33,11 +33,7 @@ struct SubtitleProviderCard: View {
             subtitle: "Finding a subtitle the file does not have"
         ) {
             SettingsNote(
-                "With an OpenSubtitles key the player can search for a subtitle "
-              + "mid-film and load it without losing your place. Whatever it "
-              + "finds is checked against the audio and shifted to match — a "
-              + "release cut for a different master is often half a minute out, "
-              + "and one number fixes the whole episode."
+                "With an OpenSubtitles key, the player can find a subtitle mid-film and sync it to the audio automatically."
             )
 
             if let capabilities, capabilities.hasKey {
@@ -52,7 +48,7 @@ struct SubtitleProviderCard: View {
                 }
                 .font(Theme.Font.caption)
                 .disabled(isSending || key.trimmingCharacters(in: .whitespaces).isEmpty)
-                caption("Free at opensubtitles.com — register, then Consumers → "
+                caption("Free at opensubtitles.com. Register, then Consumers → "
                       + "New Consumer. The key is stored on the server only.")
             }
 
@@ -91,15 +87,11 @@ struct SubtitleProviderCard: View {
         Stepper(value: $trustPercent, in: 10...90, step: 5) {
             LabeledContent("Apply a sync when at least", value: "\(trustPercent)% sure")
         }
-        caption("A right match usually scores 50–90%; the wrong episode's "
-              + "subtitle scores about 25%. Lower applies more shifts and "
-              + "risks a wrong one; higher asks you more often.")
+        caption("A right match usually scores 50–90%. Lower applies more matches automatically; higher asks you more often.")
         Stepper(value: $maxShift, in: 5...300, step: 5) {
             LabeledContent("Look up to", value: "\(maxShift) s either way")
         }
-        caption("How far out a subtitle may be and still be found. Wider "
-              + "catches a different master; narrower is faster and less "
-              + "likely to lock onto a coincidence.")
+        caption("How far out of sync a subtitle may be and still be found. Wider finds more; narrower is faster.")
     }
 
     /// The server's subtitle queue: what is waiting, and how many a day.
@@ -131,9 +123,7 @@ struct SubtitleProviderCard: View {
                 }
                 .font(Theme.Font.caption)
             }
-            caption("Queue a season from its page with Queue Subtitles…. OpenSubtitles "
-                  + "allows about 5 downloads a day with a key alone and more with a paid "
-                  + "account; set this to what your account allows.")
+            caption("Queue a season from its page with Queue Subtitles…. Set this to the daily downloads your OpenSubtitles account allows.")
         }
     }
 

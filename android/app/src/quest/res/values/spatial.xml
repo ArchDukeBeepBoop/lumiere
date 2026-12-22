@@ -7,6 +7,8 @@
     <item name="lumiere_places" type="id" />
     <item name="lumiere_bar" type="id" />
     <item name="lumiere_menu" type="id" />
+    <item name="lumiere_glow" type="id" />
+    <item name="lumiere_pause" type="id" />
 
     <!-- A panel with nothing behind what it draws: the captions float clear under the screen. -->
     <style name="LumiereClearPanel" parent="android:Theme">

@@ -37,38 +37,14 @@ public extension Array where Element == LibraryEntry {
 }
 
 public extension Array where Element == LibraryEntry {
-    /// Specials by name, where an ordinary season goes by number.
+    /// Specials by name, where an ordinary season goes by number: a scraper's
+    /// numbering of OVAs and shorts is not a watching order.
+    /// `CreditlessClassifier.ordered` runs afterwards.
     ///
-    /// A numbered season has a real order: episode 2 follows episode 1 and the story
-    /// depends on it. A specials season does not. It is a bag of OVAs, picture
-    /// dramas, recaps and shorts, and the numbers on them are whatever the scraper
-    /// assigned in whatever order it happened to list them — not an order anyone
-    /// watches in. What you actually do with specials is look for one by name.
-    ///
-    /// `localizedStandardCompare`, so "Special 2" precedes "Special 10".
-    ///
-    /// Creditless material is untouched here: `CreditlessClassifier.ordered` runs
-    /// afterwards and keeps openings and endings at the end, which is where they
-    /// belong however the rest is arranged.
-    ///
-    /// Read off the entries rather than passed in, because the season row is not
-    /// always there — specials dropped loose in a series folder are episodes with
-    /// no season at all.
-    ///
-    /// `parentIndexNumber ?? 0`, and the `??` is the whole fix. The first attempt
-    /// tested `== 0` and did nothing, because Jellyfin does not write a season
-    /// number onto an episode it could not place: on a real library every one of
-    /// K-ON!'s sixteen `URA-ON!!` shorts and five of Tanya's specials carry null,
-    /// not zero. Null and zero mean the same thing here — "no season of its own" —
-    /// and treating them differently is what left the list untouched.
-    ///
-    /// The second clause handles the seasons those shorts are actually filed under.
-    /// Jellyfin put K-ON!'s inside Season 1 beside the numbered episodes, so the
-    /// list is not all specials and the rule above rightly declines it — but an
-    /// episode with no number sorts on a key of all zeroes, so those eight sat in
-    /// front of episode 1 in whatever order the table held them. They now go to the
-    /// end, in name order, which is both where a supplement belongs and the only
-    /// order they have.
+    /// Read off the entries, since loose specials have no season row. A nil season
+    /// number means the same as 0; the server leaves it out for an episode it
+    /// couldn't place. In a season that mixes both, unnumbered episodes go to the
+    /// end by name, or they would sort ahead of episode 1.
     var orderedAsSpecials: [LibraryEntry] {
         guard !isEmpty else { return self }
         let byName: (LibraryEntry, LibraryEntry) -> Bool = {
@@ -90,22 +66,17 @@ public extension Array where Element == LibraryEntry {
 
     /// Episodes in the order the files say.
     ///
-    /// The list came back ordered by `sortName`, which after a scrape is the
-    /// episode's *title* — so a numbered season with metadata read
-    /// alphabetically: "The Night of the Comet" before "Pilot". A person
-    /// naming files `Show - 01.mkv`, `Show - 02.mkv` has already said what the
-    /// order is, and that order survives whatever a provider later calls each
-    /// one.
+    /// - Parameter byFilename: the preference. On, filenames decide, compared as
+    /// Finder does (`10` after `9`). Off, the episode number decides and the title
+    /// breaks ties; an episode with no number goes last, by title.
     ///
-    /// - Parameter byFilename: the preference. On, the file's own name decides,
-    ///   compared the way Finder compares — `10` after `9`. Off, the episode
-    ///   number decides and the title breaks ties; an episode with no number
-    ///   goes last, in title order.
+    /// A season whose files are named more than one way goes by number either way:
+    /// two naming schemes in one folder listed 8 to 12 before 1 to 7.
     func orderedAsEpisodes(byFilename: Bool) -> [LibraryEntry] {
         let finder: (String, String) -> Bool = {
             $0.localizedStandardCompare($1) == .orderedAscending
         }
-        if byFilename {
+        if byFilename && !namedMoreThanOneWay {
             return sorted { a, b in
                 let left = a.item.path.map { ($0 as NSString).lastPathComponent } ?? a.item.name
                 let right = b.item.path.map { ($0 as NSString).lastPathComponent } ?? b.item.name
@@ -127,6 +98,18 @@ public extension Array where Element == LibraryEntry {
                 return left == right ? finder(a.item.name, b.item.name) : finder(left, right)
             }
         }
+    }
+
+    /// Whether the files differ in what comes before their first digit — two
+    /// release groups, or two ways of writing the number. A show whose own
+    /// name has a digit (`86`, `Mob Psycho 100`) is still one naming.
+    var namedMoreThanOneWay: Bool {
+        let stems = Set(compactMap { entry -> Substring? in
+            guard let path = entry.item.path else { return nil }
+            let name = Substring((path as NSString).lastPathComponent)
+            return name[..<(name.firstIndex { $0 >= "0" && $0 <= "9" } ?? name.endIndex)]
+        })
+        return stems.count > 1
     }
 }
 

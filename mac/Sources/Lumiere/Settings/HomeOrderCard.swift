@@ -50,18 +50,11 @@ struct HomeOrderCard: View {
             }
 
             SettingsNote(
-                "Untick a row to keep it off the home screen. A private library's "
-                + "Latest row is the usual case: its newest titles still appear "
-                + "here for you, and nowhere in the row that mixes every library "
-                + "together — see Recently Added under Library."
+                "Untick a row to keep it off Home."
             )
 
             SettingsNote(
-                "Applies to the Classic and Hero layouts, which draw all of these. "
-                + "A row with nothing in it — Next Up before you have started a "
-                + "series — takes no space wherever you put it. Recently Added is "
-                + "drawn by the Hero layout only; Classic says the same thing one "
-                + "library at a time with its Latest rows."
+                "For the Classic and Hero layouts. An empty row takes no space. Recently Added appears in the Hero layout only."
             )
         }
     }

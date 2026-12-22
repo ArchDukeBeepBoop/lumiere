@@ -31,16 +31,25 @@ internal fun questHeadset(context: Context, p: Prefs): Category {
     return Category("Headset", listOf(
         Opt.Pick("Where to watch", "The place round you when a film plays. Also on the film's bar, as it plays.",
             QuestPlaces.all.map { it.second }, { QuestPlaces.chosen(context) }) { QuestPlaces.choose(context, it) },
-        Opt.Pick("Screen size", "How large a film's screen is in the place. Also on the film's bar.", SIZES,
-            { screen.getInt("size", 1).coerceIn(0, SIZES.lastIndex) }) { screen.edit().putInt("size", it).apply() },
-        Opt.Pick("Seat", "How far from the screen you sit.", SEATS,
-            { screen.getInt("seat", 1).coerceIn(0, SEATS.lastIndex) }) { screen.edit().putInt("seat", it).apply() },
+        Opt.Pick("Screen size", "How large a film's screen is in the place chosen above; each place keeps its own. Also on the film's bar.", SIZES,
+            { QuestPlaces.remembered(context, "size", 1).coerceIn(0, SIZES.lastIndex) }) { QuestPlaces.remember(context, "size", it) },
+        Opt.Pick("Seat", "How far from the screen you sit in that place; in the cinema, which row. Also under Screen on the film's bar.",
+            QuestPlaces.seatNames(context) ?: SEATS,
+            { QuestPlaces.remembered(context, "seat", 1).coerceIn(0, SEATS.lastIndex) }) { QuestPlaces.remember(context, "seat", it) },
+        Opt.Pick("Recline", "Watching leaning back: the screen, its bar and the place tip up toward your eyes, so you needn't crane. A screen on your wall stays put. Also under Screen on the film's bar.",
+            RECLINE, { screen.getInt("recline", 0).coerceIn(0, RECLINE.lastIndex) }) { screen.edit().putInt("recline", it).apply() },
         Opt.Pick("TV Mode size", "The screen on your wall, as a TV's diagonal: up to 200″, or as large as the wall holds.", TV_SIZES,
             { screen.getInt("tvSize", 4).coerceIn(0, TV_SIZES.lastIndex) }) { screen.edit().putInt("tvSize", it).apply() },
         Opt.Action("Leave TV Mode", "A screen hung on a wall of your room floats again, before you.") {
             screen.edit().remove("mounted").apply() },
+        Opt.Toggle("Lights up when paused", "A place's own lights come up after a moment's pause, and go down when the film plays, as in a cinema.",
+            { p.questLightsOnPause }) { p.questLightsOnPause = it },
+        Opt.Toggle("Glow behind the screen", "The screen lights what is behind it in the film's colours, as a TV's bias light warms a living room's wall.",
+            { p.questScreenGlow }) { p.questScreenGlow = it },
         Opt.Toggle("Light follows the film", "A place's light takes on the colours of the film's artwork.",
             { p.questFilmLight }) { p.questFilmLight = it },
+        Opt.Toggle("Glow follows the card you point at", "The window's colour takes on a title's as the pointer rests on it.",
+            { p.questGlowFollows }) { p.questGlowFollows = it },
         Opt.Toggle("Pictures behind Home", "Off: Home sits on Lumiere's colours. On: behind the titles' pictures, as on the TV.",
             { p.questArtBackdrop }) { p.questArtBackdrop = it },
         Opt.Toggle("Reduce motion", "No tilt or drifting, and quick fades: easier on the eyes in a headset.",
@@ -50,6 +59,8 @@ internal fun questHeadset(context: Context, p: Prefs): Category {
 
 private val SIZES = listOf("Small", "Medium", "Large", "Very Large", "Cinema")
 private val SEATS = listOf("Near", "Middle", "Far")
+// Recline.NAMES (spatial), which this shared code can't see; the theater reads the same key.
+private val RECLINE = listOf("Upright", "Leaning Back", "Reclined")
 // TvMode.INCHES (spatial), which this shared code can't see.
 private val TV_SIZES = listOf(32, 43, 50, 55, 65, 75, 85, 98, 100, 120, 150, 200).map { "$it″" }
 

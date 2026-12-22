@@ -60,6 +60,22 @@ extension LibraryHealthCard {
     /// one leaves the shelves without anything being deleted.
     @ViewBuilder
     func copyRows(_ issue: LibraryHealthIssue, _ sample: LibraryHealthIssue.Sample) -> some View {
+        if issue.kind == "DuplicateCopies" {
+            // The same file twice: either copy can go. Asks first, and the Trash
+            // keeps it. See `trashing`.
+            ForEach(sample.parts ?? []) { copy in
+                HStack {
+                    Text(copy.name).lineLimit(1).truncationMode(.middle)
+                    Spacer()
+                    Button("Move to Trash…") {
+                        trashing = LibraryHealthIssue.Sample(id: copy.id, name: copy.name)
+                    }
+                }
+                .font(Theme.Font.caption)
+                .foregroundStyle(Theme.Palette.textMuted)
+                .padding(.leading, Theme.Space.xl + Theme.Space.md)
+            }
+        }
         if issue.kind == "DuplicateFilms" {
             ForEach(sample.parts ?? []) { copy in
                 HStack {

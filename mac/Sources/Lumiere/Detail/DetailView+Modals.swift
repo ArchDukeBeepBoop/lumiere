@@ -71,9 +71,7 @@ extension DetailView {
                 }
                 Button("Cancel", role: .cancel) { freezeThumbnailId = nil }
             } message: {
-                Text("Takes a frame a fifth of the way into the file and pins "
-                   + "it. A later refresh cannot put the scraped still back — "
-                   + "and it also stops this episode's synopsis updating.")
+                Text("Uses a frame from a fifth of the way in, and keeps it. This episode's synopsis also stops updating.")
             }
             .alert(
                 "That didn't apply",
@@ -101,10 +99,7 @@ extension DetailView {
             } message: {
                 // Says what survives. On a page that *is* a wall of the collection's
                 // films, "delete" reads as though it deletes them.
-                Text("Removes the collection from your server. All "
-                   + "\(model?.collectionItems.count ?? 0) titles in it stay in your "
-                   + "library exactly where they are, with their watch history "
-                   + "intact — a collection groups titles, it does not contain them.")
+                Text("Removes the collection from your server. Its \(model?.collectionItems.count ?? 0) titles stay in your library.")
             }
             .sheet(isPresented: Binding(
                 get: { isFinishingCollection },
@@ -212,7 +207,7 @@ extension DetailView {
                 }
                 Button("Cancel", role: .cancel) { removingFromCollection = nil }
             } message: {
-                Text("It stays in your library with its watch history — only its "
+                Text("It stays in your library with its watch history. Only its "
                    + "membership of this collection goes.")
             }
             .confirmationDialog(

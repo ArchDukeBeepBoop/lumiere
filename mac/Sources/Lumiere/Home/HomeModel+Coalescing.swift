@@ -38,6 +38,16 @@ extension HomeModel {
             Diagnostics.log("[home] refresh (\(reason)) skipped — nothing loaded yet")
             return
         }
+        // Not while Home is off screen — a library open, the window closed. New
+        // files arriving on the disk sent a change every twenty seconds, and
+        // each rebuilt a Home nobody was looking at, on a Mac already busy
+        // scanning and probing them: 2.6–6.8 s each (2026-12-05). Coming back
+        // to Home rebuilds once. See `HomeView`'s appear task.
+        guard isOnScreen else {
+            if missedRefresh == nil { Diagnostics.log("[home] off screen — \(reason) waits for Home") }
+            missedRefresh = reason
+            return
+        }
         await load(libraries: lastLibraries, layout: lastLayout, reason: reason)
     }
 
@@ -60,5 +70,15 @@ extension HomeModel {
         // library too thin or too unrated to fill a spotlight; it just waits until
         // that is known rather than assuming it.
         return didLoadSpotlight ? Array(recentlyAdded.prefix(1)) : []
+    }
+
+    /// What the top of Home holds — the banner, its room while the spotlight is
+    /// still being chosen, or nothing. Both layouts ask here, for the banner and
+    /// for their top inset alike. See `HeroSpace`.
+    func heroSpace(showsBackdrop: Bool) -> HeroSpace {
+        HeroSpace.resolve(
+            hasEntries: !heroEntries.isEmpty, spotlightAnswered: didLoadSpotlight,
+            showsBackdrop: showsBackdrop
+        )
     }
 }

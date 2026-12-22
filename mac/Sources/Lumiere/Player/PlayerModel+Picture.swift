@@ -55,7 +55,7 @@ extension PlayerModel {
         bookmarks.append(mark)
         bookmarks.sort { $0.seconds < $1.seconds }
         Bookmarks.save(bookmarks, for: itemId)
-        say("Bookmarked at \(Self.timecode(position))")
+        say("Bookmarked at \(Timecode.string(position))")
     }
 
     func removeBookmark(_ mark: Bookmark) {

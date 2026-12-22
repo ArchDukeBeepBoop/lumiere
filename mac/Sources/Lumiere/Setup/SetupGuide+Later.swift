@@ -13,12 +13,12 @@ struct SetupDetailsPage: View {
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.Space.md) {
             SetupHeading(title: "Posters & details",
-                         detail: "Lumiere fills in posters, backdrops, synopses, cast and film series from The Movie Database (TMDB). It needs a free key of your own — it stays on this Mac and your server, and is never shown again.")
+                         detail: "Lumiere fills in posters, backdrops, synopses, cast and film series from The Movie Database (TMDB). It needs a free key of your own. It stays on this Mac and your server, and is never shown again.")
             if hasKey {
                 Label("A TMDB key is stored.", systemImage: "checkmark.seal.fill")
                     .foregroundStyle(Theme.Palette.accent)
             }
-            Text("1. Make a free account at themoviedb.org.\n2. In its Settings › API, request a key.\n3. Copy the “API Read Access Token” — the long one — and paste it here.")
+            Text("1. Make a free account at themoviedb.org.\n2. In its Settings › API, request a key.\n3. Copy the “API Read Access Token” (the long one) and paste it here.")
                 .font(Theme.Font.caption).foregroundStyle(Theme.Palette.textSecondary)
                 .fixedSize(horizontal: false, vertical: true)
             HStack {
@@ -40,7 +40,7 @@ struct SetupDetailsPage: View {
                         Task { schedule = await app.client?.setServerSchedule(next) ?? schedule }
                     }))
                 .toggleStyle(.switch)
-                SettingsNote("Every film series in your libraries becomes a collection, room by room — the Private Room’s stay in it. 3D and home videos are left alone.")
+                SettingsNote("Every film series in your libraries becomes a collection, kept per room. 3D and home videos are left out.")
             }
             SettingsNote("No key? Everything still works: titles come from the filenames, and pictures from the videos themselves.")
         }
@@ -73,7 +73,7 @@ struct SetupPreferencesPage: View {
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.Space.md) {
             SetupHeading(title: "Make it yours",
-                         detail: "A few choices to start with. Each one, and many more, can be changed any time in Settings — and Settings › Your Setup lists everything you’ve changed.")
+                         detail: "A few choices to start with. Each one, and many more, can be changed any time in Settings. Settings › Your Setup lists everything you’ve changed.")
             row("Let the desktop show through the window", "Frosted glass behind the app, as macOS does.", $isGlass)
             row("Spotlight on Home", "A featured title across the top of Home.", $backdrop)
             row("One Up Next row", "Next episodes, series to continue and seasons to finish, together.", $upNext)

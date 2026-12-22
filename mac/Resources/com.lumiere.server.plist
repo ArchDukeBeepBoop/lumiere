@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  RETIRED 2026-11-16 — never registered any more. Lumiere Server ran from this
+  SMAppService agent until an install left it unlaunchable for good (no Team ID:
+  see Sources/ControlCore/ServerLaunchAgent.swift). The server now runs from an
+  agent file LumiereControl writes to ~/Library/LaunchAgents,
+  com.lumiere.lumiered.plist.
+
+  This copy stays in the bundle for one reason: SMAppService finds a
+  registration through its plist, and every Mac that ran an older build holds
+  one, which ServerAgent.retireOldRegistration unregisters at launch. Without
+  it macOS would submit this job again at login — a second server, or one that
+  can never spawn.
+-->
+<plist version="1.0">
+<dict>
+	<key>Label</key>
+	<string>com.lumiere.server</string>
+	<key>BundleProgram</key>
+	<string>Contents/Resources/lumiered</string>
+	<key>AssociatedBundleIdentifiers</key>
+	<array>
+		<string>com.lumiere.control</string>
+		<string>com.lumiere.client</string>
+	</array>
+	<key>RunAtLoad</key>
+	<true/>
+	<key>KeepAlive</key>
+	<dict>
+		<key>SuccessfulExit</key>
+		<false/>
+	</dict>
+	<key>ThrottleInterval</key>
+	<integer>10</integer>
+	<key>ProcessType</key>
+	<string>Standard</string>
+	<key>LimitLoadToSessionType</key>
+	<string>Aqua</string>
+	<key>StandardOutPath</key>
+	<string>/dev/null</string>
+	<key>StandardErrorPath</key>
+	<string>/dev/null</string>
+</dict>
+</plist>

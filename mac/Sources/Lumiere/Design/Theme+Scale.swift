@@ -1,4 +1,6 @@
 import SwiftUI
+import AppKit
+import LumiereKit
 
 /// The tokens the views were reaching past Theme for: symbol and small-label
 /// sizes, the larger corner radii, and the slow, ambient animations.
@@ -29,11 +31,15 @@ public extension Theme {
     }
 }
 
+public extension Theme.Font {
+    /// A pill in a row of choices, and the sidebar's names: the current one heavier.
+    static func pill(current: Bool) -> SwiftUI.Font { .system(size: 14, weight: current ? .semibold : .medium) }
+    static func sidebarIcon(current: Bool) -> SwiftUI.Font { .system(size: 15, weight: current ? .semibold : .regular) }
+}
+
 public extension Theme.Radius {
     /// An app icon tile or a grouped panel in a sheet.
     static let tile: CGFloat = 14
-    /// A floating glass card over the page.
-    static let glassCard: CGFloat = 18
     /// The navigation pill.
     static let sidebarPill: CGFloat = 26
 }
@@ -56,5 +62,11 @@ public extension Theme.Palette {
     /// fixed tokens, with `playerChrome`, because film is.
     static let videoGround = Color.black
     /// Text and glyphs on the unwatched marker's fixed orange.
-    static let onUnwatched = Color.white
+    /// White on the orange; on the cinema's lamp in dark mode, the room's black,
+    /// since white on a light amber does not read.
+    static let onUnwatched = Color(nsColor: NSColor(name: nil) { appearance in
+        let dark = appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+        let lamp = dark && CinemaTheme.isOn && !RoomTheme.isOn && !PaperTheme.isOn && !BlackTheme.isOn
+        return lamp ? NSColor(hex: 0x121110) : .white
+    })
 }

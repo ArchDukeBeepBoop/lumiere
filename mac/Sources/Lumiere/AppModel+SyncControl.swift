@@ -98,18 +98,20 @@ extension AppModel {
         let issues = try? await client.libraryHealth()
         let queue = try? await client.subtitleQueueStatus()
         if let issues { LibraryHealthWatch.shared.update(with: issues) }
-        if let shows = queue?.shows { announceSubtitleArrivals(shows) }
+        if let shows = queue?.shows { await announceSubtitleArrivals(shows) }
         // Only on a real answer: counts of zero from a failed request would be
         // saved as the baseline and reported next week as everything "fixed".
         if let issues { weeklySummary(issues: issues, subtitlesDone: queue?.done ?? 0) }
     }
 
     /// Says once when queued subtitles have arrived, then remembers the counts.
-    private func announceSubtitleArrivals(_ shows: [SubtitleQueueStatus.Show]) {
+    private func announceSubtitleArrivals(_ shows: [SubtitleQueueStatus.Show]) async {
+        // Only shows in this room are named; the counts below cover them all.
+        let here = Set(await repository?.showsInRoom(shows.map(\.series)) ?? [])
         let defaults = UserDefaults.standard
         // No record yet is a first run: today's counts are the baseline, not news.
         if let seen = defaults.dictionary(forKey: SubtitleArrivals.seenKey) as? [String: Int],
-           let message = SubtitleArrivals.message(for: shows, seen: seen) {
+           let message = SubtitleArrivals.message(for: shows.filter { here.contains($0.series) }, seen: seen) {
             report(message)
         }
         defaults.set(Dictionary(uniqueKeysWithValues: shows.map { ($0.series, $0.done) }),

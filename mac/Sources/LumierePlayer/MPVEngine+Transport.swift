@@ -28,39 +28,74 @@ extension MPVEngine {
     /// different scaler or a file the machine simply cannot decode, and switching
     /// blindly would trade one silent failure for another.
     private func checkForPicture() {
+        // regression: every unpause started another sampler. Once per file.
+        guard sampledSerial != loadSerial else { return }
+        sampledSerial = loadSerial
+        let serial = loadSerial
+        let pressed = ContinuousClock.now
         Task { [weak self] in
+            // From when the file has opened, not from the press: a library on a
+            // sleeping drive took 45 s to open, and three seconds after the press
+            // the check logged NO PICTURE and "decode: Software" for a file that
+            // then played fine in hardware (2026-12-05). See `PictureCheck`.
+            while let self, self.loadSerial == serial, self.cachedDuration <= 0 {
+                if pressed.duration(to: .now) > PictureCheck.giveUpAfter {
+                    Diagnostics.log("[playback] the file has not opened after \(Int(PictureCheck.giveUpAfter.components.seconds)) s")
+                    return
+                }
+                try? await Task.sleep(for: PictureCheck.poll)
+            }
+            let opened = pressed.duration(to: .now)
+            if let note = PictureCheck.slowOpenNote(opened) { Diagnostics.log(note) }
             try? await Task.sleep(for: .seconds(3))
-            guard let self, await self.isPlaying else { return }
-            let format = [
-                self.stringProperty("video-codec") ?? "?",
-                self.stringProperty("video-format") ?? "?",
-                self.stringProperty("hwdec-current") ?? "no",
-            ].joined(separator: "/")
-            self.view.reportIfBlank(format: format)
-
-            // The decode path, from the same read that built `format` above.
-            //
-            // Logged here and not at the first frame, which is where it was and why
-            // it lied: `hwdec-current` is still "no" when the first tick arrives, so
-            // a one-shot read there reported Software on files mpv was decoding in
-            // hardware — and that false report is what sent a whole afternoon into
-            // rewriting the video surface for a problem that did not exist. Three
-            // seconds in, the property has settled.
-            let decoder = self.stringProperty("hwdec-current")
-            let path = (decoder == "no" || decoder?.isEmpty != false)
-                ? "Software" : "Hardware (\(decoder!))"
-            Diagnostics.log("[playback] decode: \(path)")
-
-            // Half a minute in, how smooth it has been. Dropped is frames the
-            // decoder never delivered in time; delayed is frames the display
-            // showed late. "The video looks choppy" is answered by these two.
+            guard await self?.reportDecodePath() == true else { return }
             try? await Task.sleep(for: .seconds(27))
-            guard await self.isPlaying else { return }
-            Diagnostics.log("[playback] after 30s: dropped "
-                            + "\(self.intProperty("frame-drop-count") ?? -1), delayed "
-                            + "\(self.intProperty("vo-delayed-frame-count") ?? -1), "
-                            + "vf fps \(self.doubleProperty("estimated-vf-fps").map { String(format: "%.2f", $0) } ?? "?")")
+            // Weak across every wait: holding the engine kept a closed
+            // player's engine alive after every play.
+            await self?.reportSmoothness(label: "first 30s")
+            // Then every five minutes until this file is replaced or closed.
+            while true {
+                try? await Task.sleep(for: FrameDropLedger.interval)
+                guard let self, self.loadSerial == serial, self.handle != nil else { return }
+                await self.reportSmoothness(label: "last 5 min")
+            }
         }
+    }
+
+    /// Three seconds in: is anything drawn, and how is it decoded. False when
+    /// nothing is playing, which ends the check.
+    private func reportDecodePath() async -> Bool {
+        guard await isPlaying else { return false }
+        let format = [
+            await stringProperty("video-codec") ?? "?",
+            await stringProperty("video-format") ?? "?",
+            await stringProperty("hwdec-current") ?? "no",
+        ].joined(separator: "/")
+        if let surface = view.surface {
+            surface.reportIfBlank(format: format)
+        } else if await stringProperty("vo-configured") != "yes" {
+            Diagnostics.log("[mpv] NO PICTURE: Metal output not configured. video=\(format)")
+        }
+
+        // Logged here and not at the first frame, which is where it was and why
+        // it lied: `hwdec-current` is still "no" when the first tick arrives, so
+        // a one-shot read there reported Software on files mpv was decoding in
+        // hardware. Three seconds in, the property has settled.
+        let decoder = await stringProperty("hwdec-current")
+        let path = (decoder == "no" || decoder?.isEmpty != false) ? "Software" : "Hardware (\(decoder!))"
+        Diagnostics.log("[playback] decode: \(path)")
+        return true
+    }
+
+    /// Half a minute in, how smooth it has been. Dropped is frames the decoder
+    /// never delivered in time; delayed is frames the display showed late.
+    private func reportSmoothness(label: String) async {
+        guard await isPlaying,
+              let dropped = await intProperty("frame-drop-count"),
+              let delayed = await intProperty("vo-delayed-frame-count") else { return }
+        let since = frameDrops.sample(dropped: dropped, delayed: delayed)
+        Diagnostics.log("[playback] \(label): dropped \(since.dropped), delayed \(since.delayed), "
+                        + "vf fps \(await doubleProperty("estimated-vf-fps").map { String(format: "%.2f", $0) } ?? "?")")
     }
 
     public func pause() async {
@@ -166,8 +201,15 @@ extension MPVEngine {
         // handle, so it goes first. Then mpv is asked to quit and the event pump
         // destroys the handle when it sees MPV_EVENT_SHUTDOWN — see the note
         // there for why this cannot be done from here.
-        view.destroyRenderContext()
-        command(["quit"], on: handle)
+        // Handed to the event thread first: it destroys the handle, and must
+        // not until this renderer's context is freed — which, if a frame is
+        // still drawing, the render thread does a moment later.
+        closing.hand(view.surface?.closingRenderer)
+        view.surface?.destroyRenderContext()
+        // Under Metal mpv draws into the view until it has shut down, which the
+        // event thread waits for; the view must outlive that. See `ClosingRenderer`.
+        closing.keep(view)
+        command(["quit"], on: handle, async: true)
 
         self.handle = nil
         eventPump = nil

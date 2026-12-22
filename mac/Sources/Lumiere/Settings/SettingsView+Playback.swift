@@ -20,24 +20,17 @@ extension SettingsView {
             subtitle: "How the picture follows a drag, a key, or two fingers"
         ) {
             Toggle("Play files straight from disk", isOn: $playsFromDisk)
-            caption("The server is on this Mac, and so is the library. Where "
-                  + "a file can be read directly it is opened directly, instead "
-                  + "of streamed back over HTTP — a seek costs about a quarter "
-                  + "as much. Off, or where the volume is not readable, the "
-                  + "server streams it. Remuxes and transcodes always stream.")
+            caption("When the server is on this Mac, files are opened from disk instead of streamed, which makes seeking faster.")
 
             Toggle("Pause the sound while scrubbing", isOn: $pausesWhileScrubbing)
-            caption("The picture follows the cursor either way. With the sound "
-                  + "running it stutters through every keyframe passed over; "
-                  + "paused, the drag is silent and playback resumes on release.")
+            caption("Paused, dragging is silent and playback resumes when you let go.")
 
             Toggle("Scroll sideways to seek", isOn: $scrollSeeks)
-            caption("Two fingers left or right on the trackpad, or a tilting "
-                  + "wheel, moves the picture — right is forward, as in mpv. "
-                  + "About a fifth of a second per point of travel; a whole swipe "
-                  + "is a minute.")
+            caption("Two fingers left or right on the trackpad move through the video. A whole swipe is about a minute.")
 
             DoubleClickSkipToggle()
+            SmoothMotionToggle()
+            OffMainVideoToggle()
 
             PlayerExtrasSettings()
 
@@ -51,12 +44,15 @@ extension SettingsView {
             Picker("Land a released scrubber", selection: $seekLanding) {
                 ForEach(SeekLanding.allCases) { Text($0.title).tag($0.rawValue) }
             }
-            caption("An exact landing decodes forward from the keyframe before "
-                  + "the spot, which on a 4K film in software is a second or more "
-                  + "— the picture lands, then jumps again. Heavy means wider "
-                  + "than 1440p. Arrow keys always land on a keyframe, as in mpv.")
+            caption("Exact lands on the frame you chose but can take a second on large 4K files. Arrow keys always jump to the nearest keyframe.")
 
             Divider().padding(.vertical, Theme.Space.xs)
+
+            Picker("Skip buttons jump", selection: $skipSeconds) {
+                ForEach(SkipInterval.choices, id: \.self) { Text("\($0) seconds").tag($0) }
+            }
+            caption("The buttons either side of Play, ⌘[ and ⌘], picture in picture, "
+                  + "and the skip buttons in Control Center and on headphones.")
 
             Stepper("Arrow keys and J / L skip \(seekStepSeconds) s",
                     value: $seekStepSeconds, in: 1...120)
@@ -73,11 +69,7 @@ extension SettingsView {
             subtitle: "When the player believes a credits mark"
         ) {
             Toggle("Follow linked openings and endings", isOn: $followsLinkedChapters)
-            caption("Some releases ship the opening and ending once, as their own "
-                  + "files, and each episode borrows them by segment link — the "
-                  + "way VLC plays them as one piece. On, the player follows the "
-                  + "links; off, the episode plays as the file alone. Episodes "
-                  + "whose linked files are missing are counted in the sync panel.")
+            caption("Plays openings and endings that a release stores as separate files, as part of each episode.")
 
             Divider().padding(.vertical, Theme.Space.xs)
 
@@ -85,12 +77,7 @@ extension SettingsView {
                 "Believe credits that begin within the last \(creditsWindowMinutes) min",
                 value: $creditsWindowMinutes, in: 1...30
             )
-            caption("Your server's detector marks the ending theme, and it is "
-                  + "wrong often enough to matter — on this library, fourteen "
-                  + "hundred marks begin four to thirteen minutes before the "
-                  + "end. Skip Credits appears only for a mark that begins this "
-                  + "close to the end, or within the last 15% of a long file, "
-                  + "whichever is more.")
+            caption("Detected credits are often marked too early. Skip Credits appears only when the mark is this close to the end.")
         }
 
         SettingsCard(
@@ -103,34 +90,20 @@ extension SettingsView {
             }
             caption(SubtitleStyle.style(id: subtitleStyle).detail
                   + " Applies to SRT and VTT tracks. An ASS or SSA script keeps its "
-                  + "own typesetting — overriding that would move a sign off the "
-                  + "thing it labels and flatten work a group did deliberately.")
+                  + "own typesetting, so signs stay on what they label.")
 
             Picker("Size", selection: $subtitleSize) {
                 ForEach(SubtitleSize.allCases) { Text($0.title).tag($0.rawValue) }
             }
-            caption("Scales whichever style is chosen above, rather than replacing "
-                  + "it — a subtitle stays the same fraction of the picture on a "
-                  + "720p file and a 4K one. Unlike the style, this does reach an "
-                  + "ASS or SSA script: it changes the scale and nothing else, so a "
-                  + "typeset sign stays where the group put it, just larger. It can "
-                  + "also be changed mid-film from the player's gear menu.")
+            caption("Makes subtitles larger or smaller in any style. Styled ASS subtitles keep their positions.")
 
             Picker("Prefer", selection: $preferredSubtitleKind) {
                 ForEach(SubtitleKind.allCases) { Text($0.title).tag($0.rawValue) }
             }
-            caption("A release routinely carries four tracks all labelled English: "
-                  + "the dialogue, a signs-and-songs track for watching the dub, and "
-                  + "often CC and SDH besides. Matching on language alone lands on "
-                  + "whichever the muxer wrote first, and when that is signs-only the "
-                  + "player looks broken — subtitles on, none of the speech "
-                  + "subtitled. Asking for dialogue falls back to CC or SDH where a "
-                  + "release ships no clean track, since those carry the speech too.")
+            caption("Picks the dialogue track over signs-and-songs, CC and SDH tracks in the same language.")
         }
 
         SubtitleFontsCard()
-
-        TrickplayCard(client: app.client, repository: app.repository)
 
         SettingsCard(title: "Streaming", icon: "antenna.radiowaves.left.and.right") {
             Picker("Maximum bitrate", selection: $maxBitrateMbps) {
@@ -148,8 +121,7 @@ extension SettingsView {
                 Text("1 Mbps").tag(1.0)
             }
             caption(maxBitrateMbps == 0
-                    ? "No cap — the right choice on a LAN, and the only setting under "
-                    + "which a file can direct play. Any cap forces the server to re-encode."
+                    ? "No cap. Files play as they are, with no re-encoding on the server."
                     : "Files above this are re-encoded by the server, which costs it CPU.")
         }
 
@@ -201,11 +173,12 @@ extension SettingsView {
         }
     }
 
-    /// Computed, so the two step rows say what the Seeking card set.
+    /// Computed, so the step rows say what the Seeking card set.
     private var hotKeys: [(String, String)] { [
         ("Space", "Play or pause"),
         ("← / →", "Back or forward \(seekStepSeconds) seconds"),
         ("⇧← / ⇧→", "Back or forward \(seekLongStepSeconds) seconds"),
+        ("⌘[ / ⌘]", "Back or forward \(SkipInterval.seconds(stored: skipSeconds)) seconds"),
         ("⌥← / ⌥→", "Previous or next chapter"),
         ("Scroll ← / →", "Seek with the trackpad or wheel"),
         ("↑ / ↓", "Volume up or down"),
@@ -240,6 +213,31 @@ private struct DoubleClickSkipToggle: View {
         Toggle("Double-click the sides to skip", isOn: $on)
         Text("The left third goes back and the right third forward, by the arrow-key step. "
            + "Off, a double-click anywhere on the picture is full screen.")
+            .font(Theme.Font.caption)
+            .foregroundStyle(Theme.Palette.textSecondary)
+    }
+}
+
+/// Smooth motion, as its own switch. See `SmoothMotion`.
+private struct SmoothMotionToggle: View {
+    @AppStorage(Preference.smoothMotion.name) private var on = Preference.smoothMotion.defaultValue
+
+    var body: some View {
+        Toggle("Smooth motion", isOn: $on)
+        Text("Frames are timed to your display for even motion. Applies from the next video.")
+            .font(Theme.Font.caption)
+            .foregroundStyle(Theme.Palette.textSecondary)
+    }
+}
+
+
+/// Where the picture is drawn. See `MPVLayerView`.
+private struct OffMainVideoToggle: View {
+    @AppStorage(Preference.videoOffMain.name) private var on = Preference.videoOffMain.defaultValue
+
+    var body: some View {
+        Toggle("Draw video on its own thread", isOn: $on)
+        Text("Video is drawn apart from the rest of the app, so nothing else can make it stutter. Applies from the next video.")
             .font(Theme.Font.caption)
             .foregroundStyle(Theme.Palette.textSecondary)
     }

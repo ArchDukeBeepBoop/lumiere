@@ -63,7 +63,9 @@ extension PlaybackMenuController {
         menu.addItem(.separator())
         menu.addItem(menuItem("Take Screenshot", .screenshot, key: "s", modifiers: [.command, .option]))
         menu.addItem(menuItem("Copy Frame", .copyFrame, key: "c", modifiers: [.command, .option]))
-        menu.addItem(selectorItem("Mini Player", #selector(toggleMiniPlayer), .miniPlayer,
+        // The floating window, for every file. It replaced the Mini Player,
+        // which shrank the whole window. See `PictureInPicture`.
+        menu.addItem(selectorItem("Picture in Picture", #selector(toggleMiniPlayer), .miniPlayer,
                                   key: "m", modifiers: [.command, .shift]))
         menu.addItem(selectorItem("Float on Top", #selector(toggleFloatOnTop), .floatOnTop,
                                   key: "f", modifiers: [.command, .option]))
@@ -160,7 +162,7 @@ extension PlaybackMenuController {
             // Useful with or without a film, so never greyed.
             return true
         case .miniPlayer:
-            return menuState.isActive || MiniPlayer.isOn
+            return menuState.isActive || PictureInPicture.shared.isActive
         case .addSubtitle:
             return menuState.isActive && menuState.supportsVideoAdjustments
         case .jumpToTime:
@@ -197,7 +199,11 @@ extension PlaybackMenuController {
         bridge.send(.seek(seconds))
     }
 
-    @objc func toggleMiniPlayer() { MiniPlayer.toggle() }
+    @objc func toggleMiniPlayer() {
+        // Floating already: the window's own way back, which needs no player.
+        if PictureInPicture.shared.isActive { PictureInPicture.shared.returnToPlayer() }
+        else { bridge.send(.pictureInPicture) }
+    }
 
     @objc func toggleFloatOnTop() {
         guard let window = NSApp.mainWindow ?? NSApp.windows.first else { return }

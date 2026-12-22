@@ -108,8 +108,6 @@ class AppState(context: Context) {
     var homePosition by mutableStateOf<String?>(null)
     /** Set at start: this is the TV layout, whose blur setting is its own. */
     var isTv = false
-    /** A newer build found by the daily check; the menu bar offers it. */
-    var updateReady by mutableStateOf<String?>(null)
     /** Home's quick toggles (hold Menu on Home). */
     var quickToggles by mutableStateOf(false)
     /** The episode last chosen on each show's page, to come back to. */

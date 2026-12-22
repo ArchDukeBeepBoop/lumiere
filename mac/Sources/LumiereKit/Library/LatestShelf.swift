@@ -1,26 +1,13 @@
 import Foundation
 
-/// Decides how a run of newly added episodes is represented on a shelf.
+/// How a run of new episodes is shown on a Latest shelf: one tile per series,
+/// or a 26-episode import would fill it.
 ///
-/// The problem it solves: a library sorted by date added is dominated by whatever
-/// was imported last. Drop a 26-episode season in and the entire "Latest" shelf is
-/// that one show — twenty-six tiles of the same poster, and nothing else you own
-/// gets a place. What you want to know is *that the show got new episodes*, which
-/// takes one tile.
+/// - Newest episode premiered days ago: the tile is that episode.
+/// - Anything else (an import, a season added years later): the tile is the
+/// series.
 ///
-/// So every series collapses to a single tile. Which tile depends on why the
-/// episodes are new:
-///
-/// - **A recent airing.** The newest episode premiered days ago — this is a show you
-///   are following, and the useful tile is the episode itself, because "S2E7 is out"
-///   is the actual news and you can play it from there.
-/// - **Anything else.** A back catalogue import, a re-scan, a season added years
-///   after it aired. Nobody is waiting on episode 4 of a 2016 season, so the tile is
-///   the series: it says the show is there without pretending one arbitrary episode
-///   of it is an event.
-///
-/// Pure and testable — no repository, no clock of its own. The caller supplies
-/// `now`, which is also how the tests pin the boundary.
+/// Pure; the caller supplies `now`.
 public enum LatestShelf {
 
     /// How recently an episode must have premiered to be treated as a new airing.

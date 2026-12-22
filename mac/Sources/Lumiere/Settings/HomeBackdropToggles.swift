@@ -6,6 +6,10 @@ import LumiereKit
 struct HomeBackdropToggles: View {
     @AppStorage(Preference.homeShowsBackdrop.name) private var home = Preference.homeShowsBackdrop.defaultValue
     @AppStorage(Preference.homeFollowsHover.name) private var followsHover = Preference.homeFollowsHover.defaultValue
+    @AppStorage(Preference.homeVariedShelves.name) private var varied = Preference.homeVariedShelves.defaultValue
+    @AppStorage(Preference.curatorNotes.name) private var notes = Preference.curatorNotes.defaultValue
+    @AppStorage(Preference.programmeLabels.name) private var labels = Preference.programmeLabels.defaultValue
+    @AppStorage(Preference.houseLights.name) private var houseLights = Preference.houseLights.defaultValue
     @AppStorage(Preference.screensaverMinutes.name) private var screensaver = Preference.screensaverMinutes.defaultValue
 
     var body: some View {
@@ -16,6 +20,26 @@ struct HomeBackdropToggles: View {
             .foregroundStyle(Theme.Palette.textMuted)
             .fixedSize(horizontal: false, vertical: true)
         Toggle("Change Home's background to the title pointed at", isOn: $followsHover)
+        Toggle("Wide cards on some shelves", isOn: $varied)
+        Text("Recently Added, Because You Watched, Continue the Series and every other Latest row show each title's picture. Off, every shelf is posters.")
+            .font(Theme.Font.caption)
+            .foregroundStyle(Theme.Palette.textMuted)
+            .fixedSize(horizontal: false, vertical: true)
+        Toggle("Notes about your library", isOn: $notes)
+        Text("One line beside a shelf or under the spotlight, only when it is true. Never in the private room.")
+            .font(Theme.Font.caption)
+            .foregroundStyle(Theme.Palette.textMuted)
+            .fixedSize(horizontal: false, vertical: true)
+        Toggle("Labels over Home's rows", isOn: $labels)
+        Text("Small capitals naming each kind of row: Now Showing, Next, New Arrivals.")
+            .font(Theme.Font.caption)
+            .foregroundStyle(Theme.Palette.textMuted)
+            .fixedSize(horizontal: false, vertical: true)
+        Toggle("Dim the room when a film starts", isOn: $houseLights)
+        Text("Opening a title dims the sidebar around it, and a film fades up from black. Pointing at the sidebar brings it back.")
+            .font(Theme.Font.caption)
+            .foregroundStyle(Theme.Palette.textMuted)
+            .fixedSize(horizontal: false, vertical: true)
         Picker("Show backdrops when idle on Home", selection: $screensaver) {
             Text("Never").tag(0)
             ForEach([2, 5, 10, 20], id: \.self) { Text("After \($0) minutes").tag($0) }

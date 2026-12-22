@@ -2,6 +2,7 @@ package metadata
 
 import (
 	"context"
+	"errors"
 	"fmt"
 )
 
@@ -88,6 +89,11 @@ func (t *TMDB) SeasonPoster(ctx context.Context, seriesID string, season int) (s
 // the series image is the right answer there, which is what already happens.
 func (e *Enricher) EnrichSeason(ctx context.Context, season PendingSeason) (bool, error) {
 	path, err := e.TMDB.SeasonPoster(ctx, season.TmdbID, season.Number)
+	if errors.Is(err, ErrNotFound) {
+		// A season TMDB does not have at all. Also an answer; left as an
+		// error it was asked again every five minutes, for good.
+		return false, e.markMissed(season.ID)
+	}
 	if err != nil {
 		return false, err
 	}

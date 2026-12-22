@@ -43,12 +43,23 @@ public extension LibraryRepository {
                 .fetchAll(db)
         }
 
-        for collection in memberships {
+        // Asked of the server: the cache records a show's library as its parent,
+        // never its collection, so walking it found no show's franchise at all.
+        // Theme collections come back excluded. No answer is no strip, never a
+        // guess from the cache.
+        let holding = try await client.collectionsContaining(itemId)
+        if holding.contains(where: { id in !memberships.contains { $0.id == id } }) {
+            Diagnostics.log("[franchise] \(itemId): \(holding.count) collections, some not in the cache")
+        }
+        let byId = Dictionary(memberships.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        for collection in holding.compactMap({ byId[$0] }) {
             let members = try await collectionMembers(collectionId: collection.id)
-            guard members.contains(where: { $0.id == itemId }) else { continue }
             // A pair is not a franchise. Two titles in a collection is a
             // double bill, and a strip saying so under one of them is noise.
-            guard members.count >= 3 else { continue }
+            guard members.count >= 3 else {
+                Diagnostics.log("[franchise] \(collection.name): \(members.count) members, not a franchise")
+                continue
+            }
 
             let ordered = members.sorted { left, right in
                 let a = left.item.productionYear ?? Int.max
@@ -76,3 +87,4 @@ public extension LibraryRepository {
         )
     }
 }
+

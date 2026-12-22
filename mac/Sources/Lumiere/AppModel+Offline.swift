@@ -69,7 +69,10 @@ extension AppModel {
         Diagnostics.log("[offline] watching for the server to come back")
         reconnectTask = Task { @MainActor in
             while !Task.isCancelled, connection.isOffline {
-                let delay = Connection.retryDelay(attempt: reconnectAttempts)
+                let delay = Connection.retryDelay(
+                    attempt: reconnectAttempts,
+                    serverOnThisMac: client?.session.serverURL.host == "127.0.0.1"
+                )
                 nextReconnectAttempt = Date().addingTimeInterval(delay)
                 try? await Task.sleep(for: .seconds(delay))
                 // Re-read after the sleep, not before it: a Retry pressed during the

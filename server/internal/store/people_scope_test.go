@@ -1,0 +1,61 @@
+package store
+
+import "testing"
+
+// Regression: searching people inside the private room offered the rest of
+// the library's actors, and outside it offered people credited only on
+// private titles. The same for starred people on Favourites.
+func TestRegressionPeopleFollowTheRoom(t *testing.T) {
+	s := testStore(t)
+	for _, q := range []string{
+		`INSERT INTO item (id, type, name, library_id) VALUES
+			('pub1', 'Movie', 'p1', 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'),
+			('pub2', 'Movie', 'p2', 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'),
+			('priv', 'Movie', 'x', 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb')`,
+		`INSERT INTO person (item_id, person_id, name, role, type) VALUES
+			('pub1', 'both', 'Ann Both', 'r', 'Actor'), ('pub2', 'both', 'Ann Both', 'r', 'Actor'),
+			('priv', 'both', 'Ann Both', 'r', 'Actor'),
+			('pub1', 'pub', 'Ann Public', 'r', 'Actor'),
+			('priv', 'priv', 'Ann Private', 'r', 'Actor')`,
+	} {
+		if _, err := s.DB.Exec(q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, id := range []string{"both", "pub", "priv"} {
+		s.SetFavorite(id, true)
+	}
+	private := "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+	ids := func(got []PersonMatch) map[string]int {
+		out := map[string]int{}
+		for _, p := range got {
+			out[p.ID] = p.Credits
+		}
+		return out
+	}
+	outside := ParsePeopleScope("", private)
+	inside := ParsePeopleScope(private, "")
+	for name, list := range map[string]func(PeopleScope) ([]PersonMatch, error){
+		"search":    func(sc PeopleScope) ([]PersonMatch, error) { return s.SearchPeople("ann", 10, sc) },
+		"favorites": s.FavoritePeople,
+	} {
+		out, err := list(outside)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := ids(out); len(got) != 2 || got["priv"] != 0 || got["both"] != 2 {
+			t.Errorf("%s outside the room: %v, want both (2 titles) and pub, never priv", name, got)
+		}
+		in, err := list(inside)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := ids(in); len(got) != 2 || got["pub"] != 0 || got["both"] != 1 {
+			t.Errorf("%s inside the room: %v, want both (1 title) and priv, never pub", name, got)
+		}
+		all, _ := list(PeopleScope{})
+		if len(all) != 3 {
+			t.Errorf("%s unscoped: %d, want everyone", name, len(all))
+		}
+	}
+}

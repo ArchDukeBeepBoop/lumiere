@@ -160,7 +160,7 @@ func (e *Enricher) recordAired(batch SeasonBatch, facts map[int]EpisodeFacts) {
 		}
 	}
 	var anyEpisode string
-	for _, id := range batch.Episodes {
+	for _, id := range batch.each() {
 		anyEpisode = id
 		break
 	}

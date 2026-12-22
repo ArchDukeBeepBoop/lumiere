@@ -1,13 +1,13 @@
 import SwiftUI
 
-/// The home screen's one sentence of news. See `HomeModel.newsLine`.
+/// The curator's line under the hero. See `HomeModel.heroNote`.
 struct HomeNewsLine: View {
     let text: String?
 
     var body: some View {
         if let text {
             Text(text)
-                .font(Theme.Font.body)
+                .font(Theme.Font.voiceHero)
                 .foregroundStyle(Theme.Palette.textSecondary)
                 .padding(.horizontal, Theme.Space.shelfInset)
                 .frame(maxWidth: .infinity, alignment: .leading)

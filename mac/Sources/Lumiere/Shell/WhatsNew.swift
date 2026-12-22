@@ -19,7 +19,7 @@ enum WhatsNew {
 
     static let items: [Item] = [
         Item(icon: "desktopcomputer", title: "On This Computer",
-             detail: "Open any file, folder, stream or playlist — from Finder, the Dock or File › Open. Lumiere can be your Mac’s player, server or not."),
+             detail: "Open any file, folder, stream or playlist from Finder, the Dock or File › Open. Lumiere can be your Mac’s player, server or not."),
         Item(icon: "sidebar.right", title: "The player’s new sidebar",
              detail: "Subtitles, Audio, Video and Playback beside the picture: sync subtitles by ear, picture and sound controls, bookmarks with ⌘B, and presets saved for a whole show."),
         Item(icon: "paintpalette", title: "Your colours, your keys",

@@ -77,7 +77,7 @@ struct RelatedCollectionsSheet: View {
                 Text("Related in \(libraryName)")
                     .font(Theme.Font.sectionHeader)
                     .foregroundStyle(Theme.Palette.textPrimary)
-                Text("Grouped by shared tags and creators — not by title, so a "
+                Text("Grouped by shared tags and creators, not by title, so a "
                    + "franchise whose entries are named differently still holds "
                    + "together.")
                     .font(Theme.Font.caption)
@@ -115,9 +115,7 @@ struct RelatedCollectionsSheet: View {
             // Says which metadata was missing rather than implying the library has
             // no franchises in it — on a library the server never scraped tags for,
             // there is nothing here to group by and that is worth knowing.
-            Text("This groups on the tags and credits your server holds. If its "
-               + "titles have neither, there is nothing to relate them by — a "
-               + "metadata refresh on the library is what would change that.")
+            Text("These titles have no tags or credits to relate them by. Refreshing the library's metadata may add some.")
                 .font(Theme.Font.caption)
                 .foregroundStyle(Theme.Palette.textMuted)
                 .multilineTextAlignment(.center)

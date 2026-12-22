@@ -1,58 +1,6 @@
 import Foundation
 
-/// One of the server's own maintenance jobs.
-///
-/// Only enough of Jellyfin's `TaskInfo` to find a task and say what it is doing.
-/// The full shape carries triggers, categories and last-execution records that
-/// nothing here has a use for.
-public struct ScheduledTask: Codable, Sendable, Identifiable, Hashable {
-    public let id: String
-    public let name: String
-    public let key: String?
-    /// "Idle", "Running", "Cancelling".
-    public let state: String?
-    /// 0–100 while running, absent otherwise.
-    public let currentProgressPercentage: Double?
-
-    enum CodingKeys: String, CodingKey {
-        case id = "Id"
-        case name = "Name"
-        case key = "Key"
-        case state = "State"
-        case currentProgressPercentage = "CurrentProgressPercentage"
-    }
-
-    public var isRunning: Bool { state == "Running" }
-}
-
 public extension JellyfinClient {
-
-    /// Jellyfin's key for the job that builds scrubbing preview sheets.
-    ///
-    /// Matched on the key rather than the display name, which is localised.
-    static let trickplayTaskKey = "RefreshTrickplayImages"
-
-    func scheduledTasks() async throws -> [ScheduledTask] {
-        try await send([ScheduledTask].self, path: "ScheduledTasks")
-    }
-
-    /// The trickplay job, if this server has one.
-    ///
-    /// Absent on Jellyfin before 10.9, which had no trickplay at all — worth
-    /// distinguishing from "present and never run", because the two need different
-    /// things said to the user.
-    func trickplayTask() async throws -> ScheduledTask? {
-        try await scheduledTasks().first { $0.key == Self.trickplayTaskKey }
-    }
-
-    /// Asks the server to run a task now.
-    ///
-    /// The generation happens on the server, for every client, which is the whole
-    /// reason to do it this way: previews built here would be previews only this Mac
-    /// could ever see, and the app's rule is that Jellyfin owns the media.
-    func startScheduledTask(id: String) async throws {
-        try await sendVoid(path: "ScheduledTasks/Running/\(id)", method: "POST")
-    }
 
     /// Asks the server to look at the disk for media it has not indexed yet.
     ///

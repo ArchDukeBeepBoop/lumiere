@@ -155,6 +155,12 @@ extension AppModel {
     /// is on Low Power Mode or running hot, or Lumiere is in the background,
     /// changes are gathered for a while and taken in one batch.
     private func feedPause() async {
+        // While a film or music plays, nothing is taken in at all until it
+        // stops. The player reports its position every few seconds, the server
+        // counts each report as a change, and taking each one in — a fetch and a
+        // cache write every ten seconds — ran on the same main thread mpv draws
+        // on. The token stays put, so everything held arrives in one batch after.
+        if await PlayerFirst.holdWhilePlaying({ isPresentingMedia }) { return }
         let info = ProcessInfo.processInfo
         let strained = info.isLowPowerModeEnabled
             || info.thermalState == .serious || info.thermalState == .critical

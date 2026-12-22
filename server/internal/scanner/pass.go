@@ -59,10 +59,10 @@ func (s *Scanner) FinishPass() (moved, removed, missing int) {
 				continue
 			}
 			if err := s.adoptMove(m.id, file); err != nil {
-				s.Log.Info("scan: could not record move", "from", m.path, "to", file.Path, "error", err)
+				s.Log.Info("scan: could not record move", "item", m.id, "error", err)
 				continue
 			}
-			s.Log.Info("scan: moved across libraries", "from", m.path, "to", file.Path)
+			s.Log.Info("scan: moved across libraries", "item", m.id, "library", lib.libraryID)
 			moved++
 		}
 		s.settle(lib.libraryID, lib.known, still, &result)

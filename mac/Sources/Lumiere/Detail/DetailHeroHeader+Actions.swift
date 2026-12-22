@@ -104,7 +104,7 @@ extension DetailHeroHeader {
             if let onEditMetadata {
                 QuietIconButton(
                     systemName: "square.and.pencil",
-                    help: "Edit title, synopsis and year — and lock them against refreshes",
+                    help: "Edit title, synopsis and year, and lock them against refreshes",
                     action: onEditMetadata
                 )
             }

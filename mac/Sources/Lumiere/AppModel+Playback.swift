@@ -16,19 +16,6 @@ extension AppModel {
         return mpvAvailable
     }
 
-    /// Joins music to the app's playback focus. Called from `init`, so it holds for
-    /// the demo library and for anything that plays before a server is reachable.
-    /// `[weak self]` because the model is a stored property of this one.
-    func adoptMusicPlayback() {
-        music.onPlaybackStateChange = { [weak self] in self?.playbackStateChanged() }
-        music.onTrackFinished = { [weak self] track in
-            guard Preference.countsMusicPlays.value, let client = self?.client else { return }
-            // Deliberately quiet on failure: a play missed while offline only
-            // nudges a ranking, and a banner for it would outweigh the loss.
-            Task { try? await client.markPlayed(itemId: track.id, played: true) }
-        }
-    }
-
     /// Whether anything is playing that a person is watching or listening to.
     ///
     /// Music counts. A track skipping because a library scan chose that moment to
@@ -43,6 +30,8 @@ extension AppModel {
         // Written while something plays and cleared when it stops, so a launch
         // that finds it knows the last session ended mid-episode.
         InterruptedPlayback.note(nowPlayingItemId)
+        // A film and a song at once is never what was meant.
+        if nowPlayingItemId != nil, music.isPlaying { music.pause() }
         if isPresentingMedia {
             beginPlaybackFocus()
         } else {
@@ -159,7 +148,9 @@ extension AppModel {
         Self.checkedInterruption = true
         guard let id = InterruptedPlayback.pending() else { return }
         InterruptedPlayback.note(nil)
-        guard let entry = try? await repository?.entry(id: id), !entry.isPlayed else { return }
+        guard let repository, let entry = try? await repository.entry(id: id), !entry.isPlayed,
+              // Launch is outside the private room, so its titles aren't named.
+              !(await repository.visible([entry])).isEmpty else { return }
         report("Lumiere closed while \(entry.item.name) was playing.", actionTitle: "Resume") { [weak self] in
             self?.nowPlayingItemId = id
         }

@@ -1,7 +1,7 @@
 import SwiftUI
 import LumiereKit
 
-/// The scrubber: the bar, its buffered band, its chapter marks, and the trickplay
+/// The scrubber: the bar, its buffered band, its chapter marks, and the time
 /// card that follows the cursor.
 ///
 /// Split out of PlayerControls.swift to keep it under the project's 300-line
@@ -9,37 +9,6 @@ import LumiereKit
 extension PlayerControls {
 
     // MARK: - Row
-
-    var scrubberRow: some View {
-        HStack(spacing: Theme.Space.lg) {
-            Text(isScrubbing ? PlayerModel.timecode(scrubFraction * model.duration)
-                             : model.elapsedText)
-                .font(Theme.Font.playerTimecode)
-                .foregroundStyle(Theme.Palette.onPlayerChrome)
-                .contentTransition(.numericText())
-                .frame(width: timecodeWidth, alignment: .leading)
-
-            scrubber
-
-            // The time left, and under it when it ends, always — as tvOS
-            // shows both. The question asked at night is rarely "how long"
-            // but "until when", and it was only answered on hover.
-            VStack(alignment: .trailing, spacing: 1) {
-                Text(model.remainingText)
-                    .font(Theme.Font.playerTimecode)
-                    .foregroundStyle(Theme.Palette.onPlayerChromeSecondary)
-                Text(endsAtText.capitalizingFirst)
-                    .font(Theme.Font.trickplayTimecode)
-                    .foregroundStyle(Theme.Palette.onPlayerChromeSecondary.opacity(0.75))
-            }
-            .frame(minWidth: timecodeWidth, alignment: .trailing)
-            .fixedSize()
-        }
-    }
-
-    /// Wide enough for `-1:02:03` without the bar shifting when a film crosses an
-    /// hour or the sign appears.
-    private var timecodeWidth: CGFloat { 68 }
 
     /// "ends 11:40 PM", at the current speed.
     var endsAtText: String {
@@ -128,16 +97,13 @@ extension PlayerControls {
                 }
             }
             // Above the bar, and out of it: the card's own bottom edge is placed
-            // against the top of the scrub area, so nothing has to know how tall a
-            // trickplay sheet's cells happen to be.
-            // A zero-height line at the top of the bar, with the card hung from
-            // its bottom edge: it can only grow upwards, whatever height the
-            // still turns out to be. An alignment guide did this before and put
-            // the server's previews under the bar once real sheets arrived.
+            // against the top of the scrub area: a zero-height line at the top
+            // of the bar, with the card hung from its bottom edge, so it can
+            // only grow upwards.
             .overlay(alignment: .topLeading) {
                 Color.clear.frame(width: width, height: 0)
                     .overlay(alignment: .bottomLeading) {
-                        trickplayPreview(width: width)
+                        scrubPreview(width: width)
                             .padding(.bottom, previewClearance)
                             .fixedSize(horizontal: false, vertical: true)
                     }
@@ -147,11 +113,11 @@ extension PlayerControls {
     }
 
     /// Room under the card, so the handle — at its dragging size — always
-    /// shows clear of the still: at least ten points between the handle's top
+    /// shows clear of the card: at least ten points between the handle's top
     /// and the card's bottom, and never less than the usual lift.
     private var previewClearance: CGFloat {
         let handleTop = Theme.PlayerMetric.handleActive / 2 - Theme.PlayerMetric.scrubHitHeight / 2
-        return max(Theme.PlayerMetric.trickplayLift, handleTop + 10)
+        return max(Theme.PlayerMetric.scrubCardLift, handleTop + 10)
     }
 
     /// Grows on hover and again while dragging.
@@ -180,30 +146,20 @@ extension PlayerControls {
     }
 
     @ViewBuilder
-    func trickplayPreview(width: CGFloat) -> some View {
+    func scrubPreview(width: CGFloat) -> some View {
         // The pointer's place, else an arrow key's: every press shows where it
         // went, and a held arrow's scan runs the preview along the bar.
         if let fraction = isScrubbing ? scrubFraction : (hoverFraction ?? keyFraction),
            model.duration > 0 {
-            let hasSheet = model.trickplay != nil && model.trickplayWidth != nil
-            // Without a sheet the card is just the timecode, and a timecode is
-            // narrow — clamping a 208pt box would park it well off the cursor.
-            // Wider when chapters have names to show beside the time.
+            // A timecode is narrow; wider when chapters have names to show
+            // beside the time.
             let named = model.chapters.contains { ($0.name ?? "").count > 3 }
-            let cardWidth = hasSheet ? Theme.PlayerMetric.trickplayWidth(playing: model.isPlaying)
-                                     : (named ? 240 : Theme.PlayerMetric.timecodeCardWidth)
-            TrickplayPreview(
-                model: model,
-                serverURL: serverURL,
-                pipeline: pipeline,
-                itemId: itemId,
-                seconds: fraction * model.duration
-            )
-            // A fixed width even when there is no still, so the label centres on
-            // the pointer instead of growing rightwards from it as the digits
-            // change — which is what made the bare timecode look like it lagged
-            // the cursor rather than tracking it.
-            .frame(width: hasSheet ? nil : cardWidth)
+            let cardWidth = named ? 240 : Theme.PlayerMetric.timecodeCardWidth
+            ScrubPreview(model: model, seconds: fraction * model.duration)
+            // A fixed width, so the label centres on the pointer instead of
+            // growing rightwards from it as the digits change — which is what
+            // made the bare timecode look like it lagged the cursor.
+            .frame(width: cardWidth)
             .offset(x: previewOffset(
                 fraction: fraction, width: width, cardWidth: cardWidth
             ))
@@ -263,8 +219,4 @@ struct PlayerSlider: View {
         }
         .frame(height: Theme.PlayerMetric.secondaryButton)
     }
-}
-
-private extension String {
-    var capitalizingFirst: String { prefix(1).uppercased() + dropFirst() }
 }

@@ -52,6 +52,8 @@ object Playback {
         // Without libass (the Quest's theater, whose window is out of sight) styled subtitles
         // arrive as plain text cues, which the room's captions can show.
         val builder = ExoPlayer.Builder(context).setLoadControl(load)
+            // A slow projector can take longer than the default half second to let go of a network stream.
+            .setReleaseTimeoutMs(2_000)
         val player = if (styled) builder.buildWithAssSupport(
             context, type, subtitles, data, androidx.media3.extractor.DefaultExtractorsFactory(), renderers,
         ) else builder.setRenderersFactory(renderers).setMediaSourceFactory(DefaultMediaSourceFactory(data)).build()
@@ -82,6 +84,27 @@ object Playback {
         remembered?.second?.takeIf { it != "off" }?.let { b.setPreferredTextLanguage(it).setTrackTypeDisabled(androidx.media3.common.C.TRACK_TYPE_TEXT, false) }
         player.trackSelectionParameters = b.build()
     }
+
+    /** How a film's subtitles are drawn: [burnIn] into the picture, [styled] by libass (else plain text cues). */
+    data class SubtitleMode(val burnIn: Boolean, val styled: Boolean)
+
+    /**
+     * In the Quest's theater the window is out of sight, so neither libass's overlay nor its
+     * burned-in picture reaches the room's screen (burning in left sound alone, 1.306.1108):
+     * there subtitles come as plain cues for the room's captions. Elsewhere, burned in when
+     * asked and not [refused] by the file. Pure, so it's tested.
+     */
+    fun subtitleMode(burnAsked: Boolean, inTheater: Boolean, refused: Boolean) =
+        SubtitleMode(burnIn = burnAsked && !inTheater && !refused, styled = !inTheater)
+
+    /**
+     * Whether a failure is the connection gone (wait for the Mac, carry on) rather than the
+     * server's refusal (401, 404), which answered while the server was up and so retried for ever.
+     */
+    fun connectionLost(errorCode: Int): Boolean =
+        errorCode == androidx.media3.common.PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED ||
+            errorCode == androidx.media3.common.PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT ||
+            errorCode == androidx.media3.common.PlaybackException.ERROR_CODE_IO_UNSPECIFIED
 
     /** The file, its external subtitle files, and where to start. */
     fun load(player: ExoPlayer, server: Server, item: Item, startSeconds: Double, local: java.io.File? = null) {

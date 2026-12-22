@@ -14,10 +14,7 @@ struct ChangeCheckPicker: View {
             Text("Every 2 minutes").tag(120)
             Text("Only every 15 minutes").tag(0)
         }
-        Text("Something watched on another device, or new files the server found, "
-           + "reaches the home screen this quickly. Checking is a tiny request; "
-           + "the library is only re-read when something actually changed. While "
-           + "Lumiere is in the background it checks every two minutes at most.")
+        Text("How soon something watched elsewhere, or newly added, reaches Home. In the background Lumiere checks every two minutes at most.")
             .font(Theme.Font.caption)
             .foregroundStyle(Theme.Palette.textMuted)
             .fixedSize(horizontal: false, vertical: true)

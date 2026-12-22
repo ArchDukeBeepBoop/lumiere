@@ -23,6 +23,7 @@ public extension LibraryRepository {
     func personAppearancesPage(
         personId: String,
         types: [JellyfinItem.ItemType],
+        personTypes: [String] = [],
         sortBy: [String] = ["SortName"],
         sortOrder: JellyfinClient.SortOrder = .ascending,
         offset: Int = 0,
@@ -35,7 +36,8 @@ public extension LibraryRepository {
             sortOrder: sortOrder,
             startIndex: offset,
             limit: limit,
-            personIds: [personId]
+            personIds: [personId],
+            personTypes: personTypes
         )
         return try await page(from: response)
     }
@@ -49,13 +51,15 @@ public extension LibraryRepository {
     /// sorts as one large clump — still come out in a stable order rather than
     /// shuffling between pages.
     func personTitlesPage(
-        personId: String, offset: Int = 0, limit: Int = 60
+        personId: String, role: PersonRole = .appearsIn, sort: FilterSort = .personDefault,
+        offset: Int = 0, limit: Int = 60
     ) async throws -> MusicPage {
         try await personAppearancesPage(
             personId: personId,
             types: [.movie, .series],
-            sortBy: ["PremiereDate", "SortName"],
-            sortOrder: .descending,
+            personTypes: role.personTypes,
+            sortBy: sort.serverSortBy,
+            sortOrder: sort.descending ? .descending : .ascending,
             offset: offset,
             limit: limit
         )
@@ -69,11 +73,12 @@ public extension LibraryRepository {
     /// window. Then season and episode number, ascending — a guest run reads in
     /// broadcast order, not by title.
     func personEpisodesPage(
-        personId: String, offset: Int = 0, limit: Int = 60
+        personId: String, role: PersonRole = .appearsIn, offset: Int = 0, limit: Int = 60
     ) async throws -> MusicPage {
         try await personAppearancesPage(
             personId: personId,
             types: [.episode],
+            personTypes: role.personTypes,
             sortBy: ["SeriesSortName", "ParentIndexNumber", "IndexNumber"],
             sortOrder: .ascending,
             offset: offset,

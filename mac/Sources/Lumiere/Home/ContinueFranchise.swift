@@ -25,6 +25,12 @@ final class ContinueFranchise {
 
     private(set) var banner: Banner?
     private var loading = false
+    private var room = 0
+
+    func clearForRoomChange() {
+        room += 1
+        banner = nil
+    }
 
     /// How many recently finished titles are asked about. Each is one
     /// request; the first with a next title wins.
@@ -34,6 +40,7 @@ final class ContinueFranchise {
         guard !loading else { return }
         loading = true
         defer { loading = false }
+        let asked = room
         let recent = (try? await repository.watchedRecently(limit: 120)) ?? []
         var seen = Set<String>()
         var titles: [LibraryEntry] = []
@@ -51,13 +58,15 @@ final class ContinueFranchise {
             titles.append(title)
         }
         for title in titles {
-            guard let found = await repository.nextInCollection(after: title, unwatched: true) else { continue }
+            guard let found = await repository.nextInCollection(after: title, unwatched: true),
+                  !(await repository.visible([found.entry])).isEmpty else { continue }
             var collection: LibraryEntry?
             if let id = found.collectionId { collection = try? await repository.entry(id: id) }
+            guard asked == room else { return }
             banner = Banner(collectionId: found.collectionId, collectionName: found.collection,
                             collection: collection, next: found.entry)
             return
         }
-        banner = nil
+        if asked == room { banner = nil }
     }
 }

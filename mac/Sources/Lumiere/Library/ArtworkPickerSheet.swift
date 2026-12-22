@@ -117,7 +117,7 @@ struct ArtworkPickerSheet: View {
                 // Worth distinguishing from a failure: the providers answered and had
                 // nothing, which usually means the item is not matched on the server.
                 Text("No artwork offered. The server may not have matched this title "
-                   + "to a provider yet — a metadata refresh often fixes that.")
+                   + "to a provider yet. A metadata refresh often fixes that.")
                     .font(Theme.Font.body)
                     .foregroundStyle(Theme.Palette.textSecondary)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -143,17 +143,7 @@ struct ArtworkPickerSheet: View {
             Task { await apply(option) }
         } label: {
             VStack(spacing: Theme.Space.xs) {
-                // Loaded straight from the provider URL the server handed back rather
-                // than through ImagePipeline: these are one-off previews of images not
-                // yet on the server, so they have no item id or tag to cache against.
-                AsyncImage(url: option.url.flatMap(URL.init(string:))) { phase in
-                    if let image = phase.image {
-                        image.resizable().aspectRatio(contentMode: .fit)
-                    } else {
-                        Rectangle().fill(Theme.Palette.surface)
-                    }
-                }
-                .frame(width: 120, height: 180)
+                PreviewImage(url: option.url.flatMap(URL.init(string:)), width: 120, height: 180, contentMode: .fit)
                 .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.poster))
                 .overlay {
                     if applying == option.url {

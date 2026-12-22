@@ -31,15 +31,22 @@ extension ClassicHomeView {
         // Untouched by the hero above it, which no longer draws from this list at
         // all: the spotlight is things you have not started, so nothing here is
         // duplicated up there and nothing needs dropping from the row.
+        // See All once the strip is long enough to hide its own end. See
+        // `HomeModel.seeAllThreshold`.
+        resumeShelf("Continue Watching", model.resume,
+                    seeAll: model.resume.count > HomeModel.seeAllThreshold ? onSeeAllResume : nil,
+                    note: model.note(for: .continueWatching))
+    }
+
+    /// Continue Watching's furniture, for it and, in the room, "Left a while ago".
+    func resumeShelf(_ title: String, _ entries: [LibraryEntry], seeAll: (() -> Void)?,
+                     note: String? = nil) -> some View {
         Shelf(
-            title: "Continue Watching",
-            // Once the strip is long enough to hide its own end. See
-            // `HomeModel.seeAllThreshold`.
-            action: model.resume.count > HomeModel.seeAllThreshold
-                ? onSeeAllResume : nil,
-            itemCount: model.resume.count, itemWidth: Theme.Art.continueCardWidth
+            title: title, note: note,
+            action: seeAll,
+            itemCount: entries.count, itemWidth: Theme.Art.continueCardWidth
         ) {
-            ForEach(model.resume) { entry in
+            ForEach(entries) { entry in
                 NavigationLink(value: DetailRoute.forEntry(entry)) {
                     WideCard(
                         entry: entry, serverURL: serverURL,
@@ -69,28 +76,22 @@ extension ClassicHomeView {
     /// the same kind of offer, and giving them a different card would say they
     /// were a different kind of thing.
     func progressRow(
-        _ title: String, entries: [LibraryEntry], action: (() -> Void)? = nil
+        _ title: String, entries: [LibraryEntry], action: (() -> Void)? = nil, shape: ShelfShape = .poster
     ) -> some View {
         Shelf(
             title: title, subtitle: serverName, action: action,
-            itemCount: entries.count, itemWidth: Theme.Art.shelfPosterWidth
+            itemCount: entries.count, itemWidth: ShapedShelfCards.width(shape)
         ) {
-            ForEach(entries) { entry in
-                NavigationLink(value: DetailRoute.forEntry(entry)) {
-                    PosterCard(
-                        entry: entry, serverURL: serverURL,
-                        pipeline: pipeline, width: Theme.Art.shelfPosterWidth,
-                        metadata: shelfActions(for: entry)
-                    )
-                }
-                .buttonStyle(.plain)
-            }
+            ShapedShelfCards(entries: entries, shape: shape, serverURL: serverURL, pipeline: pipeline,
+                             metadata: { shelfActions(for: $0) }, onPlay: { app?.nowPlayingItemId = $0 })
         }
     }
 
+    func shape(for section: HomeSection) -> ShelfShape { model.shelfShape(for: section, varied: variedShelves) }
+
     var nextUpRow: some View {
         Shelf(
-            title: model.nextUpTitle, subtitle: serverName,
+            title: model.nextUpTitle, subtitle: serverName, note: model.note(for: .nextUp),
             action: model.nextUpEntries.count > HomeModel.seeAllThreshold
                 ? onSeeAllNextUp : nil,
             itemCount: model.nextUpEntries.count, itemWidth: Theme.Art.continueCardWidth
@@ -130,6 +131,7 @@ extension ClassicHomeView {
             // button, and two of them would be two things to keep in step.
             if let capabilities {
                 HeroSpotlight(
+                    space: heroSpace,
                     entries: model.heroEntries,
                     pipeline: pipeline,
                     serverURL: serverURL,
@@ -139,7 +141,7 @@ extension ClassicHomeView {
                     reasons: model.spotlightReasons
                 )
             }
-            HomeNewsLine(text: model.newsLine)
+            HomeNewsLine(text: model.heroNote)
 
         case .quickLinks:
             // With the sidebar hidden this row is the only way into a library.
@@ -155,6 +157,7 @@ extension ClassicHomeView {
 
         case .continueWatching:
             if !model.resume.isEmpty { continueRow }
+            if !model.leftAWhile.isEmpty { resumeShelf("Left a while ago", model.leftAWhile, seeAll: nil) }
 
         case .genres:
             GenreShelf(
@@ -171,12 +174,12 @@ extension ClassicHomeView {
 
         case .becauseYouWatched:
             if let because = model.becauseYouWatched {
-                progressRow(because.title, entries: because.entries)
+                progressRow(because.title, entries: because.entries, shape: shape(for: section))
             }
 
         case .continueSeries:
             if !model.mergesUpNext, !model.continueSeries.isEmpty {
-                progressRow("Continue the series", entries: model.continueSeries)
+                progressRow("Continue the series", entries: model.continueSeries, shape: shape(for: section))
             }
 
         case .forgotten:
@@ -228,7 +231,7 @@ extension ClassicHomeView {
             // Nothing at all for a library whose shelf came back empty — the same
             // silence `libraryShelves` produced by not including it.
             if let shelf = model.libraryShelves.first(where: { $0.library.id == libraryId }) {
-                latestRow(shelf.library, entries: shelf.entries)
+                latestRow(shelf.library, entries: shelf.entries, shape: shape(for: section))
             }
         }
     }
@@ -239,24 +242,16 @@ extension ClassicHomeView {
     /// to open exactly what picking the library opens, which made it a second
     /// button for something already on screen and lost the shelf's own ordering.
     /// See `LatestBrowseView`.
-    func latestRow(_ library: LibraryRecord, entries: [LibraryEntry]) -> some View {
+    func latestRow(_ library: LibraryRecord, entries: [LibraryEntry], shape: ShelfShape = .poster) -> some View {
         Shelf(
             title: "Latest \(library.name)",
-            subtitle: serverName,
+            subtitle: serverName, note: model.note(for: .latest(libraryId: library.id)),
             action: { onSeeAllLatest(library) },
             itemCount: entries.count,
-            itemWidth: Theme.Art.shelfPosterWidth
+            itemWidth: ShapedShelfCards.width(shape)
         ) {
-            ForEach(entries) { entry in
-                NavigationLink(value: DetailRoute.forEntry(entry)) {
-                    PosterCard(
-                        entry: entry, serverURL: serverURL,
-                        pipeline: pipeline, width: Theme.Art.shelfPosterWidth,
-                        metadata: shelfActions(for: entry)
-                    )
-                }
-                .buttonStyle(.plain)
-            }
+            ShapedShelfCards(entries: entries, shape: shape, serverURL: serverURL, pipeline: pipeline,
+                             metadata: { shelfActions(for: $0) }, onPlay: { app?.nowPlayingItemId = $0 })
         }
     }
 }

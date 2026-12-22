@@ -80,9 +80,6 @@ final class EpisodeRepairModel {
 
     var changedRows: [Row] { rows.filter(\.changes) }
 
-    /// Episode runtimes, so a generated thumbnail can be taken part-way in.
-    private(set) var runtimes: [String: Double] = [:]
-
     init(seriesId: String, client: JellyfinClient, repository: LibraryRepository) {
         self.seriesId = seriesId
         self.client = client
@@ -96,12 +93,6 @@ final class EpisodeRepairModel {
 
         do {
             let episodes = try await client.episodes(seriesId: seriesId)
-            runtimes = Dictionary(
-                uniqueKeysWithValues: episodes.compactMap { episode in
-                    guard let ticks = episode.runTimeTicks, ticks > 0 else { return nil }
-                    return (episode.id, Double(ticks) / 10_000_000)
-                }
-            )
             let plan = FilenameEpisodeRepair.plan(
                 for: episodes.map { (id: $0.id, path: $0.path ?? $0.mediaSources?.first?.path) }
             )
@@ -150,8 +141,7 @@ final class EpisodeRepairModel {
         defer { isApplying = false }
 
         let writer = EpisodeRepairWriter(
-            client: client, repository: repository, refreshesThumbnails: refreshesThumbnails,
-            runtimes: runtimes
+            client: client, repository: repository, refreshesThumbnails: refreshesThumbnails
         )
 
         for row in targets {

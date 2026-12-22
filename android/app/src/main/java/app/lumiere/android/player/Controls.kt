@@ -151,7 +151,8 @@ fun PlayerOverlay(
     LaunchedEffect(resting) { onResting(resting) }
     LaunchedEffect(playing, touched, scrubbing, modal) {
         resting = false
-        if (isTv && !playing && scrubbing == null && !modal) { delay(6000); resting = true; visible = false }
+        // Only a pause someone chose: a film still loading is not playing either, and the pause screen covered its spinner.
+        if (isTv && !playing && !player.playWhenReady && scrubbing == null && !modal) { delay(6000); resting = true; visible = false }
     }
     LaunchedEffect(mark) { if (mark != null) { delay(900); mark = null } }
     LaunchedEffect(visible) { if (!visible) zone = -1 }
@@ -205,8 +206,11 @@ fun PlayerOverlay(
     /** The TV remote, state by state (TV_PLAYER_PLAN §5). */
     fun tvKey(k: KeyEvent): Boolean {
         val code = k.keyCode
-        // Any press wakes the pause screen to the transport, and does nothing else.
-        if (resting) {
+        // Any of the player's keys wakes the pause screen to the transport, and does nothing else;
+        // volume and the system's own keys still pass.
+        val systemKey = code == KeyEvent.KEYCODE_VOLUME_UP || code == KeyEvent.KEYCODE_VOLUME_DOWN ||
+            code == KeyEvent.KEYCODE_VOLUME_MUTE || code == KeyEvent.KEYCODE_HOME || code == KeyEvent.KEYCODE_POWER
+        if (resting && !systemKey) {
             if (k.action == KeyEvent.ACTION_UP || (code == KeyEvent.KEYCODE_BACK && k.action == KeyEvent.ACTION_DOWN)) {
                 if (k.action == KeyEvent.ACTION_UP) { resting = false; visible = true; touched++ }
                 return true
@@ -360,7 +364,7 @@ fun PlayerOverlay(
                     if (t != null && duration > 0) ScrubPreview(server, item?.id ?: "", t, held!!, (held!! / duration) * maxWidth.value)
                     else Text(clock(held!!.toDouble()), color = Color.White, modifier = Modifier.align(Alignment.BottomCenter))
                 }
-                androidx.compose.material3.LinearProgressIndicator(progress = { if (duration > 0) held!! / duration else 0f },
+                androidx.compose.material3.LinearProgressIndicator(progress = { val h = held ?: 0f; if (duration > 0) h / duration else 0f },
                     color = if (isTv) Color.White else Palette.accent, trackColor = Color.White.copy(alpha = 0.3f), modifier = Modifier.fillMaxWidth())
             }
         }

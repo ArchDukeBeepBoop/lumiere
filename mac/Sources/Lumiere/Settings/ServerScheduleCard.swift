@@ -46,6 +46,15 @@ struct ServerScheduleCard: View {
         }
         note("Finds files added, moved or renamed and clears ones that are gone. Waits while something plays."
              + (s.lastAutoScan.flatMap(Self.ago).map { " Last on its own \($0)." } ?? ""))
+        Toggle("Work on the drive when Lumiere is closed", isOn: Binding(
+            get: { schedule?.alwaysWorks ?? false },
+            set: { on in
+                schedule?.alwaysWorks = on
+                guard let current = schedule else { return }
+                Task { if let saved = await client.setServerSchedule(current) { schedule = saved } }
+            }
+        ))
+        note("Off, a plugged-in drive is left alone until Lumiere is open on any device, and for 15 minutes after.")
         Toggle("Share on my home network", isOn: Binding(
             get: { schedule?.listensOnNetwork ?? false },
             set: { on in
@@ -62,22 +71,6 @@ struct ServerScheduleCard: View {
                 Task { if let saved = await client.setServerSchedule(current) { schedule = saved } }
             }
         }
-        Toggle("Make scrubbing previews", isOn: bind(\.makesPreviews, client))
-        if s.makesPreviews {
-            HStack {
-                Picker("Between", selection: bind(\.quietFrom, client)) { hours }
-                Picker("and", selection: bind(\.quietTo, client)) { hours }
-            }
-            note(previewLine(s))
-            Button("Make Previews Now") {
-                Task {
-                    await client.makePreviewsNow()
-                    try? await Task.sleep(for: .seconds(4))
-                    schedule = await client.serverSchedule()
-                }
-            }
-            .font(Theme.Font.caption)
-        }
         Toggle("Find collections automatically", isOn: Binding(
             get: { schedule?.autoCollections ?? true },
             set: { on in
@@ -86,9 +79,7 @@ struct ServerScheduleCard: View {
                 Task { if let saved = await client.setServerSchedule(current) { schedule = saved } }
             }
         ))
-        note("Every film series with two or more of your films becomes a collection, named and pictured "
-           + "from the movie database — daily, room by room; 3D and My Videos are left out. Private "
-           + "libraries whose lookups are off get theirs from their own films' series, if those are known.")
+        note("Every film series with two or more of your films becomes a collection, updated daily and kept per room. 3D and My Videos are left out.")
         Button(findingCollections ? "Finding…" : "Find Collections Now") {
             Task {
                 findingCollections = true
@@ -112,26 +103,6 @@ struct ServerScheduleCard: View {
             "Phones and TVs on this Wi-Fi find it on their own, or at "
             + addresses.joined(separator: " or ") + ". ")
             + "Nothing outside the home network is answered, and signing in is still needed."
-    }
-
-    private var hours: some View {
-        ForEach(0..<24, id: \.self) { Text(String(format: "%02d:00", $0)).tag($0) }
-    }
-
-    private func previewLine(_ s: ServerSchedule) -> String {
-        var parts: [String] = []
-        if let made = s.previewsMade, let total = s.previewsTotal {
-            parts.append("\(made) of \(total) videos have previews.")
-        }
-        if let working = s.working {
-            parts.append("Working on \((working as NSString).lastPathComponent).")
-        } else if s.waiting != nil {
-            parts.append("Waiting: something is playing.")
-        }
-        parts.append(s.quietFrom == s.quietTo
-            ? "Made at any hour nothing is playing."
-            : "Made only in these hours, about fifteen seconds an episode, never while something plays.")
-        return parts.joined(separator: " ")
     }
 
     private func bind<T>(_ key: WritableKeyPath<ServerSchedule, T>, _ client: JellyfinClient) -> Binding<T> {

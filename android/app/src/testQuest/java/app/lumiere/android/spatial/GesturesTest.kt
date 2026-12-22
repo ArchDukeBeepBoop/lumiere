@@ -18,3 +18,20 @@ class GesturesTest {
         assertEquals(listOf(KeyEvent.KEYCODE_DPAD_DOWN), Gestures.keysFor(MicrogestureBits.LeftMicrogestureSwipeBack, false))
     }
 }
+
+class GestureDeliveryTest {
+    /** regression: a thumb tap paused the film as it brought the faded bar up. */
+    @Test fun `regression - in a film the first tap only brings the bar`() {
+        org.junit.Assert.assertFalse(Gestures.delivers(inFilm = true, barUp = false))
+        org.junit.Assert.assertTrue(Gestures.delivers(inFilm = true, barUp = true))
+        org.junit.Assert.assertTrue(Gestures.delivers(inFilm = false, barUp = false))
+    }
+
+    /** regression: the room's captions were one fixed size, whatever Subtitles › Size said. */
+    @Test fun `regression - the room's captions follow the player's size`() {
+        assertEquals(30f, CaptionStyle.size(1))
+        org.junit.Assert.assertTrue(CaptionStyle.size(3) > CaptionStyle.size(0))
+        assertEquals(CaptionStyle.size(1), CaptionStyle.size(null))
+        assertEquals(CaptionStyle.SIZES.last(), CaptionStyle.size(9))
+    }
+}

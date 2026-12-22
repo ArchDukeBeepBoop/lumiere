@@ -79,7 +79,7 @@ struct AddCollectionItemsSheet: View {
     private var content: some View {
         let addable = results.filter { !excludedIds.contains($0.id) }
         if query.isEmpty {
-            Text("Search for movies or series to add — anime, movies and TV all mix freely.")
+            Text("Search for films and shows to add.")
                 .font(Theme.Font.caption)
                 .foregroundStyle(Theme.Palette.textMuted)
                 .multilineTextAlignment(.center)

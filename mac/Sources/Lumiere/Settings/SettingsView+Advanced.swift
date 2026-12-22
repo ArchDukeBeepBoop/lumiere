@@ -24,9 +24,7 @@ extension SettingsView {
             }
         ) {
             if hiddenEntries.isEmpty {
-                caption("Nothing hidden. Right-click anything on Continue Watching or "
-                      + "Next Up to remove it from those shelves — it stays in your "
-                      + "library and is never marked watched on the server.")
+                caption("Nothing hidden. Right-click a title on Continue Watching or Next Up to remove it from those rows; it is not marked watched.")
             } else {
                 ForEach(hiddenEntries) { entry in
                     HStack {
@@ -81,10 +79,7 @@ extension SettingsView {
         } message: {
             // Says what it does to *history* and what it does not do to files,
             // because those are the two things anyone hesitates over here.
-            Text("Erases their watch history — resume position and watched state — "
-               + "on this Mac and on your server, then empties this list. Nothing is "
-               + "deleted from disk and every title stays in your library, playable "
-               + "from the beginning.")
+            Text("Erases their resume points and watched state, here and on the server. The titles stay in your library.")
         }
 
         SettingsCard(title: "Home Screen Timing", icon: "stopwatch",
@@ -109,14 +104,11 @@ extension SettingsView {
                 Button("Download All Artwork") {
                     Task { await app.prefetchArtwork(widths: ArtworkPrefetcher.uiWidths, scale: 2) }
                 }
-                caption("Fetches every poster in your library so browsing works with "
-                      + "the server switched off. One at a time, to leave the server "
-                      + "alone — a large library takes a while, and you can keep using "
-                      + "Lumiere while it runs.")
+                caption("Downloads every poster so browsing works with the server off. You can keep using Lumiere while it runs.")
             }
         }
 
-        SettingsCard(title: "Missing Artwork", icon: "wand.and.stars") {
+        SettingsCard(title: "Missing Artwork", icon: "photo") {
             if let progress = app.artworkFetchProgress {
                 VStack(alignment: .leading, spacing: Theme.Space.xs) {
                     ProgressView(value: progress.fraction)
@@ -137,15 +129,10 @@ extension SettingsView {
                 Button("Find Missing Posters") {
                     Task { await app.fetchArtwork(missingOnly: true) }
                 }
-                caption("Goes through every film, series and collection with no poster "
-                      + "and takes the best one your server's providers offer — rather "
-                      + "than choosing each by hand. Runs one at a time so the server "
-                      + "stays responsive, and you can keep using Lumiere meanwhile. "
-                      + "Right-click any title and choose Artwork to override a pick.")
+                caption("Gives every title without a poster the best one your server's providers offer. Right-click a title and choose Artwork to pick your own.")
 
                 Button("Replace All Posters…") { isConfirmingReplaceArtwork = true }
-                caption("Re-fetches artwork for everything, not only what is missing — "
-                      + "for a library whose posters are wrong rather than absent.")
+                caption("Fetches artwork again for everything, for a library whose posters are wrong.")
             }
         }
         // Confirmed, because unlike the missing-only pass this overwrites artwork
@@ -160,9 +147,7 @@ extension SettingsView {
             }
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text("Every film, series and collection gets whichever poster your "
-               + "server's providers rate highest, discarding posters you picked "
-               + "yourself. No files are touched and nothing is deleted.")
+            Text("Replaces every poster with the one your server's providers rate highest, including ones you picked. No files are touched.")
         }
 
     }

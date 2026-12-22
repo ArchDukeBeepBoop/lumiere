@@ -47,29 +47,12 @@ struct PlayerTitleBar: View {
 
     private var titleBlock: some View {
         VStack(alignment: .leading, spacing: Theme.Space.xxs) {
-            // The logo where there is one, as on the hero and the detail page:
-            // the same mark names the film from the shelf to the screen.
-            if let logo = model.logo {
-                RemoteImage(
-                    request: ImageRequest(
-                        serverURL: serverURL, itemId: logo.itemId, kind: .logo, tag: logo.tag,
-                        displayWidth: Theme.PlayerMetric.titleLogoWidth,
-                        aspectRatio: 2.5, screenScale: scale
-                    ),
-                    pipeline: pipeline, contentMode: .fit
-                )
-                .frame(
-                    maxWidth: Theme.PlayerMetric.titleLogoWidth,
-                    maxHeight: Theme.PlayerMetric.titleLogoHeight,
-                    alignment: .leading
-                )
-                .accessibilityLabel(model.title)
-            } else {
-                Text(model.title)
-                    .font(Theme.Font.playerTitle)
-                    .foregroundStyle(Theme.Palette.onPlayerChrome)
-                    .lineLimit(1)
-            }
+            // The title as text, plainly, as YouTube sets it (2026-12-20): the logo
+            // artwork belongs to the detail page, not over the film.
+            Text(model.title)
+                .font(Theme.Font.playerTitle)
+                .foregroundStyle(Theme.Palette.onPlayerChrome)
+                .lineLimit(1)
 
             if let subtitle = model.subtitleLine {
                 Text(subtitle)

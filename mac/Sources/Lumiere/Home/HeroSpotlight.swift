@@ -1,30 +1,17 @@
 import SwiftUI
 import LumiereKit
 
-/// The hero, cycling. Apple TV's spotlight: one backdrop at a time, chevrons to
-/// move between them, a dot per position.
+/// The hero, cycling: one backdrop at a time, chevrons, a dot per position.
+/// `HeroBackdrop` draws each one.
 ///
-/// Wraps `HeroBackdrop` rather than replacing it — the backdrop still owns the
-/// logo, the metadata line, the resume track and the buttons, and both home
-/// layouts still draw the same one.
-///
-/// **Memory.** A hero backdrop is the largest bitmap the app decodes: 16:9 at
-/// window width, at screen scale. Cycling could easily mean six of those resident
-/// at once, which would undo the whole reason the shelves went lazy. So exactly
-/// one is built at a time. The rotation is a single child keyed by item id, and
-/// the outgoing one is *removed* from the hierarchy by the cross-fade rather than
-/// hidden — which is what lets `RemoteImage.onDisappear` drop its `CGImage`. At
-/// rest that is one decoded backdrop, the same as before this change; during a
-/// fade it is briefly two, and never more. Nothing is prefetched: paging to a
-/// neighbour is a cache hit in `ImagePipeline` if you have been there, and a
-/// download if you have not, and neither costs standing memory.
-///
-/// Cross-fade rather than slide, deliberately. A slide has to have somewhere to
-/// slide from, which means the next backdrop must already be decoded and laid out
-/// off-screen — the one thing the paragraph above exists to prevent. A fade also
-/// suits artwork better: two unrelated film stills sliding past each other reads
-/// as a broken scroll view.
+/// Only one backdrop is built at a time, because it is the largest bitmap the
+/// app decodes. It is a single child keyed by item id, and the cross-fade
+/// removes the outgoing one so `RemoteImage.onDisappear` frees it. A slide would
+/// need the next one decoded off-screen. Nothing is prefetched.
 struct HeroSpotlight: View {
+    /// What to draw: the banner, the room held for it, or nothing. Decided by the
+    /// page, which also sets its top inset from it. See `HeroSpace`.
+    let space: HeroSpace
     let entries: [LibraryEntry]
     let pipeline: ImagePipeline
     let serverURL: URL
@@ -39,11 +26,6 @@ struct HeroSpotlight: View {
         = Preference.explainsSpotlight.defaultValue
 
     @State private var index = 0
-    @AppStorage(Preference.homeShowsBackdrop.name) private var homeBackdrop = Preference.homeShowsBackdrop.defaultValue
-
-    /// Off in Settings: no spotlight at all, and Home opens on its shelves.
-    /// Per room, as every setting is.
-    private var showsBackdrop: Bool { homeBackdrop }
 
     /// Clamped rather than trusted. `entries` is reloaded whenever watch state
     /// changes — marking something watched drops it out of the spotlight — and an
@@ -55,7 +37,8 @@ struct HeroSpotlight: View {
 
     var body: some View {
         ZStack(alignment: .bottom) {
-            if !entries.isEmpty, showsBackdrop {
+            switch space {
+            case .banner where !entries.isEmpty:
                 let entry = entries[position]
                 HeroBackdrop(
                     entry: entry,
@@ -76,6 +59,16 @@ struct HeroSpotlight: View {
                     dots
                 }
                 refreshButton
+            case .reserved:
+                // The banner's own frame, empty, in the colour its picture sits on
+                // until it decodes: the shelves below start where they will stay.
+                Rectangle()
+                    .fill(Theme.Palette.artworkPlaceholder)
+                    .heroBackdropFrame()
+            default:
+                // Switched off in Settings, or nothing to feature: no banner at
+                // all, and Home opens on its shelves.
+                EmptyView()
             }
         }
         .animation(Theme.Motion.chrome, value: position)

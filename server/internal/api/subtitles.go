@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
+	"lumiere-server/internal/background"
 	"lumiere-server/internal/safefs"
 	"net/http"
 	"path/filepath"
@@ -42,7 +43,7 @@ func (h SubtitleHandler) Register(mux *http.ServeMux) {
 	mux.HandleFunc("POST /Subtitles/Queue/Limit", h.SetDailyLimit)
 	mux.HandleFunc("POST /Subtitles/Queue/Retry", h.RetryFailed)
 	// The queue's worker lives as long as the routes that feed it.
-	go h.runQueue()
+	background.Go("subtitle queue", func() { h.runQueue() })
 }
 
 // Search is GET /Items/{id}/RemoteSubtitles?language=en.

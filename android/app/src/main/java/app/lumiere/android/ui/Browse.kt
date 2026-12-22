@@ -75,7 +75,14 @@ fun GridScreen(state: AppState, title: String, empty: String, header: @Composabl
     val form = LocalFormFactor.current
     val context = LocalContext.current
     var items by remember { mutableStateOf<List<Item>?>(null) }
-    LaunchedEffect(title, state.roomOpen) { items = runCatching { state.visible(load()) }.getOrDefault(emptyList()) }
+    // No answer is not "nothing here": a page the Mac didn't answer for says so, not that it is empty.
+    var unanswered by remember { mutableStateOf(false) }
+    LaunchedEffect(title, state.roomOpen) {
+        val answer = runCatching { state.visible(load()) }.getOrNull()
+        unanswered = answer == null
+        items = Kept.orOld(answer, items)
+    }
+    @Suppress("NAME_SHADOWING") val empty = EmptyWords.of(unanswered, empty)
     Column(Modifier.fillMaxSize().background(Palette.ground)) {
         // On a TV, titled as the Apple TV app's pages are: large and bold, with how many.
         // Inside the TV's Library its band already names the page; elsewhere, the type scale's title and how many.
@@ -232,3 +239,9 @@ fun SkeletonShelf() {
     }
 }
 
+
+/** What an empty page says: its own line, or that the Mac didn't answer. Pure, so it's tested. */
+object EmptyWords {
+    const val UNANSWERED = "Couldn't reach the Mac. Check it's awake and on this Wi-Fi, then open this page again."
+    fun of(unanswered: Boolean, empty: String): String = if (unanswered) UNANSWERED else empty
+}

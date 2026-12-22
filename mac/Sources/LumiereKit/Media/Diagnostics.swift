@@ -1,4 +1,5 @@
 import Foundation
+import os
 
 /// The app's running notes: to standard error as always, and to a small file
 /// that outlives the session.
@@ -7,15 +8,48 @@ import Foundation
 /// timing and every sync note it wrote was lost the moment it was written —
 /// and the only way to read one was to launch the app from a terminal, which is
 /// no use for "how slow was the home screen yesterday". The file is
-/// `~/Library/Logs/Lumiere/lumiere.log`, rotated at 2 MB with one old copy
-/// kept, so it never grows past 4 MB. It stays on this Mac.
+/// `lumiere.log` in `LogLocation`'s folder (Application Support, where cleaners
+/// leave it alone), rotated at 2 MB with one old copy kept, so it never grows
+/// past 4 MB. It stays on this Mac.
 public enum Diagnostics {
+    /// The Mac's own time, with its offset — "2026-12-01T08:05:12-05:00" — as
+    /// the server's log writes it. It was UTC ("…13:05:12Z"), five hours off
+    /// the clock on the wall, and every reading had to be converted by hand.
+    /// Still ISO 8601, so lines sort and parse as before.
+    public static func stamp(_ date: Date, zone: TimeZone = .current) -> String {
+        let formatter = ISO8601DateFormatter()
+        formatter.timeZone = zone
+        return formatter.string(from: date)
+    }
+
 
     public static func log(_ message: String) {
+        let message = redacted(message, hiding: hidden.withLock { $0 })
         guard let data = (message + "\n").data(using: .utf8) else { return }
         FileHandle.standardError.write(data)
         writer.append(message)
     }
+
+    /// What a private library is written as instead of its name.
+    public static let hiddenName = "(a private library)"
+
+    /// The private libraries' names, which no line may carry: "[sync] starting
+    /// <name>" named each one on every sync (2026-12-14). Set by the app whenever
+    /// its libraries or its private set change.
+    public static func hide(names: some Sequence<String>) {
+        let kept = Set(names.filter { $0.count >= 2 })
+        hidden.withLock { $0 = kept }
+    }
+
+    /// `message` with every hidden name replaced, longest first so a name that
+    /// contains another is hidden whole.
+    public static func redacted(_ message: String, hiding names: Set<String>) -> String {
+        names.sorted { $0.count > $1.count }.reduce(message) {
+            $0.replacingOccurrences(of: $1, with: hiddenName)
+        }
+    }
+
+    private static let hidden = OSAllocatedUnfairLock(initialState: Set<String>())
 
     /// Where the file lives, for Settings and for anyone reading it.
     public static var fileURL: URL { writer.url }
@@ -35,15 +69,19 @@ private final class LogFile: @unchecked Sendable {
     init() {
         // The test suite writes notes too; they belong nowhere near the real log.
         let isTest = ProcessInfo.processInfo.processName.hasSuffix("Tests")
+        let home = FileManager.default.homeDirectoryForCurrentUser
         let dir = isTest
             ? FileManager.default.temporaryDirectory.appendingPathComponent("lumiere-test-logs")
-            : FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Logs/Lumiere")
+            : LogLocation.directory(home: home)
         url = dir.appendingPathComponent("lumiere.log")
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        // Before the first line is written, so the old log continues rather than
+        // being left behind beside a new one.
+        if !isTest { LogLocation.adoptLegacyLog(home: home) }
     }
 
     func append(_ message: String) {
-        let stamp = ISO8601DateFormatter().string(from: Date())
+        let stamp = Diagnostics.stamp(Date())
         queue.async { [self] in
             if handle == nil {
                 if !FileManager.default.fileExists(atPath: url.path) {

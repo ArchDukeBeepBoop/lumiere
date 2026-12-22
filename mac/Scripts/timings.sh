@@ -4,11 +4,16 @@
 #
 #   ./Scripts/timings.sh [days]     default: everything in the log
 set -euo pipefail
-LOG="$HOME/Library/Logs/Lumiere/lumiere.log"
-[ -f "$LOG" ] || { echo "No log yet — it starts filling the next time Lumiere runs."; exit 0; }
+LOG="$HOME/Library/Application Support/Lumiere/logs/lumiere.log"
+# Until 2026-11-16 it lived in ~/Library/Logs, which cleaners empty; the app moves
+# it across the next time it runs.
+[ -f "$LOG" ] || LOG="$HOME/Library/Logs/Lumiere/lumiere.log"
+# No log is not no slowness: it says nothing either way.
+[ -f "$LOG" ] || { echo "No log found — home speed unknown until Lumiere runs again."; exit 0; }
 SINCE=""
 if [ -n "${1:-}" ]; then
-    SINCE=$(date -u -v-"${1}"d +%Y-%m-%dT%H:%M:%S)
+    # Local time, as the log writes it since 2026-12-01 (it was UTC).
+    SINCE=$(date -v-"${1}"d +%Y-%m-%dT%H:%M:%S)
 fi
 { [ -f "$LOG.1" ] && cat "$LOG.1"; cat "$LOG"; } | python3 -c '
 import re, sys

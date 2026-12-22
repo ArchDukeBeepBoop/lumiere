@@ -14,15 +14,18 @@ type PersonMatch struct {
 // SearchPeople finds people by name, most-credited first — "Hans Zimmer"
 // before a crew member who shares a word with him. Guest stars are left out:
 // half the person table, and almost never who someone types.
-func (s *Store) SearchPeople(term string, limit int) ([]PersonMatch, error) {
+func (s *Store) SearchPeople(term string, limit int, scope PeopleScope) ([]PersonMatch, error) {
 	term = strings.TrimSpace(term)
 	if len(term) < 2 {
 		return nil, nil
 	}
+	where, args := scope.clause()
 	rows, err := s.DB.Query(`
-		SELECT person_id, name, count(DISTINCT item_id) AS n FROM person
-		WHERE name LIKE ? AND COALESCE(type, '') <> 'GuestStar'
-		GROUP BY person_id ORDER BY n DESC, name LIMIT ?`, "%"+term+"%", limit)
+		SELECT p.person_id, p.name, count(DISTINCT p.item_id) AS n FROM person p
+		LEFT JOIN item i ON i.id = p.item_id
+		WHERE p.name LIKE ? AND COALESCE(p.type, '') <> 'GuestStar' AND `+where+`
+		GROUP BY p.person_id ORDER BY n DESC, p.name LIMIT ?`,
+		append(append([]any{"%" + term + "%"}, args...), limit)...)
 	if err != nil {
 		return nil, err
 	}
@@ -40,12 +43,15 @@ func (s *Store) SearchPeople(term string, limit int) ([]PersonMatch, error) {
 // FavoritePeople is the cast and crew starred from their pages, most
 // credited first, each with their photo's tag where there is one — the
 // Favourites page's Cast & Crew row.
-func (s *Store) FavoritePeople() ([]PersonMatch, error) {
+func (s *Store) FavoritePeople(scope PeopleScope) ([]PersonMatch, error) {
+	where, args := scope.clause()
 	rows, err := s.DB.Query(`
 		SELECT p.person_id, MIN(p.name), count(DISTINCT p.item_id) AS n,
 		       COALESCE((SELECT tag FROM image m WHERE m.item_id = p.person_id AND m.kind = 'Primary' LIMIT 1), '')
 		FROM person p JOIN user_data u ON u.item_id = p.person_id AND u.is_favorite = 1
-		GROUP BY p.person_id ORDER BY n DESC, MIN(p.name)`)
+		LEFT JOIN item i ON i.id = p.item_id
+		WHERE `+where+`
+		GROUP BY p.person_id ORDER BY n DESC, MIN(p.name)`, args...)
 	if err != nil {
 		return nil, err
 	}

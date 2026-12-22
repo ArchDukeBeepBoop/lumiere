@@ -1,25 +1,12 @@
 import Foundation
 
-/// Rebuilds a series' episode numbering and titles from the filenames.
+/// Rebuilds a series' episode numbers and titles from its filenames, for when
+/// the server merged several shows into one. A Monogatari folder of 118 files
+/// came back with 15 distinct names, sixteen of them season 1 episode 1, while
+/// each filename still held the arc, number and title.
 ///
-/// For the case where the server's match is not merely wrong but collapsed. On a
-/// real Monogatari folder Jellyfin merged sixteen separate arcs into one series and
-/// stamped each arc's episode N with the same metadata: 118 files carrying 15
-/// distinct names, sixteen of them all claiming to be season 1 episode 1. Nothing
-/// in the app can present that sensibly, because the data says they are the same
-/// episode.
-///
-/// The filenames were right the whole time — `Nisemonogatari - 1x11 - Tsukihi
-/// Phoenix, Part 4.mkv` states the arc, the number and the title. So this reads
-/// them and proposes what the metadata should have been.
-///
-/// It reads only files carrying an explicit `1x11` or `S01E11` marker, which is the
-/// property that makes it safe to run across a whole library. A show numbered
-/// absolutely — `One Piece - 101 - …` — has no marker, so it is never touched; nor
-/// is `NCOP/01 - Wind.mkv`, which is an opening rather than episode one.
-///
-/// Pure and path-only: no repository, no network, so the parsing is testable
-/// against real paths without a server.
+/// Reads only files with a `1x11` or `S01E11` marker, so absolute numbering
+/// (`One Piece - 101 - …`) is never touched. Pure and path-only.
 public enum FilenameEpisodeRepair {
 
     /// One episode, as the filename describes it.

@@ -156,11 +156,15 @@ struct NextUpBrowseView: View {
                 .sorted((try? await repository.libraries()) ?? [], id: \.id)
                 .map { (id: $0.id, name: $0.name) }
         }
-        let hidden = (try? await repository.hiddenShelfIds()) ?? []
+        // A timeout, a failed request or an unreadable hidden list keeps what is
+        // on screen: no answer is not "nothing next", and a dismissed show must
+        // not come back because one read failed.
+        guard let hidden = try? await repository.hiddenShelfIds() else { return }
         // From the server, like the shelf: "next" depends on watch state across
         // every device, not on what this cache happens to know.
-        entries = (await Timeout.run(seconds: Self.timeout) {
-            (try? await repository.nextUpEntries(limit: Self.limit)) ?? []
-        } ?? []).filter { !hidden.contains($0.id) }
+        guard let fetched = (await Timeout.run(seconds: Self.timeout) {
+            try? await repository.nextUpEntries(limit: Self.limit)
+        }) ?? nil else { return }
+        entries = fetched.filter { !hidden.contains($0.id) }
     }
 }

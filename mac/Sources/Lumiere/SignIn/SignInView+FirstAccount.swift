@@ -6,7 +6,7 @@ import LumiereKit
 extension SignInView {
     var firstAccountFields: some View {
         VStack(spacing: Theme.Space.md) {
-            Text("This server is new. Choose the name and password you’ll sign in with — on this Mac, your phone and your TV.")
+            Text("This server is new. Choose the name and password you’ll sign in with on this Mac, your phone and your TV.")
                 .font(Theme.Font.caption)
                 .foregroundStyle(Theme.Palette.textSecondary)
                 .multilineTextAlignment(.center)

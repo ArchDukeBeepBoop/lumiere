@@ -9,6 +9,12 @@ enum Route: Hashable {
     case favourites
     /// On This Computer. See `ComputerView`.
     case computer
+    /// Downloaded: everything saved to this Mac. See `DownloadedView`.
+    case downloaded
+    /// Storage: what takes the disk, what could go. See `StorageView`.
+    case storage
+    /// Everything watched, to look back on and tidy. See `HistoryView`.
+    case history
     case library(id: String, name: String)
     case search
     case settings
@@ -27,6 +33,10 @@ struct ShellView: View {
     @AppStorage("glassBackground") private var isGlass = true
     // Not private: ShellView+Launch.swift pushes onto it.
     @State var path = NavigationPath()
+    /// Title pages on screen, counted by appear and disappear: a NavigationPath
+    /// cannot be read. Dims the house lights. See `HouseLights`.
+    @State var titlePagesShowing = 0
+    @Environment(\.accessibilityReduceMotion) var reduceMotion
     /// The namespace the poster → detail zoom matches within. One per window;
     /// see `PosterTransition`.
 
@@ -87,7 +97,8 @@ struct ShellView: View {
                    let pipeline = app.imagePipeline,
                    let serverURL = app.serverURL {
                     MiniPlayerBar(
-                        music: app.music, pipeline: pipeline, serverURL: serverURL
+                        music: app.music, pipeline: pipeline, serverURL: serverURL, app: app,
+                        onMiniPlayer: { MusicMiniPlayer.shared.show(app: app) }
                     )
                     .transition(.move(edge: .bottom))
                 }
@@ -119,9 +130,8 @@ struct ShellView: View {
         .removalCenterDialog()
         .animation(Theme.Motion.transition, value: app.nowPlayingItemId)
         .animation(Theme.Motion.transition, value: app.music.isFullscreen)
-        // Strips the window's title bar for the duration of playback, so the video
-        // is not capped by a pale toolbar band.
-        .background(WindowChrome(immersive: app.nowPlayingItemId != nil))
+        // No title bar anywhere: the traffic lights float over the page and the film.
+        .background(WindowChrome())
     }
 
     /// What the connection banner should say, or nil for the ordinary case where
@@ -161,11 +171,15 @@ struct ShellView: View {
                     // through the environment.
                     detailPage(for: route)
                         .posterTransitionDestination()
+                        .onAppear { titlePagesShowing += 1 }
+                        .onDisappear { titlePagesShowing = max(0, titlePagesShowing - 1) }
                 }
                 // Genres push onto the same stack rather than switching
                 // section, so a genre card behaves like a poster: it has a
                 // back button and Home is still where you are.
                 .navigationDestination(for: GenreRoute.self) { genrePage(for: $0) }
+                .navigationDestination(for: TagRoute.self) { tagPage(for: $0) }
+                .navigationDestination(for: HistoryRoute.self) { _ in historyPage() }
                 // "See All" on a Latest shelf. Pushed like a genre rather than
                 // switching section, so the shelf you came from is one Back away.
                 .navigationDestination(for: LatestRoute.self) { latestPage(for: $0) }
@@ -176,6 +190,7 @@ struct ShellView: View {
                 // it is one history, and the person page is reachable from a
                 // detail page that is itself somewhere in this stack.
                 .navigationDestination(for: PersonRoute.self) { personPage(for: $0) }
+                .navigationDestination(for: RoomPlaylistRoute.self) { roomPlaylistPage($0) }
         }
             // Room kept for the pill — the collapsed one always, the whole of it
             // when pinned open. Opened by pointing, it floats over the page instead.
@@ -184,7 +199,8 @@ struct ShellView: View {
             PillSidebar(
                 app: app, route: route, isPinned: $showsSidebar,
                 onGenre: { path.append(GenreRoute(name: $0)) },
-                onSync: { showingSyncPanel = true }
+                onSync: { showingSyncPanel = true },
+                onTitle: titlePagesShowing > 0
             )
             .padding(PillSidebar.margin)
         }
@@ -195,7 +211,7 @@ struct ShellView: View {
             NotificationCenter.default.post(name: .openDetail, object: id)
         }
         .onReceive(NotificationCenter.default.publisher(for: .openDetail)) { note in
-            if let id = note.object as? String, id.hasPrefix("play:") { app.nowPlayingItemId = String(id.dropFirst(5)) } else if let id = note.object as? String { path.append(DetailRoute(itemId: id)) }
+            if let id = note.object as? String, id.hasPrefix("play:") { app.nowPlayingItemId = String(id.dropFirst(5)) } else if let id = note.object as? String { Task { await openDetail(id: id) } }
         }
         .onReceive(NotificationCenter.default.publisher(for: .goBack)) { _ in
             if !path.isEmpty {
@@ -235,7 +251,8 @@ struct ShellView: View {
             if app.nowPlayingItemId == nil { await DefaultPlayer.askOnce { app.report($0, actionTitle: "") } }
             // Continue Watching on the Dock icon's menu. See `DockMenu`.
             while !Task.isCancelled {
-                await DockMenu.refresh(app)
+                // Not while something plays: see `PlayerFirst`.
+                if !app.isPresentingMedia { await DockMenu.refresh(app) }
                 try? await Task.sleep(for: .seconds(120))
             }
             // Syncing is owned by AppModel.start()/signedIn(), which run after the

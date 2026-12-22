@@ -40,6 +40,7 @@ public extension ItemRecord {
         self.overview = nil
         self.productionYear = nil
         self.premiereDate = nil
+        self.releaseDate = nil
         self.dateCreated = nil
         self.officialRating = nil
         self.communityRating = nil

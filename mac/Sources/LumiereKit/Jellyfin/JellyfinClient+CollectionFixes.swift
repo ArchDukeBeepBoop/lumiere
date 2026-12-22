@@ -70,17 +70,17 @@ public extension JellyfinClient {
 
 public extension JellyfinClient {
     /// The cast and crew starred, most credited first, with their photos.
-    func favouritePeople() async throws -> [JellyfinItem] {
+    func favouritePeople(scope: [URLQueryItem] = []) async throws -> [JellyfinItem] {
         try await send(ItemsResponse.self, path: "Persons",
-                       query: [URLQueryItem(name: "IsFavorite", value: "true")]).items
+                       query: [URLQueryItem(name: "IsFavorite", value: "true")] + scope).items
     }
 }
 
 public extension JellyfinClient {
     /// People by name, most-credited first. Empty from a server without it.
-    func searchPeople(_ term: String) async -> [JellyfinItem] {
+    func searchPeople(_ term: String, scope: [URLQueryItem] = []) async -> [JellyfinItem] {
         (try? await send(ItemsResponse.self, path: "Persons",
                          query: [URLQueryItem(name: "searchTerm", value: term),
-                                 URLQueryItem(name: "Limit", value: "6")]))?.items ?? []
+                                 URLQueryItem(name: "Limit", value: "6")] + scope))?.items ?? []
     }
 }

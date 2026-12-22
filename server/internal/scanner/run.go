@@ -158,6 +158,12 @@ func Run(db *store.Store, roots []Root, log *slog.Logger) {
 		})
 	}
 
+	// Before the orphan pass, which picks up what this hands over.
+	if forgotten, handed, err := db.ForgetUnheldLibraries(); err != nil {
+		log.Warn("scan: folders no library holds were not cleared", "error", err)
+	} else if forgotten+handed > 0 {
+		log.Info("scan: forgot folders no library holds", "titles", forgotten, "kept for their history", handed)
+	}
 	AdoptOrphanFiles(db, roots, log)
 	// New folders of videos get a picture now, not at the next daily pass.
 	if n, err := db.InheritContainerArt(); err != nil {

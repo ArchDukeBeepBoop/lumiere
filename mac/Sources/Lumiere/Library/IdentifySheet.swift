@@ -164,17 +164,7 @@ struct IdentifySheet: View {
         isApplying: Bool
     ) -> some View {
         HStack(alignment: .top, spacing: Theme.Space.md) {
-            // Straight from the provider URL rather than through ImagePipeline: these
-            // are previews of artwork not on the server, with no item id or tag to
-            // cache against.
-            AsyncImage(url: poster) { phase in
-                if let image = phase.image {
-                    image.resizable().aspectRatio(contentMode: .fill)
-                } else {
-                    Rectangle().fill(Theme.Palette.surface)
-                }
-            }
-            .frame(width: 60, height: 90)
+            PreviewImage(url: poster, width: 60, height: 90)
             .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.poster))
 
             VStack(alignment: .leading, spacing: 2) {
@@ -275,8 +265,8 @@ struct IdentifySheet: View {
                 name: match.title,
                 year: match.year,
                 posterURL: match.posterURL,
-                extraProviderIds: seasonNumber == nil
-                    ? [:] : ["TmdbSeason": String(chosenSeason)]
+                extraProviderIds: match.otherIds.merging(seasonNumber == nil
+                    ? [:] : ["TmdbSeason": String(chosenSeason)]) { _, season in season }
             )
             onDone(true)
         } catch {

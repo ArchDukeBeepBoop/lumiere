@@ -64,6 +64,12 @@ fi
 # library, and Lumiere would not open at all.
 "$ROOT/Scripts/verify-bundle.sh" "$APP"
 
+# The server runs from inside this bundle (Contents/Resources/lumiered, under
+# the launchd job com.lumiere.lumiered). Out of launchd before the app is
+# replaced, so nothing spawns a half-copied binary; the new app loads it again
+# at launch. Never kickstarted here: the job would run the old signature.
+launchctl bootout "gui/$(id -u)/com.lumiere.lumiered" 2>/dev/null || true
+
 # The copy that works is kept, outside /Applications so Launch Services and
 # the widget picker never see two Lumieres, and put back if the new one fails.
 BACKUP="$HOME/Library/Application Support/Lumiere/Previous/Lumiere.app"
@@ -99,6 +105,13 @@ fi
 # As in bundle.sh: deep, then the widget again with its sandbox entitlements
 # (which --deep strips — a widget without them never registers), then the
 # app shallow to seal over it.
+# The server first, by name. --deep signs code only where macOS keeps code
+# (MacOS, Frameworks, PlugIns), never Contents/Resources, so lumiered shipped
+# unsigned: macOS knew it only by its content hash, a new program after every
+# rebuild, and its Local Network permission (without which the projector's and
+# the phone's connections are refused) never carried over. A signed identifier
+# holds the permission across rebuilds, as the app's own signature does.
+codesign --force --sign "$IDENTITY" --identifier com.lumiere.lumiered "$DEST/Contents/Resources/lumiered"
 codesign --force --deep --sign "$IDENTITY" "$DEST"
 WIDGET="$DEST/Contents/PlugIns/LumiereWidgets.appex"
 if [ -d "$WIDGET" ]; then

@@ -69,13 +69,13 @@ final class DetailModel {
         episodes.first { $0.id == heroEpisodeId } ?? episodes.first
     }
 
-    // Collection state. Loaded and mutated entirely from DetailModel+Collections.swift
-    // — not private(set), since Swift's file-scoped privacy would otherwise block
-    // that extension from writing them. See that file for why a collection needs
-    // its own load path rather than folding into `load()` above it.
+    // Collection state, loaded and mutated from DetailModel+Collections.swift — not
+    // private(set): file-scoped privacy would block that extension from writing them.
     var collectionItems: [LibraryEntry] = []
     var collectionShelves: [CollectionShelf] = []
     var shelfLabelOverrides: [String: String] = [:]
+    var serverShelves = ServerShelves()
+    var isRanked = false
     /// Where each member sits in the personal order, keyed by item.
     var collectionRanks: [String: Int] = [:]
     /// The last thing that failed while editing this collection.
@@ -199,8 +199,10 @@ final class DetailModel {
         // Neither extras nor similar titles are load-bearing: their absence must
         // never read as an error on a page that otherwise loaded.
         if entry?.item.itemType != .boxSet {
-            extras = (try? await repository.extras(itemId: itemId)) ?? []
-            similar = (try? await repository.similarEntries(to: itemId)) ?? []
+            // A failed read keeps what is shown: the page re-reads on ten triggers,
+            // and a moment's lost connection emptied Related and the extras.
+            if let fresh = try? await repository.extras(itemId: itemId) { extras = fresh }
+            if let fresh = try? await repository.similarEntries(to: itemId) { similar = fresh }
             // After Similar, because a franchise is the stronger relationship
             // and the strip is drawn above that shelf: loading it second keeps
             // the cheaper query off the critical path without reordering the

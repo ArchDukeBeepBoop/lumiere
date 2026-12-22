@@ -25,7 +25,7 @@ struct LibraryShelf: View {
         if !libraries.isEmpty {
             Shelf(
                 title: "Your Libraries", subtitle: subtitle,
-                itemCount: libraries.count, itemWidth: Theme.Art.libraryCardWidth
+                itemCount: libraries.count, itemWidth: Theme.Art.libraryStackWidth
             ) {
                 ForEach(libraries) { item in
                     // A Button rather than a NavigationLink, unlike the genre row.

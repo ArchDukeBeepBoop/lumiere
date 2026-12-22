@@ -12,12 +12,16 @@ struct CoverHoldBack: ViewModifier {
     let isHovering: Bool
     @Environment(\.privateLibraryIds) private var privateIds
     @AppStorage(Preference.roomBlursCovers.name) private var blurs = Preference.roomBlursCovers.defaultValue
+    @AppStorage(Preference.roomDimsCovers.name) private var dims = Preference.roomDimsCovers.defaultValue
 
     func body(content: Content) -> some View {
-        let held = blurs && !isHovering && libraryId.map(privateIds.contains) == true
+        let level = CoverVeil.level(blurs: blurs, dims: dims,
+                                    isPrivate: libraryId.map(privateIds.contains) == true, isHovering: isHovering)
         content
-            .blur(radius: held ? 16 : 0, opaque: true)
-            .animation(Theme.Motion.hover, value: held)
+            .blur(radius: level.blur, opaque: true)
+            .saturation(level.saturation)
+            .brightness(level.brightness)
+            .animation(Theme.Motion.hover, value: level)
     }
 }
 

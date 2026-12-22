@@ -67,13 +67,21 @@ public extension Theme {
         /// reads as navigation rather than as a second continue-watching shelf.
         public static let genreCardWidth: CGFloat = 300
 
-        /// A library card. Portrait, because a library is a wall of posters and
-        /// the card that opens one should look like what is behind it — at genre
-        /// size and 16:9 the two navigation rows would be indistinguishable
-        /// sitting a few points apart. Deliberately *not* `shelfPosterWidth`: a
-        /// row holds one card per library and has to be scannable rather than
-        /// scrolled, and eleven at 200pt is three window-widths.
-        public static let libraryCardWidth: CGFloat = 180
+        /// The library card as a fanned stack of three posters beside its name
+        /// (2026-12-06). A portrait card with one poster looked like a film or a
+        /// show; a wide card with a pile of cases reads as a place holding many.
+        public static let libraryStackWidth: CGFloat = 320
+        public static let libraryStackHeight: CGFloat = 156
+        /// Each poster in the pile, and how far the back two lean and spread.
+        public static let libraryStackPosterWidth: CGFloat = 76
+        public static let libraryStackTilt: Double = 9
+        public static let libraryStackSpread: CGFloat = 20
+        /// How far a leaning poster's top corner swings past its base: the
+        /// pile's frame makes room for it, or the card's edge clips it (it did,
+        /// on the first build: 2026-12-06). Sized for the hover fan, the widest
+        /// pose: 20 × 1.25 spread plus a 114 pt poster leaning 11.25°, ≈ 84.5 pt
+        /// from the centre against 38 + 20 + 27 = 85.
+        public static let libraryStackOverhang: CGFloat = 27
 
         /// The home hero. Taller than 16:9 at any usable window width, so the
         /// backdrop is cropped rather than letterboxed and the title block has

@@ -45,8 +45,9 @@ extension PlayerView {
             // chrome would take a list the user is reading away with it.
             // Paused too, now: the controls give way to the pause card — see
             // `PlayerPauseCard` — rather than staying over a still frame.
+            // Nor while the picture floats: the pointer is over the library then.
             guard !showsSettings, openTab == nil, !showsQueue, !isPointerOnChrome,
-                  model != nil else { return }
+                  model != nil, !isFloating else { return }
             showsChrome = false
             showsGlance = true
             // The pointer goes with the controls, and the next movement — which
@@ -180,10 +181,6 @@ extension PlayerView {
 
     /// AVKit's Picture in Picture where the file plays through AVPlayer; the
     /// floating mini window where it plays through mpv.
-    func togglePictureInPicture() {
-        if model?.avEngine != nil { pip.toggle() } else { MiniPlayer.toggle() }
-    }
-
     // MARK: - Scroll
 
     /// Two fingers left or right seek. See `ScrollSeek`.
@@ -209,7 +206,8 @@ extension PlayerView {
 
     func handle(_ key: PlayerKey) -> Bool {
         StillWatching.someoneIsHere()
-        guard let model else { return false }
+        // Floating: the keys belong to the library you are browsing.
+        guard let model, !isFloating else { return false }
         wakeChrome()
 
         switch key {

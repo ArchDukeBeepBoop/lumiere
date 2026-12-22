@@ -3,24 +3,9 @@ import CryptoKit
 
 /// Folders on this Mac, browsed and played as a library of their own.
 ///
-/// Lumiere is a Jellyfin client, and for a long time that meant a server was the
-/// only way in: media sitting on the machine running the app could not be opened
-/// at all without first being catalogued by something else. This is the answer —
-/// point Lumiere at a folder and it is a library.
-///
-/// **The design decision worth defending.** A local folder is not modelled as a
-/// separate world with its own browser, its own player and its own watch state. It
-/// is written into the same cache as everything else, as ordinary `ItemRecord`
-/// rows under a synthetic server. Everything the app already does then works on it
-/// for free and, more importantly, *keeps* working: the folder browser, filename
-/// titles, generated thumbnails, favourites, watch state, search, the A–Z rail,
-/// the player and its subtitle handling were all built once. A parallel
-/// implementation would have been a second-class copy of each, drifting from the
-/// first with every change.
-///
-/// The cost is honest and small: rows carry a `serverId` of `local`, and the sync
-/// that talks to Jellyfin has to leave them alone. That is one condition, in one
-/// place, rather than a duplicate of the app.
+/// Written into the same cache as everything else, as `ItemRecord` rows with a
+/// `serverId` of `local`, so browsing, search, favourites, watch state and the
+/// player all work on them. The one cost: sync must leave those rows alone.
 public enum LocalLibrary {
 
     /// The synthetic server every local row belongs to. Nothing that talks to

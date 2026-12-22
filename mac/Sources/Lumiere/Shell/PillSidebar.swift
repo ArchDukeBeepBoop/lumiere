@@ -7,7 +7,7 @@ import LumiereKit
 /// Collapsed it is a column of icons; pointing at it opens it over the page
 /// with the names beside them, and the pin keeps it open, the page moving over
 /// to make room. The place you are is a filled capsule, as on Apple TV — not a
-/// tinted row, which on glass read as a smudge.
+/// tinted row.
 struct PillSidebar: View {
     @Bindable var app: AppModel
     let route: Route
@@ -15,6 +15,10 @@ struct PillSidebar: View {
     @Binding var isPinned: Bool
     let onGenre: (String) -> Void
     let onSync: () -> Void
+    /// A title's page is open: the house lights go down. See `HouseLights`.
+    var onTitle = false
+    @AppStorage(Preference.houseLights.name) private var houseLights = Preference.houseLights.defaultValue
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     @State private var isHovering = false
     /// The row the keyboard is on. The pill opens while it is in there.
@@ -42,6 +46,9 @@ struct PillSidebar: View {
                     row("Search", icon: "magnifyingglass", to: .search)
                     row("Favourites", icon: "star", to: .favourites)
                     row("On This Computer", icon: "desktopcomputer", to: .computer)
+                    row("Downloaded", icon: "arrow.down.circle", to: .downloaded)
+                    row("History", icon: "clock.arrow.circlepath", to: .history)
+                    row("Storage", icon: "internaldrive", to: .storage)
                     action("Shuffle", icon: "shuffle") { Task { await draw() } }
                         .popover(item: $pick, arrowEdge: .trailing) { entry in
                             ShufflePick(entry: entry,
@@ -82,11 +89,7 @@ struct PillSidebar: View {
         .frame(maxHeight: .infinity, alignment: .top)
         .background {
             RoundedRectangle(cornerRadius: Theme.Radius.sidebarPill, style: .continuous)
-                .fill(.ultraThinMaterial)
-                .overlay {
-                    RoundedRectangle(cornerRadius: Theme.Radius.sidebarPill, style: .continuous)
-                        .fill(Theme.Palette.chrome.opacity(0.55))
-                }
+                .fill(Theme.Palette.chrome)
                 .shadow(color: .black.opacity(isOpen && !isPinned ? 0.35 : 0.18), radius: 18, y: 6)
         }
         .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.sidebarPill, style: .continuous))
@@ -102,6 +105,17 @@ struct PillSidebar: View {
             withAnimation(Theme.Motion.transition) { isHovering = hovering }
         }
         .animation(Theme.Motion.transition, value: isOpen)
+        // The dim is a veil of the room's own black laid over the pill, never
+        // `.opacity` on it: at 18% opacity the pill stopped taking the pointer
+        // and clicks on every title page (2026-12-21). The veil takes no hits.
+        .overlay {
+            RoundedRectangle(cornerRadius: Theme.Radius.sidebarPill, style: .continuous)
+                .fill(Theme.Palette.canvas)
+                .opacity(1 - HouseLights.sidebarOpacity(onTitle: onTitle, sidebarOpen: isOpen, enabled: houseLights))
+                .allowsHitTesting(false)
+        }
+        .animation(Theme.Motion.houseLights(onTitle ? .down : .up, reduceMotion: reduceMotion,
+                                            enabled: houseLights), value: onTitle)
         .task(id: app.libraries.map(\.id)) { await loadGenres() }
     }
 
@@ -116,6 +130,13 @@ struct PillSidebar: View {
                 Text("Lumiere")
                     .font(Theme.Font.cardTitle)
                     .foregroundStyle(Theme.Palette.textPrimary)
+                // Which room this is, said quietly: a lock, never a word.
+                if app.isShowingPrivateLibraries {
+                    Image(systemName: "lock.fill")
+                        .font(Theme.Glyph.sm())
+                        .foregroundStyle(Theme.Palette.textMuted)
+                        .labelledHelp("Private Room")
+                }
                 Spacer(minLength: 0)
                 Button { isPinned.toggle() } label: {
                     Image(systemName: isPinned ? "pin.fill" : "pin")
@@ -178,7 +199,11 @@ struct PillSidebar: View {
         } label: {
             label("Genres", icon: "theatermasks", isCurrent: false, isLit: false, dot: false)
         }
-        .menuStyle(.borderlessButton)
+        // `.button` with a plain button style draws the label exactly as the
+        // other rows do. `.borderlessButton` drew its own pop-up instead: half
+        // the rows' height, a smaller icon, off-centre in the rail.
+        .menuStyle(.button)
+        .buttonStyle(.plain)
         .menuIndicator(.hidden)
         .accessibilityLabel("Genres")
     }
@@ -188,7 +213,7 @@ struct PillSidebar: View {
     private func label(_ title: String, icon: String, isCurrent: Bool, isLit: Bool, dot: Bool) -> some View {
         HStack(spacing: 10) {
             Image(systemName: icon)
-                .font(.system(size: 15, weight: isCurrent ? .semibold : .regular))
+                .font(Theme.Font.sidebarIcon(current: isCurrent))
                 .frame(width: 44, height: 36)
                 .overlay(alignment: .topTrailing) {
                     if dot {
@@ -197,7 +222,7 @@ struct PillSidebar: View {
                 }
             if isOpen {
                 Text(title)
-                    .font(.system(size: 14, weight: isCurrent ? .semibold : .medium))
+                    .font(Theme.Font.pill(current: isCurrent))
                     .lineLimit(1)
                     .truncationMode(.tail)
                 Spacer(minLength: 0)
@@ -216,7 +241,7 @@ struct PillSidebar: View {
     private func draw() async {
         guard let entry = try? await app.repository?.randomPlayable() else {
             pick = nil
-            app.report("Nothing left to shuffle — everything is watched.")
+            app.report("Nothing left to shuffle. Everything is watched.")
             return
         }
         if Preference.shufflePlaysAtOnce.value { app.nowPlayingItemId = entry.id } else { pick = entry }

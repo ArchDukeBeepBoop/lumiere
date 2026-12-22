@@ -21,16 +21,15 @@ struct ServerMetadataCard: View {
     var body: some View {
         SettingsCard(
             title: "Server Metadata",
-            icon: "sparkle.magnifyingglass",
+            icon: "text.magnifyingglass",
             subtitle: "Naming what the server finds on disk",
             accessory: { accessory }
         ) {
             SettingsNote(
-                "The server scans your media folders itself, so it catalogues files "
-              + "nothing had indexed. A file found that way has no synopsis and no "
-              + "artwork until it is looked up — this runs that lookup on the server, "
-              + "with a key of its own, so it works whether or not this app is open."
+                "The server looks up descriptions and artwork for files it finds on its own, whether or not Lumiere is open."
             )
+
+            PosterPreferenceRow(app: app)
 
             if let status {
                 readout(status)

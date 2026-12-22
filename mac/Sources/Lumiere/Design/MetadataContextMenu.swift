@@ -10,6 +10,8 @@ import LumiereKit
 struct MetadataActions {
     let itemId: String
     let title: String
+    /// "Poster from AniList", shown above the artwork commands. See `PosterSource`.
+    var posterLabel: String?
     /// Re-scrapes on the server. Optional like its neighbours, because a surface
     /// that has only the repository and no `AppModel` — the folder browser, which
     /// the shell builds without one — can still offer the commands it *can* honour
@@ -83,11 +85,14 @@ struct MetadataActions {
     /// all — an un-scraped clip has nothing for a provider to have matched.
     var generateThumbnail: (() -> Void)?
     var deleteCollection: (() -> Void)?
+    /// Downloaded only: the saved copy goes to the Trash. See `DownloadManager`.
+    var removeDownload: (() async -> Void)?
     /// Out of the library, file untouched, restorable from Settings. Nil where
     /// the owner has switched removal off — see `Preference.allowsRemoval`.
     var removeFromLibrary: (() async -> Void)?
     /// To the Trash. Nil under the same switch. Confirmed, always.
     var deleteToTrash: (() async -> Void)?
+    var showDetails: (() -> Void)?, showDetailsLabel = "Show Details", moveTo: (() -> Void)?  // See FolderCommands.
 }
 
 struct MetadataContextMenu: ViewModifier {
@@ -133,6 +138,7 @@ struct MetadataContextMenu: ViewModifier {
             }
             Divider()
         }
+        FolderCommands(actions: actions)
         if let playNext = actions.playNext, let addToQueue = actions.addToQueue {
             Button("Play Next") { playNext() }
             Button("Add to Queue") { addToQueue() }
@@ -185,6 +191,9 @@ struct MetadataContextMenu: ViewModifier {
             || actions.identify != nil || actions.addToCollection != nil {
             Divider()
         }
+        if let posterLabel = actions.posterLabel {
+            Text(posterLabel)
+        }
         if let refresh = actions.refresh {
             Button("Refresh Metadata") {
                 Task { await refresh(false) }
@@ -233,6 +242,10 @@ struct MetadataContextMenu: ViewModifier {
                 deleteCollection()
             }
         }
+        if let removeDownload = actions.removeDownload {
+            Divider()
+            Button("Remove Download") { Task { await removeDownload() } }
+        }
         // Two words for two acts: Remove keeps the file, Delete trashes it.
         // Both ask first — see RemovalConfirmations.
         if actions.removeFromLibrary != nil || actions.deleteToTrash != nil {
@@ -270,9 +283,7 @@ private struct ReplaceConfirmation: ViewModifier {
                 }
                 Button("Cancel", role: .cancel) {}
             } message: {
-                Text("Re-scrapes from your server's providers and overwrites what "
-                   + "is there now, including titles, synopses and posters you "
-                   + "corrected by hand. Locked fields are kept.")
+                Text("Looks it up again and replaces titles, synopses and posters, including your own edits. Locked fields are kept.")
             }
         } else {
             content

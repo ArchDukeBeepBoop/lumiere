@@ -23,6 +23,29 @@ public enum Preference {
     public static let typeAwareCardLines = Key("typeAwareCardLines", default: true)
     /// Season 0 under a rule, called Extras, rather than a peer of Season 1.
     public static let separatesExtras = Key("separatesExtras", default: true)
+    /// Each episode's synopsis under its still, as the TV app lays it out, and
+    /// the show's own synopsis on the backdrop. Off: the backdrop describes the
+    /// selected episode and the stills carry no text.
+    public static let synopsisUnderStills = Key("synopsisUnderStills", default: true)
+    /// The music MiniPlayer above every other window, as Apple Music's
+    /// Float on Top. Off, as there.
+    public static let miniPlayerFloats = Key("miniPlayerFloats", default: false)
+    /// Frames paced to the display and lightly interpolated, so a 24 fps film
+    /// does not judder on a 60 Hz screen — VLC's and mpv's smooth playback.
+    /// Off: frames shown as the file times them.
+    ///
+    /// Off by default. It shipped on and the Director found it worse than the
+    /// plain timing on this Mac (2026-11-12), so it is a thing to opt into.
+    public static let smoothMotion = Key("smoothMotion", default: false)
+    /// mpv draws with Metal. Off, and not offered in Settings: this mpv (0.41)
+    /// ignores `wid` under its Metal output and opens a window of its own, so the
+    /// film showed twice, the second at mpv's size (2026-12-02). Moving mpv's view
+    /// into the player was tried and left it drawing at the hidden window's size,
+    /// then stalled on the next file. Kept for an mpv that embeds; see `MPVHostView`.
+    public static let metalVideo = Key("metalVideo", default: false)
+    /// mpv's picture drawn by Core Animation on its own queue (`MPVLayerView`);
+    /// off draws on the main thread as before (`MPVVideoView`). On since 2026-12-04.
+    public static let videoOffMain = Key("videoOffMain", default: true)
     /// The one-line reason under the hero's title. See `SpotlightReason`.
     public static let explainsSpotlight = Key("explainsSpotlight", default: true)
     /// Loose videos — files the scanner could not place as a film or an
@@ -51,8 +74,8 @@ public enum Preference {
     /// Top 10 rows ranked as the TV draws them: larger posters, each beside
     /// its number. Off, they are plain poster rows. See `RankedCard`.
     public static let ranksTopTen = Key("ranksTopTen", default: true)
-    /// Songs played through to the end count as played on the server, which
-    /// is what ranks Top 10 Artists. See `MusicPlayerModel.onTrackFinished`.
+    /// Songs listened to count as played on the server, which is what ranks
+    /// Music's Top 10s. See `MusicPlayRule`.
     public static let countsMusicPlays = Key("countsMusicPlays", default: true)
     /// mpv plays every file, even those AVFoundation could. Off, AVFoundation
     /// takes what it can open and mpv the rest. See `PlaybackPlanner.Options`.
@@ -85,6 +108,8 @@ public enum Preference {
     public static let seekStepSeconds = IntKey("seekStepSeconds", default: 10)
     /// Seconds for a shifted arrow key.
     public static let seekLongStepSeconds = IntKey("seekLongStepSeconds", default: 60)
+    /// Seconds for the skip buttons — 5, 10 or 15. See `SkipInterval`.
+    public static let skipSeconds = IntKey("skipSeconds", default: 15)
     /// Open a file straight from disk when the server's copy is on a volume
     /// this machine can read, instead of streaming it back over HTTP. See
     /// `DiskPlayback`.
@@ -102,8 +127,18 @@ public enum Preference {
     /// Minutes in the background before the room closes itself: 0 as soon as
     /// Lumiere is left, -1 never.
     public static let roomLockMinutes = IntKey("roomLockMinutes", default: 0)
+    /// The room closes, and what plays in it stops, when the Mac sleeps or locks.
+    public static let roomClosesOnLock = Key("roomClosesOnLock", default: true)
+    /// Days a half-watched title stays in the room's Continue Watching before it
+    /// moves to "Left a while ago". 0 keeps everything in Continue Watching.
+    public static let roomStaleDays = IntKey("roomStaleDays", default: 30)
     /// The room's own darker, unaccented palette.
     public static let roomUsesOwnTheme = Key("roomUsesOwnTheme", default: true)
+    /// That palette warm and a shade darker; off, the cool grey it always was.
+    public static let roomThemeWarm = Key("roomThemeWarm", default: true)
+    /// Covers in private libraries dimmed until pointed at — the gentler step
+    /// below `roomBlursCovers`, which wins when both are on.
+    public static let roomDimsCovers = Key("roomDimsCovers", default: true)
     /// The window is kept out of screenshots and screen sharing in the room.
     public static let roomBlocksCapture = Key("roomBlocksCapture", default: true)
     /// Private libraries are looked up on the movie database. Off: named from
@@ -111,7 +146,8 @@ public enum Preference {
     public static let looksUpPrivateLibraries = Key("looksUpPrivateLibraries", default: false)
     /// Covers in private libraries are blurred until pointed at.
     /// The spotlight across the top of Home. Each room has its own copy of
-    /// this, as of every setting — see `RoomPreferences`.
+    /// this, as of every setting `RoomPreferences.keys` lists. A new setting
+    /// goes there or in `RoomPreferences.sharedKeys`; a test fails until it does.
     public static let homeShowsBackdrop = Key("homeShowsBackdrop", default: true)
     /// At the credits, the picture steps into a corner and the next episode
     /// takes the screen. Off: the small Next offer only.
@@ -122,9 +158,26 @@ public enum Preference {
     /// Home's background taking the artwork of the title pointed at. Off: Home
     /// keeps its own plain background.
     public static let homeFollowsHover = Key("homeFollowsHover", default: false)
+    /// Some of Home's shelves as wide cards, not every one a row of posters.
+    /// See `HomeShelfShapes`.
+    public static let homeVariedShelves = Key("homeVariedShelves", default: true)
+    /// The curator's one-line notes on Home (IDENTITY.md §4). Never in the room.
+    public static let curatorNotes = Key("curatorNotes", default: true)
+    /// The programme's small uppercase labels over Home's rows. See `ProgrammeLabel`.
+    public static let programmeLabels = Key("programmeLabels", default: true)
+    public static let houseLights = Key("houseLights", default: true) // See `HouseLights`.
     /// Minutes idle on Home before the backdrops take over. Zero is never.
     public static let screensaverMinutes = IntKey("screensaverMinutes", default: 5)
     public static let roomBlursCovers = Key("roomBlursCovers", default: true)
+    /// The room's look. See `RoomLook`.
+    public static let roomLook = StringKey("roomLook", default: RoomLook.discreet.rawValue)
+    /// In the room's own look, poster titles stay hidden until pointed at.
+    public static let roomHidesTitles = Key("roomHidesTitles", default: true)
+    /// While the room is open, ⌃⌘H hides it from any app, not only Lumiere.
+    public static let roomGlobalHideKey = Key("roomGlobalHideKey", default: true)
+    /// While the room is open, Control Center and the media keys show "Lumiere"
+    /// with no picture instead of the title playing. See `RoomLook.masksNowPlaying`.
+    public static let roomMasksNowPlaying = Key("roomMasksNowPlaying", default: true)
     /// In the room's dark theme, a title page glows at its edges with the
     /// title's own colours, as visionOS lights a room from the film.
     public static let roomAmbientGlow = Key("roomAmbientGlow", default: true)

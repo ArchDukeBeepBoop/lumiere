@@ -88,7 +88,8 @@ fun PlayerScreen(state: AppState, id: String, startSeconds: Double?) {
     var burnRefused by remember(id) { mutableStateOf(false) }
     var resumeAfterRebuild by remember(id) { mutableStateOf<Double?>(null) }
     val player = remember(id, burnRefused) {
-        Playback.build(context, server, view.subtitleView!!, prefs.burnsInSubtitles && !Theater.enabled && !burnRefused, styled = !Theater.enabled).also { view.player = it }
+        val mode = Playback.subtitleMode(prefs.burnsInSubtitles, Theater.enabled, burnRefused)
+        Playback.build(context, server, view.subtitleView!!, mode.burnIn, mode.styled).also { view.player = it }
     }
     val clock = remember(player) { Clock(player) }
     // On the Quest the picture goes to the room's own screen (Theater), and its captions under it.
@@ -247,10 +248,10 @@ fun PlayerScreen(state: AppState, id: String, startSeconds: Double?) {
                 reporter.itemId = found.id
                 val anime = prefs.animeJapanese &&
                     state.views.firstOrNull { it.id == found.libraryId }?.name?.contains("anime", ignoreCase = true) == true
-                Playback.applyTrackPrefs(player, prefs.subtitlesOn, anime, found.seriesId?.let { prefs.tracksFor(it) }, prefs.subtitleLanguage)
+                Playback.applyTrackPrefs(player, prefs.subtitlesOn, anime, prefs.tracksFor(app.lumiere.android.tv.Languages.key(found)), prefs.subtitleLanguage)
                 val resumeAt = resumeAfterRebuild ?: startSeconds ?: (found.positionTicks / 10_000_000.0)
                 val video = found.streams.firstOrNull { it.type == "Video" }
-                val audio = Compatibility.chooseAudio(found, anime, found.seriesId?.let { prefs.tracksFor(it)?.first })
+                val audio = Compatibility.chooseAudio(found, anime, prefs.tracksFor(app.lumiere.android.tv.Languages.key(found))?.first)
                 Diagnostics.note("play ${found.type}: video ${video?.codec} ${video?.width}x${video?.height} " +
                     "${video?.bitDepth ?: 8}-bit, audio ${audio?.codec}, ${found.streams.count { it.type == "Subtitle" }} subtitle tracks" +
                     if (local != null) ", from a download" else "")
@@ -310,7 +311,7 @@ fun PlayerScreen(state: AppState, id: String, startSeconds: Double?) {
             override fun onTracksChanged(tracks: androidx.media3.common.Tracks) {
                 if (tracks.groups.isEmpty()) return
                 player.removeListener(this)
-                applyRemembered(player, prefs, item?.seriesId)
+                applyRemembered(player, prefs, item?.let(app.lumiere.android.tv.Languages::key))
                 // "Signs & Songs" chosen by the player's own preference: the full track of its language instead.
                 val text = trackChoices(player, androidx.media3.common.C.TRACK_TYPE_TEXT)
                 SubtitlePick.better(text, text.firstOrNull { it.selected }, { it.label }, { it.language })
@@ -327,9 +328,7 @@ fun PlayerScreen(state: AppState, id: String, startSeconds: Double?) {
                 // The Mac gone mid-film: wait for it, then carry on from the same moment.
                 // Only a lost connection waits: a refusal (401, 404) answered while the server is up
                 // would otherwise retry for ever with nothing said.
-                val lost = e.errorCode == androidx.media3.common.PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED ||
-                    e.errorCode == androidx.media3.common.PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT ||
-                    e.errorCode == androidx.media3.common.PlaybackException.ERROR_CODE_IO_UNSPECIFIED
+                val lost = Playback.connectionLost(e.errorCode)
                 if (isTv && lost) {
                     val at = clock.now()
                     reconnecting = true
@@ -454,12 +453,18 @@ fun PlayerScreen(state: AppState, id: String, startSeconds: Double?) {
         // On the Quest, the window shows near your hands only while the player's controls are up.
         if (inTheater) androidx.compose.runtime.SideEffect {
             Theater.clock = clock
+            Theater.info = item?.let { i -> Theater.Info(
+                if (i.isEpisode) i.seriesName ?: i.name else i.name,
+                listOfNotNull(i.takeIf { it.isEpisode }?.let { e -> listOfNotNull(e.episodeLabel, e.name).joinToString(" · ") }, i.year?.toString(), i.officialRating,
+                    i.runtimeTicks?.let { val m = it / 10_000_000 / 60; if (m >= 60) "${m / 60}h ${m % 60}m" else "${m}m" },
+                    i.genres.take(3).joinToString(", ").ifEmpty { null }).joinToString("  ·  "),
+                i.overview, i.chapters, app.lumiere.android.ui.imageFor(i, server, app.lumiere.android.ui.CardShape.Wide, 640)) }
             Theater.open = { k -> if (k == "Episodes") showEpisodes = true else popover = k }
             // The same menus as the popover's, for the room's own (no sheet: the window stays away).
             Theater.entries = { kind ->
                 when (kind) {
-                    "Subtitles" -> subtitleEntries(player, prefs, item?.seriesId, onMore = null)
-                    "Audio" -> audioEntries(player, prefs, item?.seriesId)
+                    "Subtitles" -> subtitleEntries(player, prefs, item?.let(app.lumiere.android.tv.Languages::key), onMore = null)
+                    "Audio" -> audioEntries(player, prefs, item?.let(app.lumiere.android.tv.Languages::key))
                     else -> moreEntries(player, prefs, { speedPct }, { v -> speedPct = v; player.setPlaybackSpeed(v / 100f) }, null) +
                         Theater.menu?.invoke().orEmpty()
                 }
@@ -481,8 +486,8 @@ fun PlayerScreen(state: AppState, id: String, startSeconds: Double?) {
         popover?.let { kind ->
             TvPopover(kind, PopoverEnd, onLevel = { popoverLevel = it }, entries = {
                 when (kind) {
-                    "Subtitles" -> subtitleEntries(player, prefs, item?.seriesId, onMore = { showTracks = true })
-                    "Audio" -> audioEntries(player, prefs, item?.seriesId)
+                    "Subtitles" -> subtitleEntries(player, prefs, item?.let(app.lumiere.android.tv.Languages::key), onMore = { showTracks = true })
+                    "Audio" -> audioEntries(player, prefs, item?.let(app.lumiere.android.tv.Languages::key))
                     else -> moreEntries(player, prefs, { speedPct }, { v -> speedPct = v; player.setPlaybackSpeed(v / 100f) }, null) +
                         (if (inTheater) Theater.menu?.invoke().orEmpty() else emptyList())
                 }
@@ -501,7 +506,7 @@ fun PlayerScreen(state: AppState, id: String, startSeconds: Double?) {
             val externals = cur.streams.count { it.type == "Subtitle" && it.isExternal }
             // A subtitle fetched or refitted is a new file: the title restarts where it was to load it.
             fun reload() { val at = clock.now(); state.pop(); state.push(Screen.Player(cur.id, at)) }
-            TrackSheet(player, prefs, cur.seriesId, subNote,
+            TrackSheet(player, prefs, app.lumiere.android.tv.Languages.key(cur), subNote,
                 onFind = if (cur.streams.none { it.type == "Subtitle" }) ({
                     subNote = "Looking…"
                     scope.launch {
@@ -538,8 +543,8 @@ fun PlayerScreen(state: AppState, id: String, startSeconds: Double?) {
             // More Like This under the choice, as Apple ends a film.
             LaunchedEffect(item?.id) {
                 val cur = item ?: return@LaunchedEffect
-                val found: List<app.lumiere.android.api.Item> = runCatching { server.similar(session.userId, cur.id) }.getOrDefault(emptyList())
-                moreLikeThis = found.take(6)
+                // Through the one privacy rule: a public film's end must not offer the private room's titles.
+                moreLikeThis = state.visible(runCatching { server.similar(session.userId, cur.id) }.getOrDefault(emptyList())).take(6)
             }
             if (moreLikeThis.isNotEmpty()) Column(Modifier.align(Alignment.BottomStart).padding(start = 56.dp, bottom = 28.dp)) {
                 Text("More Like This", style = app.lumiere.android.ui.TvType.row)

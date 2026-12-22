@@ -23,14 +23,16 @@ extension DetailModel {
     /// Fetches this collection's members and the library names needed to group
     /// them automatically, then computes shelves.
     func loadCollectionItems() async {
-        collectionItems = (try? await repository.collectionItems(collectionId: itemId)) ?? []
+        // A failed read keeps what is shown: no answer is not nothing.
+        if let fresh = try? await repository.collectionItems(collectionId: itemId) { collectionItems = fresh }
         shelfLabelOverrides = (try? await repository.shelfLabels(collectionId: itemId)) ?? [:]
+        if let layout = try? await repository.collectionLayout(collectionId: itemId) {
+            serverShelves = ServerShelves(layout.Shelves ?? [])
+            isRanked = layout.Ranked ?? false
+        }
         collectionRanks = (try? await repository.collectionRanks(collectionId: itemId)) ?? [:]
-        // A collection never given an order takes the default from Settings.
-        let chosen = UserDefaults.standard.string(forKey: Self.sortKey(itemId))
-            ?? Preference.collectionDefaultOrder.value
-        if let stored = Optional(chosen),
-           let sort = CollectionOrder(rawValue: stored), sort != collectionSort {
+        let sort = CollectionOrder.chosen(for: itemId, ranked: isRanked)
+        if sort != collectionSort {
             // Assigned through the backing store, not the property: the observer on
             // `collectionSort` would re-save what was just read and, worse, seed a
             // personal order from a list that has not been arranged yet.
@@ -114,11 +116,12 @@ extension DetailModel {
         await moveInCollection(memberId: memberId, toPosition: index + 1 + delta)
     }
 
-    /// Forgets the personal arrangement and falls back to release order.
+    /// Forgets the personal arrangement and goes back to the default order.
     func clearPersonalOrder() async {
         try? await repository.clearCollectionOrder(collectionId: itemId)
         collectionRanks = [:]
-        collectionSort = .releaseDate
+        UserDefaults.standard.removeObject(forKey: Self.sortKey(itemId))
+        storedSort = CollectionOrder.chosen(for: itemId, ranked: isRanked)
     }
 
     /// The 1-based position of a member in its own row, for the prompt's default.
@@ -187,14 +190,16 @@ extension DetailModel {
         for entry in CollectionOrder.sorted(
             collectionItems, by: collectionSort, ranks: collectionRanks
         ) {
-            let label = shelfLabelOverrides[entry.id] ?? Self.automaticLabel(for: entry)
+            let label = shelfLabelOverrides[entry.id] ?? serverShelves.label(for: entry.id)
+                ?? Self.automaticLabel(for: entry)
             if groups[label] == nil { order.append(label) }
             groups[label, default: []].append(entry)
         }
 
         collectionShelves = order
             .sorted { left, right in
-                let leftRank = Self.shelfRank(left), rightRank = Self.shelfRank(right)
+                let leftRank = serverShelves.rank(left) ?? Self.shelfRank(left)
+                let rightRank = serverShelves.rank(right) ?? Self.shelfRank(right)
                 // Hand-named rows keep their arrival order after the automatic ones,
                 // since a label someone typed has an intent no ranking can guess.
                 return leftRank == rightRank
@@ -239,6 +244,15 @@ extension DetailModel {
     /// this title, which is cheap on a library with forty collections and not
     /// worth blocking the page for.
     func loadFranchise() async {
-        franchise = try? await repository.franchise(for: itemId)
+        // Not shown as an error — the page loaded — but logged: an empty strip,
+        // Seasons row and Related head look identical whether there is no
+        // franchise or the question failed.
+        do {
+            franchise = try await repository.franchise(for: itemId)
+            if franchise == nil { Diagnostics.log("[franchise] \(itemId): none") }
+        } catch {
+            franchise = nil
+            Diagnostics.log("[franchise] \(itemId): \(error)")
+        }
     }
 }

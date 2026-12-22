@@ -31,11 +31,14 @@ checks = [
     ("Collection changes",       r"msg=\"container: "),
     ("Collection members found", r"memberships recovered from Jellyfin"),
     ("Collections filled",       r"filled from film series"),
+    ("Slow requests",            r"msg=\"slow request\""),
+    ("Background panics",        r"background work panicked"),
     ("Errors",                   r"level=ERROR"),
 ]
 counts = {name: 0 for name, _ in checks}
 last_error = ""
 repairs = []
+slow = {}
 for line in sys.stdin:
     m = re.match(r"time=(\S+)", line)
     if not m or m.group(1)[:19] < since:
@@ -45,17 +48,26 @@ for line in sys.stdin:
             counts[name] += 1
             if name == "Errors":
                 last_error = line.strip()[:160]
+            if name == "Slow requests":
+                r = re.search(r"route=(\S+).*ms=(\d+)", line)
+                if r:
+                    n, worst = slow.get(r.group(1), (0, 0))
+                    slow[r.group(1)] = (n + 1, max(worst, int(r.group(2))))
             if name == "Repairs made":
                 what = re.search(r"msg=\"repair: ([^\"]+)\"(.*)", line)
                 if what:
                     repairs.append(what.group(1) + " " + what.group(2).strip()[:60])
 for name, _ in checks:
-    flag = "  !" if counts[name] and any(w in name for w in ("FAILED", "failed", "shrank", "Errors")) else "   "
+    flag = "  !" if counts[name] and any(w in name for w in ("FAILED", "failed", "shrank", "Errors", "panics")) else "   "
     print(f"{flag} {name}: {counts[name]}")
 if last_error:
     print("    last error:", last_error)
 for r in repairs[-8:]:
     print("    repair:", r)
+if slow:
+    print("    slowest routes (over 500 ms):")
+    for route, (n, worst) in sorted(slow.items(), key=lambda kv: -kv[1][1])[:5]:
+        print(f"      {worst:>6} ms worst, {n:>3}x  {route}")
 ' "$SINCE"
 fi
 

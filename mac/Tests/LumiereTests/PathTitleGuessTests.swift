@@ -5,7 +5,7 @@ import LumiereKit
 /// Seeding Identify from the folder rather than from the scrape that is wrong.
 ///
 /// Every path below is a real shape from this library — the same ones
-/// `FilenameEpisodeRepair` and `FilenameFranchise` were written against — because
+/// `FilenameEpisodeRepair` was written against — because
 /// the only thing that makes a cleaning rule right is the folder it was learned
 /// from.
 @MainActor

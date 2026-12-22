@@ -156,8 +156,6 @@ final class PlayerModel {
     /// follows for every field it cannot fill.
     var bufferedSeconds: Double?
     var chapters: [Chapter] = []
-    var trickplay: TrickplayInfo?
-    var trickplayWidth: Int?
 
     /// Labelled intro/outro stretches, when the server has a plugin that provides
     /// them. Empty is the ordinary case, not a failure.
@@ -211,6 +209,8 @@ final class PlayerModel {
     var playSessionId: String?
     var lastReportedAt: Double = -.infinity
     var didStart = false
+    /// The player was closed. A load still in flight must not play. See SessionClose.
+    var isClosed = false
     var didTick = false
 
     /// Jellyfin's own web client reports every ten seconds. Matching it keeps the

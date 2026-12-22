@@ -41,41 +41,6 @@ public extension LibraryRepository {
         try await serverChildrenPage(parentId: parentId, limit: limit).entries
     }
 
-    /// What sits inside a music row when it is opened: an album's tracks, or an
-    /// artist's albums.
-    ///
-    /// Artists need their own call because they are not parents of anything — an
-    /// artist is derived from track tags, so "their" albums are the ones credited to
-    /// them rather than filed under them.
-    func musicChildren(of entry: LibraryEntry) async throws -> [LibraryEntry] {
-        guard entry.item.itemType == .musicArtist else {
-            return try await serverChildren(parentId: entry.id)
-        }
-        let fetched = try await client.artistAlbums(artistId: entry.id)
-        try await cache(items: fetched)
-        return try await entriesById(fetched.map(\.id))
-    }
-
-    /// Everything of a given type anywhere under `parentId`, fetched live.
-    ///
-    /// What lets a music library be read by album or by artist rather than only as
-    /// the folder tree it happens to sit in: a recursive typed query returns every
-    /// album across every artist in one call, which is the view someone actually
-    /// wants when they think "my albums".
-    func serverItems(
-        parentId: String,
-        types: [JellyfinItem.ItemType],
-        sortBy: [String] = ["SortName"],
-        limit: Int = 2_000
-    ) async throws -> [LibraryEntry] {
-        // Artists are the exception: they are derived from track tags rather than
-        // stored as children, so only `/Artists` returns them and `/Items` answers
-        // with nothing at all.
-        try await serverItemsPage(
-            parentId: parentId, types: types, sortBy: sortBy, limit: limit
-        ).entries
-    }
-
     /// Every collection in the library, for pickers that need to list them all
     /// rather than show one. Local: collections themselves sync like any other
     /// top-level item, only their membership does not.
@@ -174,6 +139,12 @@ public extension LibraryRepository {
     }
 
     // MARK: - Shelf labels
+
+    /// The rows the server keeps in this collection, live. Throws on no answer,
+    /// which the page keeps apart from "no rows".
+    func collectionLayout(collectionId: String) async throws -> CollectionLayout {
+        try await client.collectionShelves(collectionId)
+    }
 
     /// Every manual shelf override in this collection, keyed by item.
     func shelfLabels(collectionId: String) async throws -> [String: String] {

@@ -30,8 +30,9 @@ struct HeroBackdrop: View {
 
     @Environment(\.displayScale) private var scale
     @Environment(\.folderLibraryIds) private var folderLibraryIds
-    @AppStorage("titleStyle") private var titleStyle: TitleStyle = .metadataTitle
     @State private var isHoveringResume = false
+    /// Pointing anywhere on the hero shows a held-back private picture. See `CoverHoldBack`.
+    @State private var isHoveringPicture = false
 
     /// The backdrop at its own 16:9, within reason: floored so a narrow window
     /// still has room for the title block, capped so the shelves under it are not
@@ -47,19 +48,10 @@ struct HeroBackdrop: View {
     /// than the series backdrop". The detail page has always derived its height
     /// from its own width, and this now does the same, so the two agree.
     var body: some View {
+        // The same frame as the room Home holds for the banner while its titles
+        // are chosen, so the one replaces the other without moving the page.
         Color.clear
-            .aspectRatio(Theme.Art.backdropAspect, contentMode: .fit)
-            .frame(
-                minHeight: Theme.Art.heroHeight, maxHeight: Theme.Art.heroHeightMax
-            )
-            // The aspect box sets the *height* and nothing else. Once the window is
-            // wider than 16:9 of the height cap — which is exactly what hiding the
-            // sidebar does — a fitted box is narrower than the window, and the hero
-            // was being drawn inside it: a band of artwork with bare page beside it.
-            // Taking the full width back here, before the overlay, keeps the picture
-            // full-bleed at any window size while the height still follows the
-            // artwork's own shape.
-            .frame(maxWidth: .infinity)
+            .heroBackdropFrame()
             .overlay { content }
     }
 
@@ -96,6 +88,10 @@ struct HeroBackdrop: View {
                     carriesText: true
                 )
                 .frame(width: geometry.size.width, height: geometry.size.height)
+                // The hero is the biggest picture on screen, so it is held back
+                // like every private cover: dimmed or blurred until pointed at.
+                // It was drawn at full strength in the room (2026-12-14).
+                .coverHeldBack(libraryId: entry.item.libraryId, isHovering: isHoveringPicture)
                 .clipped()
                 // Over the picture and under `details`, which is the only order that
                 // works: the title block has to be read against it, not through it.
@@ -103,6 +99,7 @@ struct HeroBackdrop: View {
 
                 details
             }
+            .onHover { isHoveringPicture = $0 }
         }
     }
 
@@ -115,6 +112,7 @@ struct HeroBackdrop: View {
     /// window, not enough to eat into the composition.
     private var details: some View {
         VStack(alignment: .leading, spacing: Theme.Space.md) {
+            if Preference.programmeLabels.value { ProgrammeEyebrow(text: ProgrammeLabel.tonight, onArtwork: true) }
             title
             metadataLine
 
@@ -130,14 +128,11 @@ struct HeroBackdrop: View {
             // the thing is; this says why you are being shown it, and they are
             // different kinds of sentence — running them together as one grey
             // paragraph is how the reason stops being read.
+            // In the curator's voice (IDENTITY.md §4): a sentence, not a badge.
             if let reason {
-                HStack(spacing: Theme.Space.xs) {
-                    Image(systemName: "sparkle")
-                        .font(Theme.Glyph.sm(.semibold))
-                    Text(reason)
-                        .font(Theme.Font.cardTitleLarge)
-                        .lineLimit(1)
-                }
+                Text(reason.hasSuffix(".") ? reason : reason + ".")
+                    .font(Theme.Font.voiceHero)
+                    .lineLimit(1)
                 .foregroundStyle(Theme.Palette.onArtworkText)
                 .shadow(color: .black.opacity(0.6), radius: 4, y: 1)
                 .padding(.bottom, 2)
@@ -185,12 +180,14 @@ struct HeroBackdrop: View {
                 )
         } else {
             // The series for an episode, the filename for a loose file in a folder
-            // library, the metadata name otherwise. See `FolderTitle`.
-            Text(entry.item.seriesName
-                 ?? FolderTitle.title(
-                     for: entry, style: titleStyle, folderLibraryIds: folderLibraryIds
-                 ))
-                .font(Theme.Font.hero)
+            // library, the metadata title otherwise — never the filename style's
+            // "Name (Year)", whose year the line below already shows. See `HeroTitle`.
+            // The marquee: the one title this screen is about (IDENTITY.md §3).
+            Text(HeroTitle.title(for: entry, folderLibraryIds: folderLibraryIds))
+                .font(Theme.Font.marqueeHero)
+                .textCase(.uppercase)
+                .tracking(1)
+                .minimumScaleFactor(0.6)
                 .foregroundStyle(Theme.Palette.onArtworkText)
                 // A heavier shadow than the lines below it: the title is set large
                 // enough to cross several parts of a frame at once, so it meets
@@ -225,7 +222,9 @@ struct HeroBackdrop: View {
 
     private var metadataLine: some View {
         Text(metadataParts.joined(separator: " · "))
-            .font(Theme.Font.body)
+            .font(Theme.Font.programmeLabel)
+            .textCase(.uppercase)
+            .tracking(1)
             // See the synopsis above: page colours on a photograph.
             .foregroundStyle(Theme.Palette.onArtworkTextMuted)
             .shadow(color: .black.opacity(0.55), radius: 4, y: 1)

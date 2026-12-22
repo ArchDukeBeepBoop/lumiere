@@ -35,11 +35,18 @@ extension ServerBrowserView {
                           + "needs the server awake."
                 ))
             }
+        } else if isMusicPage {
+            musicPage
         } else if showsScopePicker, scope == .genres {
             // Genres as artwork cards, each pictured by one of its albums.
             MusicGenreGrid(repository: repository, libraryId: libraryId, serverURL: serverURL,
                            pipeline: pipeline,
                            onOpen: { path.append((id: $0.name, name: $0.name, kind: .musicGenre)) })
+        } else if entries.isEmpty, !appliedFilter.isEmpty {
+            EmptyStateView(reason: .empty(
+                icon: "magnifyingglass", title: "Nothing matches",
+                detail: "No \(scope.title.lowercased()) here have “\(appliedFilter)” in their name."
+            ))
         } else if entries.isEmpty {
             EmptyStateView(reason: .empty(
                 icon: "music.note.list",
@@ -50,19 +57,12 @@ extension ServerBrowserView {
         } else if usesTileGrid {
             // Albums and artists are recognised by their covers, so they get a wall
             // of square tiles rather than a column of names.
-            MusicTileGrid(
-                entries: entries,
-                pipeline: pipeline,
-                serverURL: serverURL,
-                loadChildren: { entry in
-                    (try? await repository.musicChildren(of: entry)) ?? []
-                },
-                onPlayAudio: { tracks, index in onPlayAudio?(tracks, index) },
-                onOpen: { entry in path.append((id: entry.item.id, name: entry.item.name, kind: entry.item.itemType)) },
-                onReachedEnd: { entry in await loadMoreIfNeeded(currentItem: entry) },
-                header: artistHeader ?? topArtistsHeader,
-                menu: { entry in musicMenu(for: entry) }
-            )
+            MusicTileGrid(entries: entries, context: musicContext,
+                          onReachedEnd: { await loadMoreIfNeeded(currentItem: $0) }) {
+                if appliedFilter.isEmpty {
+                    if scope == .albums { TopAlbumsRow(context: musicContext) } else { TopArtistsRow(context: musicContext) }
+                }
+            }
         } else {
             // A reader wraps the list so the alphabet rail has something to scroll.
             ScrollViewReader { proxy in
@@ -120,57 +120,5 @@ extension ServerBrowserView {
                 }
             }
         }
-    }
-
-    /// The artist header, when this page is an artist's.
-    ///
-    /// `AnyView` because it is handed to the grid as an optional slot, and an
-    /// optional `some View` is not a thing Swift will express. One erasure at the
-    /// boundary is cheaper than a generic parameter threaded through the grid for
-    /// the one caller that uses it.
-    /// Top 10 Artists over the library's own wall of albums or artists.
-    private var topArtistsHeader: AnyView? {
-        guard showsScopePicker, scope == .albums || scope == .artists else { return nil }
-        return AnyView(
-            TopArtistsRow(repository: repository, libraryId: libraryId, serverURL: serverURL,
-                          pipeline: pipeline,
-                          onOpen: { path.append((id: $0.id, name: $0.name, kind: .musicArtist)) })
-        )
-    }
-
-    private var artistHeader: AnyView? {
-        guard let artist = currentArtist else { return nil }
-        return AnyView(
-            ArtistHeader(
-                artistId: artist.id,
-                name: artist.name,
-                serverURL: serverURL,
-                pipeline: pipeline,
-                albumCount: entries.filter { $0.item.itemType == .musicAlbum }.count,
-                loadTracks: {
-                    // Every track under the artist, in album order, which is what
-                    // "play this artist" should hand the queue.
-                    let page = try? await repository.serverItemsPage(
-                        parentId: artist.id, types: [.audio],
-                        sortBy: ["Album", "ParentIndexNumber", "IndexNumber"],
-                        limit: 500
-                    )
-                    return page?.entries ?? []
-                },
-                onPlay: { tracks, shuffled in
-                    // Through the same entry point a track row uses, so the queue is
-                    // built one way. Shuffle is the model's, not a pre-shuffled
-                    // array — otherwise turning it off later would not restore the
-                    // album order it was given.
-                    onPlayAudio?(tracks, 0)
-                    // The model's own shuffle, not a pre-shuffled array: it keeps
-                    // the album order as `originalQueue`, so turning shuffle off
-                    // later restores it rather than leaving a scrambled queue.
-                    if shuffled, let music = app?.music, !music.isShuffled {
-                        music.toggleShuffle()
-                    }
-                }
-            )
-        )
     }
 }

@@ -25,7 +25,9 @@ struct SettingsResettable: ViewModifier {
                             .font(Theme.Font.caption)
                     }
                     .padding(.top, Theme.Space.lg)
-                    .padding(.trailing, Theme.Space.sm)
+                    // Clear of a collapsed section's chevron, which sits in this
+                    // corner: at `sm` the "Reset" ran into it on Playback › Seeking.
+                    .padding(.trailing, Theme.Space.xxl)
                 }
             }
             .onAppear { isChanged = changed() }
@@ -56,37 +58,65 @@ extension View {
 /// The defaults of the sections that carry `.resettable`, in one place.
 enum SettingsDefaults {
     static var home: [String: Any] { [
-        Preference.remembersRecentFiles.name: Preference.remembersRecentFiles.defaultValue,
-        Preference.opensComputerWhenOffline.name: Preference.opensComputerWhenOffline.defaultValue,
         "homeLayout": HomeLayout.classic.rawValue,
-        "showsAllShelves": false,
+        Preference.showsAllShelves.name: Preference.showsAllShelves.defaultValue,
         Preference.latestIncludesVideos.name: Preference.latestIncludesVideos.defaultValue,
         Preference.mergesUpNext.name: Preference.mergesUpNext.defaultValue,
         Preference.shufflePlaysAtOnce.name: Preference.shufflePlaysAtOnce.defaultValue,
         Preference.changeCheckSeconds.name: Preference.changeCheckSeconds.defaultValue,
         Preference.collectionDefaultOrder.name: Preference.collectionDefaultOrder.defaultValue,
+        Preference.hidesSingleFilmCollections.name: Preference.hidesSingleFilmCollections.defaultValue,
+        Preference.homeShowsBackdrop.name: Preference.homeShowsBackdrop.defaultValue,
+        Preference.homeFollowsHover.name: Preference.homeFollowsHover.defaultValue,
+        Preference.homeVariedShelves.name: Preference.homeVariedShelves.defaultValue,
+        Preference.curatorNotes.name: Preference.curatorNotes.defaultValue,
+        Preference.programmeLabels.name: Preference.programmeLabels.defaultValue,
+        Preference.houseLights.name: Preference.houseLights.defaultValue,
+        Preference.screensaverMinutes.name: Preference.screensaverMinutes.defaultValue,
+    ] }
+    static var computer: [String: Any] { [
+        Preference.remembersRecentFiles.name: Preference.remembersRecentFiles.defaultValue,
+        Preference.opensComputerWhenOffline.name: Preference.opensComputerWhenOffline.defaultValue,
     ] }
     static var room: [String: Any] { [
         Preference.roomRequiresUnlock.name: Preference.roomRequiresUnlock.defaultValue,
         Preference.roomLockMinutes.name: Preference.roomLockMinutes.defaultValue,
         Preference.roomUsesOwnTheme.name: Preference.roomUsesOwnTheme.defaultValue,
+        Preference.roomThemeWarm.name: Preference.roomThemeWarm.defaultValue,
+        Preference.roomDimsCovers.name: Preference.roomDimsCovers.defaultValue,
         Preference.roomBlocksCapture.name: Preference.roomBlocksCapture.defaultValue,
         Preference.roomBlursCovers.name: Preference.roomBlursCovers.defaultValue,
         Preference.roomAmbientGlow.name: Preference.roomAmbientGlow.defaultValue,
+        Preference.roomLook.name: Preference.roomLook.defaultValue,
+        Preference.roomHidesTitles.name: Preference.roomHidesTitles.defaultValue,
+        Preference.roomGlobalHideKey.name: Preference.roomGlobalHideKey.defaultValue,
+        Preference.roomMasksNowPlaying.name: Preference.roomMasksNowPlaying.defaultValue,
         Preference.widgetShowsResume.name: Preference.widgetShowsResume.defaultValue,
         Preference.looksUpPrivateLibraries.name: Preference.looksUpPrivateLibraries.defaultValue,
     ] }
     static var player: [String: Any] { [
+        Preference.countsMusicPlays.name: Preference.countsMusicPlays.defaultValue,
+        Preference.musicEvensVolume.name: Preference.musicEvensVolume.defaultValue,
+        Preference.musicKeepsPlaying.name: Preference.musicKeepsPlaying.defaultValue,
+        Preference.musicRemembersQueue.name: Preference.musicRemembersQueue.defaultValue,
+        Preference.playsFromDisk.name: Preference.playsFromDisk.defaultValue,
+        Preference.pausesWhileScrubbing.name: Preference.pausesWhileScrubbing.defaultValue,
+        Preference.doubleClickSidesSkip.name: Preference.doubleClickSidesSkip.defaultValue,
+        Preference.smoothMotion.name: Preference.smoothMotion.defaultValue,
+        Preference.videoOffMain.name: Preference.videoOffMain.defaultValue,
+        Preference.metalVideo.name: Preference.metalVideo.defaultValue,
+        Preference.continuesAcrossSeasons.name: Preference.continuesAcrossSeasons.defaultValue,
+        Preference.includesSpecialsInOrder.name: Preference.includesSpecialsInOrder.defaultValue,
+        Preference.watchedAtCredits.name: Preference.watchedAtCredits.defaultValue,
+        Preference.remembersFlip.name: Preference.remembersFlip.defaultValue,
+        Preference.seekLanding.name: Preference.seekLanding.defaultValue,
         Preference.seekStepSeconds.name: Preference.seekStepSeconds.defaultValue,
         Preference.seekLongStepSeconds.name: Preference.seekLongStepSeconds.defaultValue,
+        Preference.skipSeconds.name: Preference.skipSeconds.defaultValue,
         Preference.scrollSeeks.name: Preference.scrollSeeks.defaultValue,
         Preference.osdShowsShortcut.name: Preference.osdShowsShortcut.defaultValue,
         Preference.playsNextAutomatically.name: Preference.playsNextAutomatically.defaultValue,
-        Preference.hidesSingleFilmCollections.name: Preference.hidesSingleFilmCollections.defaultValue,
-        Preference.homeShowsBackdrop.name: Preference.homeShowsBackdrop.defaultValue,
-        Preference.homeFollowsHover.name: Preference.homeFollowsHover.defaultValue,
         Preference.showsUpNextStage.name: Preference.showsUpNextStage.defaultValue,
-        Preference.screensaverMinutes.name: Preference.screensaverMinutes.defaultValue,
         Preference.stillWatchingAfter.name: Preference.stillWatchingAfter.defaultValue,
         Preference.autoSkipsIntros.name: Preference.autoSkipsIntros.defaultValue,
         Preference.offersRecapSkip.name: Preference.offersRecapSkip.defaultValue,

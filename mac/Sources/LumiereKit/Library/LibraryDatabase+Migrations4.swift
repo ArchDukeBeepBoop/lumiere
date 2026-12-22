@@ -34,5 +34,51 @@ extension LibraryDatabase {
                 t.add(column: "romajiTitle", .text)
             }
         }
+
+        migrator.registerMigration("v30_item_poster_source") { db in
+            // Where each poster came from, for "Poster from AniList" on a
+            // cover's menu. Filled once in bulk (`fillPosterSources`), then
+            // kept current by the change feed.
+            try db.alter(table: "item") { t in
+                t.add(column: "posterSource", .text)
+            }
+        }
+
+        migrator.registerMigration("v31_userdata_played_recent") { db in
+            // History, newest first: "watched recently" found ~26,000 watched
+            // rows by `played` and sorted them all to keep 120, twice a home
+            // rebuild (Continue Series and Because You Watched) — 0.18 s each on
+            // the real cache. With a date in the index it walks the newest
+            // in order and stops. See `HomeProfileTests`.
+            try db.create(index: "userData_on_played_recent", on: "userData",
+                          columns: ["played", "lastPlayedDate"], ifNotExists: true)
+        }
+
+        migrator.registerMigration("v32_item_search_file_name") { db in
+            // The file's name joins the search key (`SearchKey.key(path:)`), so a
+            // title renamed by the server is findable by the name on disk. Filled
+            // from what is cached rather than waiting on a resync; rows the rule
+            // leaves as they were are not written.
+            let rows = try Row.fetchAll(db, sql: """
+                SELECT id, name, seriesName, originalTitle, path, searchKey FROM item
+                WHERE path IS NOT NULL AND path <> ''
+                """)
+            for row in rows {
+                let key = SearchKey.key(name: row["name"] ?? "", seriesName: row["seriesName"],
+                                        alternative: row["originalTitle"], path: row["path"])
+                guard key != (row["searchKey"] as String? ?? "") else { continue }
+                try db.execute(sql: "UPDATE item SET searchKey = ? WHERE id = ?",
+                               arguments: [key, row["id"] as String? ?? ""])
+            }
+        }
+
+        migrator.registerMigration("v33_item_release_date") { db in
+            // See `ItemRecord.releaseDate`. Filled from the cache, shows from
+            // their first episode, rather than waiting on a resync.
+            try db.alter(table: "item") { t in t.add(column: "releaseDate", .datetime) }
+            try db.execute(sql: "UPDATE item SET releaseDate = premiereDate")
+            try db.execute(sql: LibraryRepository.releaseDateSQL)
+            try db.create(index: "item_on_release_date", on: "item", columns: ["releaseDate"])
+        }
     }
 }

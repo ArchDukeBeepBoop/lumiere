@@ -11,6 +11,18 @@ import LumiereKit
 /// Split from ShellView.swift for the project's 300-line limit.
 extension ShellView {
 
+    /// Opens an id that arrived without its entry: Return on a cover, the Dock
+    /// menu, the widget, Shuffle's Open. Goes through `DetailRoute.forEntry` like
+    /// a click does, so an episode opens its show with that episode chosen. The
+    /// bare id opened a page with no seasons and no show around it.
+    func openDetail(id: String) async {
+        var route = DetailRoute(itemId: id)
+        if let repository = app.repository, let entry = try? await repository.entry(id: id) {
+            route = .forEntry(entry)
+        }
+        path.append(route)
+    }
+
     @ViewBuilder
     func detailPage(for route: DetailRoute) -> some View {
         if let repository = app.repository,
@@ -34,6 +46,18 @@ extension ShellView {
     /// same reason: the three services it needs only exist once the cache is open
     /// and the server has been reached, and a `navigationDestination` cannot be
     /// conditional on that.
+    @ViewBuilder
+    func historyPage() -> some View {
+        if let repository = app.repository { HistoryView(repository: repository, app: app) }
+    }
+
+    @ViewBuilder
+    func tagPage(for route: TagRoute) -> some View {
+        if let repository = app.repository, let pipeline = app.imagePipeline, let serverURL = app.serverURL {
+            TagBrowseView(tag: route.name, repository: repository, pipeline: pipeline, serverURL: serverURL)
+        }
+    }
+
     @ViewBuilder
     func genrePage(for route: GenreRoute) -> some View {
         if let repository = app.repository,
@@ -104,6 +128,20 @@ extension ShellView {
                 pipeline: pipeline,
                 serverURL: serverURL
             )
+        }
+    }
+
+    /// One of the private room's playlists, in the same browser as Playlists.
+    @ViewBuilder
+    func roomPlaylistPage(_ route: RoomPlaylistRoute) -> some View {
+        if let repository = app.repository, let pipeline = app.imagePipeline, let serverURL = app.serverURL {
+            ServerBrowserView(
+                libraryId: route.id, title: route.name, repository: repository, pipeline: pipeline,
+                serverURL: serverURL, onPlay: { app.nowPlayingItemId = $0 },
+                onPlayAudio: { entries, index in app.music.play(entries, startingAt: index) },
+                collectionType: "playlists", app: app
+            )
+            .id(route.id)
         }
     }
 }

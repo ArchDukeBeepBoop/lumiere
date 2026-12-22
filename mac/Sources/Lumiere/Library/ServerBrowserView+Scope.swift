@@ -14,12 +14,20 @@ extension ServerBrowserView {
             }
             .labelsHidden()
             .pickerStyle(.segmented)
-            .frame(maxWidth: 380)
+            .frame(maxWidth: 520)
 
-            if scope == .tracks {
-                Spacer(minLength: Theme.Space.sm)
-                trackSortMenu
+            Spacer(minLength: Theme.Space.sm)
+            if scope == .tracks { trackSortMenu }
+            if [.albums, .artists, .tracks].contains(scope) {
+                ShelfSearchField(text: $filter, placeholder: "Filter \(scope.title.lowercased())")
             }
+        }
+        .onChange(of: scope) { filter = ""; appliedFilter = "" }
+        // Asked for once the typing pauses, of the whole library, not the page loaded.
+        .task(id: filter) {
+            guard filter != appliedFilter else { return }
+            try? await Task.sleep(for: .milliseconds(300))
+            if !Task.isCancelled { appliedFilter = filter.trimmingCharacters(in: .whitespaces) }
         }
         .padding(.horizontal, Theme.Space.lg)
         .padding(.bottom, Theme.Space.sm)

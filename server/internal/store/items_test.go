@@ -188,7 +188,7 @@ func TestPeopleAreFoundByNameMostCreditedFirst(t *testing.T) {
 	s.DB.Exec(`INSERT INTO person (item_id, person_id, name, role, type) VALUES
 		('a', 'hz', 'Hans Zimmer', '', 'Composer'), ('b', 'hz', 'Hans Zimmer', '', 'Composer'),
 		('c', 'hb', 'Hans Brahm', '', 'Writer'), ('d', 'g', 'Hans Guest', '', 'GuestStar')`)
-	got, err := s.SearchPeople("hans", 5)
+	got, err := s.SearchPeople("hans", 5, PeopleScope{})
 	if err != nil || len(got) != 2 || got[0].Name != "Hans Zimmer" || got[0].Credits != 2 {
 		t.Fatalf("got %+v (%v)", got, err)
 	}

@@ -9,7 +9,7 @@ struct PlayerSidebarVideo: View {
 
     var body: some View {
         if !model.supportsVideoAdjustments {
-            Text("This file plays on the system player, which can't reshape or adjust the picture. These controls are available for files mpv plays.")
+            Text("This file plays in the system player, so picture adjustments aren't available.")
                 .font(Theme.Font.playerRow)
                 .foregroundStyle(Theme.Palette.onPlayerChromeSecondary)
                 .padding(Theme.Space.sm)

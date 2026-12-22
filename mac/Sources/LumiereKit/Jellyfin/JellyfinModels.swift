@@ -51,6 +51,8 @@ public struct JellyfinItem: Codable, Sendable, Identifiable, Hashable {
     public let productionLocations: [String]?
     /// Lumiere Server's own: the title in romaji, from AniList.
     public let romajiTitle: String?
+    /// Lumiere Server's own: where the poster came from, "AniList" or "TMDB".
+    public var lumierePosterSource: String? = nil
     public let people: [Person]?
 
     /// 100-nanosecond ticks. Divide by 10_000_000 for seconds.
@@ -111,7 +113,7 @@ public struct JellyfinItem: Codable, Sendable, Identifiable, Hashable {
         case officialRating = "OfficialRating", communityRating = "CommunityRating"
         case criticRating = "CriticRating", genres = "Genres", taglines = "Taglines"
         case tags = "Tags"
-        case studios = "Studios", productionLocations = "ProductionLocations", romajiTitle = "RomajiTitle", people = "People", runTimeTicks = "RunTimeTicks"
+        case studios = "Studios", productionLocations = "ProductionLocations", romajiTitle = "RomajiTitle", lumierePosterSource = "LumierePosterSource", people = "People", runTimeTicks = "RunTimeTicks"
         case imageTags = "ImageTags", backdropImageTags = "BackdropImageTags"
         case parentBackdropImageTags = "ParentBackdropImageTags"
         case parentBackdropItemId = "ParentBackdropItemId"

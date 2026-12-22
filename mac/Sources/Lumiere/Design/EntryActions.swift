@@ -57,12 +57,17 @@ struct EntryActionExtras {
     var generateThumbnail: ((String) -> Void)?
     /// Only ever on a BoxSet. This app never deletes media.
     var deleteCollection: ((LibraryEntry) -> Void)?
+    /// The Downloaded page: its own command, kept beside the shared ones.
+    var removeDownload: ((String) async -> Void)?
     /// Whether the surface can scrape at all.
     ///
     /// The folder-browsed libraries — 3D, My Videos — deliberately have no
     /// provider behind them, so Refresh, Identify and Collections are not
     /// commands that could work there.
     var allowsMetadata = true
+    /// Folder view: the page a file opens straight past, and moving it.
+    var showDetails: ((LibraryEntry) -> Void)?
+    var moveTo: ((LibraryEntry) -> Void)?
 }
 
 extension EntryActionState {
@@ -83,6 +88,7 @@ extension EntryActionState {
         return MetadataActions(
             itemId: id,
             title: entry.item.name,
+            posterLabel: PosterSource.label(entry.item.posterSource),
             refresh: extras.allowsMetadata ? { replaceEverything in
                 guard !offline else { return app.refuseOffline("Refreshing metadata") }
                 await app.refreshMetadata(
@@ -165,6 +171,7 @@ extension EntryActionState {
             deleteCollection: entry.item.itemType == .boxSet
                 ? extras.deleteCollection.map { delete in { delete(entry) } }
                 : nil,
+            removeDownload: extras.removeDownload.map { remove in { await remove(id) } },
             removeFromLibrary: !Preference.allowsRemoval.value ? nil : {
                 guard !offline else { return app.refuseOffline("Removing") }
                 if await context.repository.removeFromLibrary(itemId: id) {
@@ -185,7 +192,10 @@ extension EntryActionState {
                     // volume has no Trash" is the one worth reading.
                     app.report(ConnectionState.message(for: error))
                 }
-            }
+            },
+            showDetails: extras.showDetails.map { show in { show(entry) } },
+            showDetailsLabel: entry.item.itemType == .episode ? "Show Episode Details" : "Show Details",
+            moveTo: extras.moveTo.map { move in { move(entry) } }
         )
     }
 }

@@ -9,7 +9,8 @@ import LumiereKit
 extension DetailModel {
 
     func loadSeasons() async {
-        seasons = (try? await repository.seasons(seriesId: itemId)) ?? []
+        // A failed read keeps what is shown: no answer is not nothing.
+        if let fresh = try? await repository.seasons(seriesId: itemId) { seasons = fresh }
         // On the cached path, which is the one that runs. Loading these *after* the
         // revalidation below put them behind its `guard … else { return }`, and that
         // guard returns whenever the season set is unchanged — which is every visit
@@ -62,7 +63,13 @@ extension DetailModel {
             return
         }
         // Cached first, so the strip is there immediately.
-        episodes = (try? await repository.episodes(seriesId: itemId, seasonId: seasonId)) ?? []
+        // A failed read keeps the strip only when it is this season's: after a
+        // switch, the last season's episodes under this one's name would be worse.
+        if let fresh = try? await repository.episodes(seriesId: itemId, seasonId: seasonId) {
+            episodes = fresh
+        } else if episodes.first?.item.seasonId != seasonId {
+            episodes = []
+        }
         // Set here, not only at the end: the cached answer is a real answer, and
         // the server round trip below can take seconds on a season that will turn
         // out to be empty either way.

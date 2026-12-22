@@ -110,6 +110,12 @@ extension ShellView {
                     repository: repository, pipeline: pipeline, serverURL: serverURL, app: app,
                     onOpenFolder: { route = .library(id: $0.id, name: $0.name) }
                 )
+            case .downloaded:
+                DownloadedView(repository: repository, pipeline: pipeline, serverURL: serverURL, app: app)
+            case .history:
+                HistoryView(repository: repository, app: app)
+            case .storage:
+                StorageView(app: app)
             case .search:
                 SearchView(
                     repository: repository,

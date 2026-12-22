@@ -1,16 +1,19 @@
+import ControlCore
 import Foundation
 
 /// Starting, stopping and watching `lumiered`.
 ///
-/// The server is a child process rather than a launchd job. That is a deliberate
-/// trade: launchd would restart it after a crash and survive a logout, but it
-/// also puts the process outside this app's reach — you cannot read its exit
-/// status, and "start it" becomes "ask launchd to, then poll and hope". Here the
-/// controller owns the process, so the menu can say *why* the server stopped
-/// rather than only that it is not answering.
+/// Normally a launchd agent (`Mode.agent`, see ServerProcess+Agent.swift):
+/// launchd starts it at login, restarts it after a crash, and keeps it serving
+/// when this app quits. This was once a deliberate trade the other way — a
+/// child process, so the menu could read its exit status — and the cost of
+/// that trade was every bug of 2026-10 and 2026-11: a menu app that crashed
+/// took the server with it, and only the menu app could bring it back. What
+/// the exit status used to say, the server now writes down (the refusal file)
+/// or launchd keeps (`launchctl print`).
 ///
-/// The consequence is honest and worth naming: quitting this app stops the
-/// server. The menu says so.
+/// A child process (`Mode.child`) remains for one case: macOS declining to
+/// load the agent. Then quitting this app stops the server, as it did.
 @MainActor
 @Observable
 final class ServerProcess {
@@ -26,7 +29,7 @@ final class ServerProcess {
         case failed(String)
     }
 
-    private(set) var state: State = .stopped {
+    var state: State = .stopped {
         didSet {
             // When it started serving, for the uptime in the menu. Set on the
             // transition rather than by each caller, so adopting a server that
@@ -39,15 +42,23 @@ final class ServerProcess {
     /// The server refused to start because its library is gone while a backup
     /// or its witness says there was one. The menu offers Restore and Start
     /// Fresh rather than a restart, which would only be refused again.
-    private(set) var libraryMissing = false
+    var libraryMissing = false
     /// Whether the process is this app's own. An adopted server — one started
     /// from a terminal — is reported when it stops answering, never signalled.
-    var ownsProcess: Bool { process != nil }
+    var ownsProcess: Bool { mode == .agent || process != nil }
     /// The last few log lines, for the "why did it stop" case.
     private(set) var recentLog: [String] = []
 
+    enum Mode { case agent, child }
+    /// Set once at launch by `setUp()`.
+    var mode: Mode = .child
+    /// Why the agent could not be used, for Settings; nil when it is.
+    var agentProblem: String?
+    /// The person stopped it: a stopped job is then "Off", not "Stopped".
+    var userStopped = false
+
     private var process: Process?
-    private var probe: Task<Void, Never>?
+    var probe: Task<Void, Never>?
 
     /// Where the server binary lives: inside this app bundle.
     ///
@@ -61,11 +72,34 @@ final class ServerProcess {
 
     let address = URL(string: "http://127.0.0.1:8098")!
 
-    /// The exit status the server uses for a missing library.
-    static let exitLibraryMissing: Int32 = 3
-
+    /// Starts the server — or takes over the one already answering on 8098.
+    ///
+    /// Never a second. On 2026-11-09 this app lost track of a healthy server
+    /// and started another, which could not bind the port, exited, was
+    /// restarted, and was given up on after five tries — while the first went
+    /// on serving, unseen. A server that answers is adopted instead. Start
+    /// Fresh skips the check: it is a restart with a flag, never an adoption.
     func start(fresh: Bool = false) {
-        guard state != .running, state != .starting else { return }
+        guard state != .running, state != .starting, process?.isRunning != true else { return }
+        if mode == .agent {
+            agentStart(fresh: fresh)
+            return
+        }
+        state = .starting
+        if fresh {
+            launch(fresh: true)
+            return
+        }
+        Task {
+            if await isLive() {
+                state = .running
+                return
+            }
+            launch(fresh: false)
+        }
+    }
+
+    private func launch(fresh: Bool) {
         guard let binary = ServerProcess.binaryURL else {
             state = .failed("The server binary is missing from this app.")
             return
@@ -96,8 +130,10 @@ final class ServerProcess {
         }
 
         task.terminationHandler = { [weak self] finished in
+            let which = ObjectIdentifier(finished)
+            let status = finished.terminationStatus
             Task { @MainActor [weak self] in
-                self?.finished(status: finished.terminationStatus)
+                self?.finished(which, status: status)
             }
         }
 
@@ -113,6 +149,10 @@ final class ServerProcess {
     }
 
     func stop() {
+        if mode == .agent {
+            agentStop()
+            return
+        }
         probe?.cancel()
         probe = nil
         // SIGTERM, not SIGKILL: the server drains in-flight requests and closes
@@ -127,6 +167,10 @@ final class ServerProcess {
     /// then start. Waiting is the point: a start issued straight after a stop
     /// races the old server for 8098 and loses with "address already in use".
     func restart() async {
+        if mode == .agent {
+            await agentRestart()
+            return
+        }
         await stopAndWait()
         start()
     }
@@ -134,6 +178,10 @@ final class ServerProcess {
     /// Stops the server and waits for it to be gone, so its database file
     /// is closed before anything replaces it.
     func stopAndWait() async {
+        if mode == .agent {
+            await agentStopAndWait()
+            return
+        }
         let running = process
         stop()
         for _ in 0..<100 where running?.isRunning == true {
@@ -145,20 +193,25 @@ final class ServerProcess {
     /// *spawned*. The two are several hundred milliseconds apart while SQLite
     /// opens a 300 MB database, and a green dot that arrives before the server
     /// can answer is worse than no dot.
-    private func watchUntilListening() {
+    func watchUntilListening() {
         probe?.cancel()
         probe = Task { [weak self] in
             guard let self else { return }
-            for _ in 0..<40 {
+            // Ninety seconds, by liveness. Ten was too few the first time after
+            // login: the media drive spinning up held startup for twelve and a
+            // half, and the server was called dead while it was nearly ready.
+            var retries = 0
+            for tick in 0..<360 {
                 if Task.isCancelled { return }
-                if await self.isAnswering() {
+                if self.mode == .agent { retries += await self.reregisterIfStale(tick: tick, attempts: retries) }
+                if await self.isLive() {
                     self.state = .running
                     return
                 }
                 try? await Task.sleep(for: .milliseconds(250))
             }
             if case .starting = self.state {
-                self.state = .failed("The server did not answer within ten seconds.")
+                self.state = .failed("The server did not answer within ninety seconds.")
             }
         }
     }
@@ -216,14 +269,23 @@ final class ServerProcess {
         recentLog = Array(recentLog.suffix(40))
     }
 
-    private func finished(status: Int32) {
+    /// One process exited. Only the current one's exit says anything about the
+    /// server: an old one finishing its shutdown after a restart used to mark
+    /// the new one failed and drop this app's hold on it.
+    private func finished(_ which: ObjectIdentifier, status: Int32) {
+        guard let current = process, ObjectIdentifier(current) == which else { return }
         process = nil
         probe?.cancel()
+        // A refused library exits 0 and says why in a file (see ServerFiles).
+        if let why = ServerFiles.refusal() {
+            libraryMissing = true
+            state = .failed(why)
+            return
+        }
         if status == 0 {
             state = .stopped
             return
         }
-        libraryMissing = status == Self.exitLibraryMissing
         state = .failed(reasonFromLog() ?? "The server stopped (status \(status)).")
     }
 

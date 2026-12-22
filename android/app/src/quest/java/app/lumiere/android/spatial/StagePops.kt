@@ -17,15 +17,22 @@ import com.meta.spatial.toolkit.createPanelEntity
 class StagePops(private val scene: Scene) {
     private var menu: Entity? = null
     private var picker: Entity? = null
+    private var pause: Entity? = null
 
     fun tick() {
+        // Where to Watch opened from a menu: the menu goes, or it floats in front of the picker's right side.
+        if (PlacePicker.open && BarMenu.kind != null) BarMenu.kind = null
         if ((BarMenu.kind != null) != (menu != null)) menu = swap(menu, BarMenu.kind != null) { head, ahead ->
-            val right = Vector3(-ahead.z, 0f, ahead.x)
-            R.id.lumiere_menu to (head + ahead * TheaterStage.MENU_M -
-                Vector3(0f, TheaterStage.BAR_BELOW_M - BarMenu.HEIGHT_M / 2 - 0.08f, 0f) + right * (FilmBar.WIDTH_M / 2 - BarMenu.WIDTH_M / 2))
+            R.id.lumiere_menu to Recline.at(head, ahead, TheaterStage.MENU_M,
+                -(TheaterStage.BAR_BELOW_M - BarMenu.HEIGHT_M / 2 - 0.08f), FilmBar.WIDTH_M / 2 - BarMenu.WIDTH_M / 2)
+        }
+        // "You're watching" just above the film's bar, where the eye already is (PauseCard).
+        if (PauseCard.shown != (pause != null)) pause = swap(pause, PauseCard.shown) { head, ahead ->
+            R.id.lumiere_pause to Recline.at(head, ahead, TheaterStage.BAR_M,
+                -(TheaterStage.BAR_BELOW_M - FilmBar.WIDTH_M / FilmBar.ASPECT / 2 - PauseCard.HEIGHT_M / 2 - 0.03f))
         }
         if (PlacePicker.open != (picker != null)) picker = swap(picker, PlacePicker.open) { head, ahead ->
-            R.id.lumiere_places to (head + ahead * TheaterStage.PICKER_M - Vector3(0f, TheaterStage.PICKER_BELOW_M, 0f))
+            R.id.lumiere_places to Recline.at(head, ahead, TheaterStage.PICKER_M, -TheaterStage.PICKER_BELOW_M)
         }
     }
 

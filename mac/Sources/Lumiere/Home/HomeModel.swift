@@ -8,6 +8,9 @@ import LumiereKit
 @Observable
 final class HomeModel {
     var resume: [LibraryEntry] = []
+    /// In the room, Continue Watching's titles not played for a while, drawn
+    /// beneath it as "Left a while ago". See `StaleResume`, `takeResume`.
+    var leftAWhile: [LibraryEntry] = []
     var recentlyAdded: [LibraryEntry] = []
     var nextUp: [LibraryEntry] = [] { didSet { rememberNextUp() } }
     /// Series with a few episodes to go. See `nearlyFinishedSeries`.
@@ -97,9 +100,22 @@ final class HomeModel {
     /// What the last `load` was asked for, so `refresh` can repeat it.
     var lastLibraries: [LibraryRecord] = []
     var lastLayout: HomeLayout = .classic
+    /// The latest named reload that arrived while one ran — with its own
+    /// libraries and layout, so a room change is not rebuilt as the old room —
+    /// run once when the running one ends.
+    var pendingReload: (libraries: [LibraryRecord], layout: HomeLayout, reason: String)?
+    /// Whether Home is on screen; set by `HomeView`. Off it, a change-driven
+    /// refresh is noted in `missedRefresh` instead of run. See `refresh`.
+    var isOnScreen = false
+    var missedRefresh: String?
 
-    init(repository: LibraryRepository) {
+    /// Told the room at birth. A model made in the room — Home is rebuilt when
+    /// the player closes — believed it was outside: it drew the regular room's
+    /// remembered Next Up (97) and dropped every reload as answering for the
+    /// other room, so the regular titles stayed (2026-12-08). No default.
+    init(repository: LibraryRepository, inRoom: Bool) {
         self.repository = repository
+        self.inRoom = inRoom
         showRememberedNextUp()   // HomeModel+Patch.swift
     }
 
@@ -147,6 +163,15 @@ final class HomeModel {
                 return
             }
         }
+        // A named reload while another runs waits for it and runs once after,
+        // instead of starting over: changes arrive in bursts — a film's watch
+        // state, then the server's confirmation, then its change feed — and each
+        // restart threw the running pass away. One trailing pass still reads
+        // after the last change. See `pendingReload`.
+        if inFlightSignature != nil, !Self.lifecycleReasons.contains(reason) {
+            pendingReload = (libraries, layout, reason)
+            return
+        }
         inFlightSignature = signature
         lastLibraries = libraries
         lastLayout = layout
@@ -165,6 +190,12 @@ final class HomeModel {
             waiting.forEach { $0.resume() }
             if inFlightSignature == signature { inFlightSignature = nil }
 
+            if let pending = pendingReload {
+                pendingReload = nil
+                Task { [weak self] in
+                    await self?.load(libraries: pending.libraries, layout: pending.layout, reason: pending.reason)
+                }
+            }
             if isCurrent(generation) {
                 isLoading = false
                 lastSignature = signature
@@ -177,122 +208,11 @@ final class HomeModel {
         // Read once and applied to both shelves. These are the only two places an
         // item can be dismissed from, so filtering here rather than in the queries
         // keeps the repository unaware of a purely presentational choice.
-        let hidden = (try? await repository.hiddenShelfIds()) ?? []
+        // Unreadable keeps the screen as it is: dismissed titles must not return.
+        guard let hidden = try? await repository.hiddenShelfIds() else { return }
 
-        // Was 12, against 24 titles actually in progress on this library — so half
-        // of what you had not finished could not be shown however it was sorted.
-        let freshResume = ((try? await repository.resumeEntries(limit: Self.resumeLength)) ?? [])
-            .filter { !hidden.contains($0.id) }
-        guard isCurrent(generation) else { return }
-        resume = freshResume
-
-        // The two questions Continue Watching and Next Up raise without
-        // answering. Both are local reads against the same warm cache, so they
-        // cost the load almost nothing.
-        let freshFinish = ((try? await repository.nearlyFinishedSeries()) ?? [])
-            .filter { !hidden.contains($0.id) }
-        let freshForgotten = ((try? await repository.forgottenEntries()) ?? [])
-            // Never both. Something on Finish the Season is a show you are
-            // close to done with; calling it forgotten in the next breath is
-            // the app disagreeing with itself on one screen.
-            .filter { entry in
-                !hidden.contains(entry.id)
-                    && !freshFinish.contains { $0.id == entry.id }
-            }
-        guard isCurrent(generation) else { return }
-        finishSeason = freshFinish
-        forgotten = freshForgotten; Task { await loadContinueSeries(hidden: hidden, generation: generation); await loadBecauseYouWatched(generation: generation) }
-
-        // Only where something draws it. Classic deliberately renders this
-        // section as nothing — it says the same thing one library at a time with
-        // its Latest rows — yet the whole-library query behind it ran on every
-        // load of every layout, which is the most expensive read on the screen
-        // done for a shelf that was never shown.
-        //
-        // The Hero layout draws it, and the spotlight falls back to it on a
-        // library too thin to feature, so it cannot simply go.
-        if layout == .hero || heroEntries.isEmpty {
-            // Not from everywhere. See `recentlyAddedExclusions`.
-            let freshLatest = await latestTiles(
-                libraryId: nil,
-                hidden: hidden,
-                excludingLibraries: Self.recentlyAddedExclusions(
-                    libraries: libraries, privateIds: privateLibraryIds
-                )
-            )
-            guard isCurrent(generation) else { return }
-            recentlyAdded = freshLatest
-        } else {
-            recentlyAdded = []
-        }
-
-        // Next Up is the next unwatched episode of everything in progress. It
-        // comes from the server rather than the cache because "next" depends on
-        // watch state across every device, not just this one.
-        // Bounded. An unreachable server would otherwise hold the entire home
-        // screen behind URLSession's 20-second timeout — the shelves below come
-        // from the local cache and have no reason to wait for it.
-        // Started, not awaited. `nextUpEntries` is the one shelf that is not a cache
-        // read: it makes an HTTP request, then takes a write transaction to cache
-        // what came back. Awaiting it put a network round trip — bounded at four
-        // seconds, and a sleeping server takes all four — ahead of the fourteen
-        // local shelf queries that need nothing from the server. It lands when it
-        // lands, behind the same generation guard as everything else.
-        let nextUpTask = Task { [repository, hidden] in
-            (await Timeout.run(seconds: 4) {
-                (try? await repository.nextUpEntries(limit: Self.nextUpLength)) ?? []
-            } ?? []).filter { !hidden.contains($0.id) }
-        }
-
-        var shelves: [(LibraryRecord, [LibraryEntry])] = []
-        for library in libraries {
-            // See `latestTiles`: one query cannot fill a shelf that collapses runs,
-            // and the two libraries with the most in them were the ones left short.
-            let entries = await latestTiles(libraryId: library.id, hidden: hidden)
-            if !entries.isEmpty {
-                shelves.append((library, entries))
-            }
-        }
-        guard isCurrent(generation) else { return }
-        libraryShelves = shelves
-
-        // Never awaited, which is what the comment above always intended and this
-        // line quietly undid. Moving the await after the local shelves only changed
-        // *when* the load blocked on the network, not whether it did — so the home
-        // screen, and the launch screen waiting on it, still could not finish faster
-        // than a four-second round trip to a sleeping server. Measured: 6.79s for a
-        // load whose other fourteen queries are local reads against a warm cache.
-        //
-        // The shelf fills in when the answer lands, behind the same generation guard
-        // as everything else. One shelf appearing a moment late is a far smaller
-        // cost than every shelf waiting for it.
-        Task { [weak self] in
-            let freshNextUp = await nextUpTask.value
-            guard let self, self.isCurrent(generation) else { return }
-            self.nextUp = freshNextUp
-        }
-
-        // After the shelves, deliberately: the cards reuse the entries just fetched
-        // for their artwork, so building them here costs a count per library and
-        // almost no artwork queries at all.
-        await loadLibraryCards(libraries: libraries, generation: generation)
-        // After the shelves for the same reason, and after the cards because the
-        // hero is the one thing on this screen that fetches a full-window bitmap:
-        // letting the rows resolve first means the page has content under the
-        // backdrop by the time the backdrop arrives.
-        await loadSpotlight(libraries: libraries, hidden: hidden, generation: generation)
-        await loadGenres(generation: generation)
-        guard isCurrent(generation) else { return }
-        await loadTop(generation: generation, libraries: libraries)
-        guard isCurrent(generation) else { return }
-        // Only the layout that draws it. `wallEntries` and `wallTotal` are read by
-        // HomeView+Compact and by nothing else, so on the classic and hero layouts
-        // this was a count plus a 60-row page — 0.36s measured — producing state
-        // nothing renders, inside the window the launch screen waits on. The compact
-        // view seeds it from its own task when you switch to it.
-        if layout == .compact {
-            await loadWall(reset: true)
-        }
+        // Every shelf, read side by side. See HomeModel+Rebuild.swift.
+        await rebuild(libraries: libraries, layout: layout, hidden: hidden, generation: generation)
     }
 
     /// The compact layout's poster wall. Movies first, falling back to whatever

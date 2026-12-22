@@ -15,19 +15,39 @@ extension LibraryGridView {
 
     // MARK: - Toolbar
 
+    var seasonHeading: String? { season.flatMap(AnimeSeason.init(id:))?.title }
+
+    /// Sorted by release date in an anime library: headed by season. See
+    /// `AnimeSeasonSections`. Elsewhere one section with no heading.
+    ///
+    /// Worked out once per change of rows or order, not on every screen update:
+    /// the body asks for it on each redraw, and regrouping every title each time
+    /// is what made the release-date sort slow to respond. See `GridLayoutCache`.
+    var gridLayout: GridLayoutCache.Layout {
+        let entries = visibleEntries
+        let seasonal = sort == .releaseDate && !seasons.isEmpty && season == nil
+        return layoutCache.layout(entries: entries, seasonal: seasonal)
+    }
+
     var toolbar: some View {
         VStack(alignment: .leading, spacing: Theme.Space.sm) {
             HStack(spacing: Theme.Space.md) {
                 VStack(alignment: .leading, spacing: 0) {
-                    Text(title)
+                    // A season picked: the season is what you are looking at, so it
+                    // heads the page — "Fall 2024" — and the library steps down.
+                    Text(seasonHeading ?? title)
                         .font(Theme.Font.shelfHeader)
                         .foregroundStyle(Theme.Palette.textPrimary)
-                    Text(total > 0 ? "\(total) items" : " ")
+                    Text(total > 0 ? (seasonHeading != nil ? "\(title) · \(total) titles" : "\(total) items") : " ")
                         .font(Theme.Font.caption)
                         .foregroundStyle(Theme.Palette.textMuted)
                 }
 
                 Spacer()
+
+                // On the toolbar, not in the Filter menu: a slider inside a
+                // macOS menu hardly works, and nobody looks for a zoom there.
+                tileSizeControl
 
                 ShelfSearchField(
                     text: $shelfFilter,
@@ -56,7 +76,9 @@ extension LibraryGridView {
         }
         .padding(.horizontal, Theme.Space.xxl)
         .padding(.vertical, Theme.Space.md)
-        .liquidGlass(Rectangle())
+        // Flat, the page's own ground: the glass panel read as a box laid over
+        // the library, and the Director did not want it (2026-12-20).
+        .background(Theme.Palette.canvas)
     }
 
     /// Sort stays in view. It is the one control that changes what the grid
@@ -135,8 +157,6 @@ extension LibraryGridView {
                 .onChange(of: season) { Task { await reload() } }
             }
 
-            Divider()
-            tileSizeControl
 
             if activeFilters > 0 {
                 Divider()
@@ -210,7 +230,7 @@ extension LibraryGridView {
                     }
                 }
 
-                Text("— \(total) title\(total == 1 ? "" : "s")")
+                Text("\(total) title\(total == 1 ? "" : "s")")
                     .font(Theme.Font.caption)
                     .foregroundStyle(Theme.Palette.textMuted)
                     .monospacedDigit()

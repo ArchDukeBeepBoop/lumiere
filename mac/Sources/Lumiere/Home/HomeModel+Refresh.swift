@@ -16,7 +16,7 @@ extension HomeModel {
     /// reopening the app used to, without reopening the app.
     func refreshSpotlight(libraries: [LibraryRecord]) async {
         Spotlight.advanceSession()
-        let hidden = (try? await repository.hiddenShelfIds()) ?? []
+        guard let hidden = try? await repository.hiddenShelfIds() else { return }
         await loadSpotlight(libraries: libraries, hidden: hidden, generation: generation)
     }
 }

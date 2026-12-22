@@ -82,7 +82,16 @@ struct ComputerView: View {
     /// folder you've been watching. See `localUpNext`.
     private func shelf(_ title: String, _ entries: [LibraryEntry]) -> some View {
         VStack(alignment: .leading, spacing: Theme.Space.md) {
-            ComputerSectionTitle(title: title)
+            HStack {
+                ComputerSectionTitle(title: title)
+                if title == "Continue" {
+                    Spacer()
+                    Button("Clear") { Task { await forget(entries) } }
+                        .buttonStyle(.plain)
+                        .foregroundStyle(Theme.Palette.accent)
+                        .padding(.trailing, Theme.Space.shelfInset)
+                }
+            }
             ScrollView(.horizontal, showsIndicators: false) {
                 LazyHStack(spacing: Theme.Space.tileGap) {
                     ForEach(entries) { entry in
@@ -94,6 +103,7 @@ struct ComputerView: View {
                             )
                         }
                         .buttonStyle(.plain)
+                        .contextMenu { cardMenu(entry, inContinue: title == "Continue") }
                     }
                 }
                 .padding(.horizontal, Theme.Space.shelfInset)
@@ -101,11 +111,42 @@ struct ComputerView: View {
         }
     }
 
+    /// A local file's card: there was no menu at all, so nothing left
+    /// Continue but finishing it (2026-12-21).
+    @ViewBuilder
+    private func cardMenu(_ entry: LibraryEntry, inContinue: Bool) -> some View {
+        Button("Play") { app.nowPlayingItemId = entry.id }
+        Button("Show in Finder") {
+            Task {
+                if let url = try? await repository.localFile(for: entry.id) {
+                    NSWorkspace.shared.activateFileViewerSelecting([url])
+                }
+            }
+        }
+        if inContinue {
+            Divider()
+            Button("Remove from Continue") { Task { await forget([entry]) } }
+        }
+    }
+
+    /// Forgets where these files were left — their place, not the files.
+    private func forget(_ entries: [LibraryEntry]) async {
+        for entry in entries { await app.clearWatchHistory(itemId: entry.id) }
+        resume.removeAll { gone in entries.contains { $0.id == gone.id } }
+        await load()
+    }
+
     private func load() async {
-        resume = (try? await repository.resumeEntries(limit: 12, server: LocalLibrary.serverId)) ?? []
-        upNext = (try? await repository.localUpNext()) ?? []
-        folders = ((try? await repository.localLibraries()) ?? [])
-            .filter { $0.id != LocalLibrary.openedLibraryId }
+        // Files deleted from the Mac leave the page before it is read.
+        if let gone = try? await repository.pruneMissingLocalFiles(), gone > 0 {
+            Diagnostics.log("[local] forgot \(gone) deleted files")
+        }
+        // A failed read keeps what is shown: no answer is not nothing.
+        if let fresh = try? await repository.resumeEntries(limit: 12, server: LocalLibrary.serverId) { resume = fresh }
+        if let fresh = try? await repository.localUpNext() { upNext = fresh }
+        if let fresh = try? await repository.localLibraries() {
+            folders = fresh.filter { $0.id != LocalLibrary.openedLibraryId }
+        }
         recents = OpenRecents.all
     }
 
@@ -122,7 +163,7 @@ struct ComputerView: View {
                 let summary = try await repository.scanLocalFolder(at: url)
                 await app.loadCachedLibraries()
                 await load()
-                app.report("Added \(summary.name) — \(summary.fileCount) files.", actionTitle: "")
+                app.report("Added \(summary.name), \(summary.fileCount) files.", actionTitle: "")
             } catch {
                 app.report("Couldn’t read \(url.lastPathComponent): \(ConnectionState.message(for: error))", actionTitle: "")
             }

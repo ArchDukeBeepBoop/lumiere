@@ -37,11 +37,6 @@ extension LibraryRepository {
         }
     }
 
-    /// Whether a detail page can be opened without the network.
-    public func hasCachedDetail(id: String) async -> Bool {
-        (try? await cachedDetail(id: id, maxAge: .infinity)) != nil
-    }
-
     func cachedDetail(id: String, maxAge: TimeInterval) async throws -> JellyfinItem? {
         try await cachedDetailRow(id: id, maxAge: maxAge)?.0
     }
@@ -79,13 +74,6 @@ extension LibraryRepository {
                 arguments: [item.id, json, Date()]
             )
         }
-    }
-
-    /// Writes a detail payload directly. Used by `DemoFixtures` so the demo
-    /// library carries real technical metadata through the same path the server
-    /// would use.
-    public func seedDetail(_ item: JellyfinItem) async throws {
-        try await storeDetail(item)
     }
 
     /// "More like this". Server-derived, cached on the way through so a revisit
@@ -133,12 +121,14 @@ extension LibraryRepository {
     /// Server-derived by necessity: it depends on watch state across every
     /// device. Cached on the way through so a second visit is instant and an
     /// unreachable server degrades to the last known answer.
+    ///
+    /// Throws when the server cannot answer, rather than answering "nothing is
+    /// next": the home screen used to take that empty list as the truth and
+    /// replace a full Next Up with it, so on a slow server Up Next shrank to the
+    /// one film "Continue the Series" had — and came back on the next reload.
     public func nextUpEntries(seriesId: String? = nil, limit: Int = 14) async throws -> [LibraryEntry] {
-        guard let fetched = try? await client.nextUp(seriesId: seriesId, limit: limit),
-              !fetched.isEmpty
-        else {
-            return []
-        }
+        let fetched = try await client.nextUp(seriesId: seriesId, limit: limit)
+        guard !fetched.isEmpty else { return [] }
         try await cache(items: fetched)
 
         // Server-derived, so no query filtered it. See `visible(_:)`.

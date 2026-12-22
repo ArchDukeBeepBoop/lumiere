@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"io"
 	"log/slog"
+	"lumiere-server/internal/background"
 	"net/http"
 	"sync"
 	"time"
@@ -93,7 +94,7 @@ func (h *MetadataHandler) Start() bool {
 	h.progress = MetadataProgress{Running: true}
 	h.mu.Unlock()
 
-	go h.run(token)
+	background.Go("naming", func() { h.run(token) })
 	return true
 }
 
@@ -107,7 +108,7 @@ func (h *MetadataHandler) FramesOnly() {
 	}
 	h.running = true
 	h.mu.Unlock()
-	go func() {
+	background.Go("naming", func() {
 		defer func() {
 			h.mu.Lock()
 			h.running = false
@@ -116,7 +117,7 @@ func (h *MetadataHandler) FramesOnly() {
 		if _, err := media.Frames(h.Store.DB, media.FindFFmpeg(), h.ImageDir, 500, h.Log); err != nil {
 			h.Log.Error("frames: pass failed", "error", err)
 		}
-	}()
+	})
 }
 
 // Status is GET /Metadata/Status.

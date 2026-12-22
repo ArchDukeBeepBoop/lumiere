@@ -72,7 +72,6 @@ extension MPVVideoView {
             let message = mpv_error_string(status).map { String(cString: $0) } ?? "error \(status)"
             throw PlayerEngineError.engineUnavailable("mpv render context: \(message)")
         }
-        renderContext = context
 
         // The callback is a file-scope function, not a closure written here, and
         // that is load-bearing: a closure inside this main-actor-isolated class
@@ -88,50 +87,33 @@ extension MPVVideoView {
         // — `stop()` unregisters and SwiftUI drops the representable — and the block
         // resurrects a freed object. A use-after-free is not a crash you can read
         // from a log, which is why it is worth the two lines of bookkeeping.
-        let retained = Unmanaged.passRetained(self).toOpaque()
-        callbackContext = retained
-        mpv_render_context_set_update_callback(context, mpvRenderUpdate, retained)
+        // The renderer draws on its own thread (see `MPVRenderer`), and mpv's
+        // callback only wakes it — no hop to the main queue per frame. Retained
+        // for as long as mpv can call back, released after it is unregistered.
+        guard let cgl = openGLContext.cglContextObj else {
+            mpv_render_context_free(context)
+            throw PlayerEngineError.engineUnavailable("No CGL context for the video view.")
+        }
+        let (w, h) = pixelSize()
+        let renderer = MPVRenderer(cglAddress: Int(bitPattern: cgl), render: context, width: w, height: h)
+        self.renderer = renderer
+        renderer.start()
     }
 
+    /// Stops the render thread, which then frees mpv's render context — before
+    /// the mpv handle goes, which is why `MPVEngine.stop()` calls this first.
     func destroyRenderContext() {
-        guard let renderContext else { return }
-        // Order matters: stop new callbacks, then tear the context down, and only
-        // then drop the reference mpv was holding. Releasing first would reopen the
-        // window this closes.
-        mpv_render_context_set_update_callback(renderContext, nil, nil)
-        mpv_render_context_free(renderContext)
-        self.renderContext = nil
-        if let retained = callbackContext {
-            callbackContext = nil
-            Unmanaged<MPVVideoView>.fromOpaque(retained).release()
-        }
+        renderer?.stop()
+        renderer = nil
     }
 }
 
-/// mpv's "a frame is ready" callback.
+/// mpv's "a frame is ready" callback, on mpv's own thread.
 ///
-/// Deliberately at file scope so it is nonisolated: see the note at the call
-/// site. It touches nothing main-actor until it is actually on the main thread.
+/// At file scope so it is nonisolated: a closure written in the main-actor view
+/// would trap on entry from mpv's thread. It only wakes the render thread —
+/// `MPVRenderer` is Sendable, so nothing here crosses an isolation boundary.
 func mpvRenderUpdate(_ ctx: UnsafeMutableRawPointer?) {
     guard let ctx else { return }
-    // Boxed so the raw pointer is Sendable in name as well as in fact: it is the
-    // same immutable view pointer mpv was handed at setup and is never mutated.
-    // Captured strongly for the hop. The registration above holds a reference for
-    // as long as mpv can call this, so reading the value here is safe; capturing it
-    // in the block is what keeps it alive until the block actually runs.
-    let view = MPVViewPointer(raw: ctx).view
-    DispatchQueue.main.async {
-        MainActor.assumeIsolated {
-            view.renderIfNeeded()
-        }
-    }
-}
-
-/// Carries the view pointer from mpv's render thread to the main actor.
-struct MPVViewPointer: @unchecked Sendable {
-    let raw: UnsafeMutableRawPointer
-
-    var view: MPVVideoView {
-        Unmanaged<MPVVideoView>.fromOpaque(raw).takeUnretainedValue()
-    }
+    Unmanaged<MPVRenderer>.fromOpaque(ctx).takeUnretainedValue().frameDue()
 }

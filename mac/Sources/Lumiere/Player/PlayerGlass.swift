@@ -12,8 +12,11 @@ import SwiftUI
 struct PlayerSegmented<Item: Hashable & Identifiable>: View {
     let items: [Item]
     @Binding var selection: Item
-    let title: (Item) -> String
-    var icon: ((Item) -> String)? = nil
+    /// `@Sendable`, so a closure written in a view cannot inherit the main actor:
+    /// SwiftUI may read labels off the main thread while measuring, and a
+    /// main-actor closure called there traps (crash, 2026-12-20).
+    let title: @Sendable (Item) -> String
+    var icon: (@Sendable (Item) -> String)? = nil
     @Namespace private var thumb
 
     var body: some View {
@@ -26,6 +29,7 @@ struct PlayerSegmented<Item: Hashable & Identifiable>: View {
                     HStack(spacing: 5) {
                         if let icon { Image(systemName: icon(item)).font(Theme.Glyph.sm(.semibold)) }
                         Text(title(item)).font(Theme.Font.playerTab).lineLimit(1)
+                            .minimumScaleFactor(0.75)
                     }
                     .padding(.horizontal, Theme.Space.sm + 2)
                     .padding(.vertical, 6)

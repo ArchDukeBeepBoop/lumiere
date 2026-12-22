@@ -20,8 +20,11 @@ extension AppModel {
     func enterRoom() async {
         guard hasPrivateLibraries, !isShowingPrivateLibraries else { return }
         if Preference.roomRequiresUnlock.value, !(await Self.unlock()) { return }
+        music.beforeRoom = Set(music.queue.map(\.id))
         RoomPreferences.enter()
         RoomChrome.apply(inRoom: true)
+        RoomHideKey.update(inRoom: true)
+        NowPlaying.shared.inRoom = true
         await setShowingPrivateLibraries(true)
         pendingRoute = .home
         Diagnostics.log("[room] entered")
@@ -31,8 +34,11 @@ extension AppModel {
     /// were, and nothing of the room left in the back stack.
     func leaveRoom() async {
         guard isShowingPrivateLibraries else { return }
+        stopRoomMusic()
         RoomPreferences.leave()
         RoomChrome.apply(inRoom: false)
+        RoomHideKey.update(inRoom: false)
+        NowPlaying.shared.inRoom = false
         await setShowingPrivateLibraries(false)
         pendingRoute = .home
         Diagnostics.log("[room] left")
@@ -60,7 +66,16 @@ extension AppModel {
     /// Closes the room after Lumiere has been in the background for the chosen
     /// time. Started once at launch.
     func watchRoomIdle() {
+        watchRoomWindows()
+        watchSleepAndLock()
         let center = NotificationCenter.default
+        // ⌃⌘H from another app: out of the room, and Lumiere out of sight.
+        center.addObserver(forName: .roomHideKeyPressed, object: nil, queue: .main) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                await self?.hideNow()
+                NSApp.hide(nil)
+            }
+        }
         center.addObserver(forName: NSApplication.didResignActiveNotification, object: nil, queue: .main) { _ in
             Task { @MainActor in RoomIdle.leftAt = Date() }
         }
@@ -91,15 +106,25 @@ enum RoomChrome {
     private static var outside: NSAppearance?
     private static var replaced = false
 
+    /// One window, as the room wants it. Also called for every window that
+    /// appears while the room is open — a reopened main window, the mini player,
+    /// Backups — which the loop in `apply` never saw. See `watchRoomWindows`.
+    static func cover(_ window: NSWindow) {
+        // Kept out of screenshots, screen sharing and recordings while inside.
+        let blocks = RoomExposure.blocksCapture(inRoom: isOpen, preference: Preference.roomBlocksCapture.value)
+        let sharing: NSWindow.SharingType = blocks ? .none : .readOnly
+        if window.sharingType != sharing { window.sharingType = sharing }
+        // The title is what the Dock, Mission Control and the Window menu show.
+        if isOpen, window.title != "Lumiere", window.identifier?.rawValue.hasPrefix("main") ?? true {
+            window.title = "Lumiere"
+        }
+    }
+
     static func apply(inRoom: Bool) {
         isOpen = inRoom
         RoomTheme.isOn = inRoom && Preference.roomUsesOwnTheme.value
-        for window in NSApp.windows where window.isVisible {
-            // Kept out of screenshots, screen sharing and recordings while inside.
-            window.sharingType = inRoom && Preference.roomBlocksCapture.value ? .none : .readOnly
-            // The title is what the Dock, Mission Control and the Window menu show.
-            window.title = "Lumiere"
-        }
+        RoomTheme.warm.store(Preference.roomThemeWarm.value, ordering: .relaxed)
+        for window in NSApp.windows where window.isVisible { cover(window) }
         // The palette is resolved when drawn; a nudge to the appearance makes
         // every view draw again with the room's colours, or without them.
         //

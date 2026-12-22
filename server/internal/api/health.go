@@ -63,6 +63,7 @@ func (h HealthHandler) Register(mux *http.ServeMux) {
 	mux.HandleFunc("POST /Library/Health/Restore", h.Restore)
 	mux.HandleFunc("POST /Library/Health/MoveMisfiled", h.MoveMisfiled)
 	mux.HandleFunc("POST /Library/Health/UndoMove", h.UndoMove)
+	mux.HandleFunc("POST /Lumiere/Items/Move", h.MoveItems)
 	mux.HandleFunc("POST /Library/Repairs/UndoSeating", h.UndoSeating)
 	mux.HandleFunc("POST /Library/Health/FileTitles", h.FileTitles)
 	mux.HandleFunc("POST /Library/Health/FileTitles/Undo", h.FileTitlesUndo)

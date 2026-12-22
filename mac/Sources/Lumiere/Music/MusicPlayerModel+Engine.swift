@@ -34,7 +34,7 @@ extension MusicPlayerModel {
         loadedThrough = index + items.count - 1
 
         let player = AVQueuePlayer(items: items)
-        player.volume = isMuted ? 0 : Float(volume)
+        player.volume = effectiveGain
         // Start now rather than buffering ahead first. The default waits until it
         // believes it can play through without stalling, which on a LAN server adds
         // a beat of silence to every single track for a stall that was never going
@@ -45,6 +45,7 @@ extension MusicPlayerModel {
         observe(player)
         position = 0
         duration = 0
+        songChanged()
     }
 
     /// Builds up to `count` player items starting at `index`.
@@ -96,6 +97,7 @@ extension MusicPlayerModel {
             MainActor.assumeIsolated {
                 guard let self else { return }
                 self.position = time.seconds
+                self.tick(at: time.seconds)
                 if let item = player.currentItem {
                     let length = item.duration.seconds
                     if length.isFinite, length > 0 { self.duration = length }
@@ -122,8 +124,16 @@ extension MusicPlayerModel {
             guard let finished else { return }
             MainActor.assumeIsolated {
                 guard let self, self.ourItemIDs.contains(finished) else { return }
-                if self.queue.indices.contains(self.currentIndex) {
-                    self.onTrackFinished?(self.queue[self.currentIndex])
+                if self.sleep == .endOfSong {
+                    self.fallAsleep()
+                    // The next song is ready but not started: Play goes on to it.
+                    if self.currentIndex < self.queue.count - 1 {
+                        self.currentIndex += 1
+                        self.rebuildPlayer(startingAt: self.currentIndex)
+                    } else {
+                        self.rest()
+                    }
+                    return
                 }
                 self.advance(automatic: true)
             }
@@ -153,8 +163,7 @@ extension MusicPlayerModel {
                 rebuildPlayer(startingAt: 0)
                 resume()
             } else {
-                pause()
-                seek(to: 0)
+                rest()
             }
             return
         }
@@ -166,10 +175,19 @@ extension MusicPlayerModel {
             position = 0
             duration = 0
             refillLookahead()
+            songChanged()
         } else {
             rebuildPlayer(startingAt: currentIndex)
             resume()
         }
+    }
+
+    /// The end of the queue. The finished song has left the player, so it is let
+    /// go: Play builds a new one, where it used to press play on nothing.
+    func rest() {
+        pause()
+        teardown()
+        seek(to: 0)
     }
 
     /// Drops everything queued behind the current track and re-stocks the window.
@@ -178,6 +196,7 @@ extension MusicPlayerModel {
     /// tail be removed without touching what is playing, so reordering the queue
     /// never interrupts audio.
     func restockAfterCurrent() {
+        defer { onChange?() }
         guard let player else { return }
         for item in player.items().dropFirst() { player.remove(item) }
         loadedThrough = currentIndex

@@ -16,7 +16,8 @@ enum DockMenu {
             entries = []
             return
         }
-        let resume = (try? await repository.resumeEntries(limit: 6)) ?? []
+        // A failed read keeps the menu as it was; only the room empties it.
+        guard let resume = try? await repository.resumeEntries(limit: 6) else { return }
         entries = resume.map { entry in
             let item = entry.item
             let title = item.seriesName.map { "\($0) — \(item.name)" } ?? item.name

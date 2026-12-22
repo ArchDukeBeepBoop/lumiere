@@ -52,11 +52,34 @@ struct LumiereApp: App {
                 .onChange(of: appearance) { appearance.apply() }
         }
         .defaultSize(width: 1280, height: 800)
-        .windowToolbarStyle(.unifiedCompact(showsTitle: false))
+        // No title bar: the traffic lights float over the page. See `WindowChrome`.
+        .windowStyle(.hiddenTitleBar)
         .commands {
             AppCommands(app: app)
             LibraryCommands(app: app)
         }
+
+        // Lumiere Server's switch, folded in from LumiereControl. The icon stays
+        // whether or not a window is open; see `DockPresence`.
+        MenuBarExtra {
+            let server = ServerStartup.shared
+            MenuView(server: server.server, backups: server.backups, monitor: server.monitor)
+        } label: {
+            Image(nsImage: ServerGlyph.image(running: ServerStartup.shared.server.state == .running))
+        }
+        .menuBarExtraStyle(.window)
+
+        Window("Backups", id: BackupBrowser.windowID) {
+            BackupBrowser(backups: ServerStartup.shared.backups, server: ServerStartup.shared.server)
+        }
+        .windowResizability(.contentMinSize)
+        .defaultLaunchBehavior(.suppressed)
+
+        Window("Server Settings", id: ServerSettingsView.windowID) {
+            ServerSettingsView(loginItem: ServerStartup.shared.loginItem, server: ServerStartup.shared.server)
+        }
+        .windowResizability(.contentSize)
+        .defaultLaunchBehavior(.suppressed)
     }
 }
 
@@ -68,9 +91,35 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         // Running from a .app bundle, SwiftPM binaries still launch as a
         // background-only process unless the activation policy is set.
-        NSApp.setActivationPolicy(.regular)
-        NSApp.activate(ignoringOtherApps: true)
+        MainActor.assumeIsolated {
+            // Finder › Services › Play in Lumiere. See `FinderService`.
+            NSApp.servicesProvider = finderService
+            NSUpdateDynamicServices()
+            NSApp.setActivationPolicy(DockPresence.policy(showInDock: DockPresence.showInDock))
+            let windowless = DockPresence.opensWindowless(
+                arguments: CommandLine.arguments, launchedAsLoginItem: DockPresence.launchedAsLoginItem)
+            if windowless {
+                // SwiftUI opens the main window at launch; at login only the
+                // menu icon should appear.
+                // The window may not exist yet this early, so after it does.
+                DispatchQueue.main.async {
+                    for window in NSApp.windows where window.identifier?.rawValue.hasPrefix("main") == true {
+                        window.close()
+                    }
+                }
+            } else {
+                NSApp.activate(ignoringOtherApps: true)
+            }
+            ServerStartup.shared.start()
+        }
     }
+
+    /// Quitting leaves a launchd server serving; see `ServerStartup.stop`.
+    func applicationWillTerminate(_ notification: Notification) {
+        MainActor.assumeIsolated { ServerStartup.shared.stop() }
+    }
+
+    let finderService = FinderService()
 
     @MainActor
     func installPlaybackMenus(bridge: PlayerBridge) {
@@ -89,7 +138,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     @MainActor
     func applicationDockMenu(_ sender: NSApplication) -> NSMenu? { DockMenu.menu() }
 
+    /// Never: the menu icon keeps Lumiere — and its watch over the server —
+    /// running with every window closed.
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
-        true
+        DockPresence.quitsWithLastWindow
     }
 }

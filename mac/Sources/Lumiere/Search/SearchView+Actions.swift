@@ -12,10 +12,17 @@ extension SearchView {
         EntryActionContext(
             app: app,
             repository: repository,
-            // A search has no rows to refresh individually — the result set is
-            // the query — so re-running it is the honest equivalent.
-            refreshRow: { _ in search() }
+            // The changed title, swapped into its own place. Re-running the
+            // search re-ranked it on its new name, so an Identify moved it or
+            // dropped it from the results. See `InPlace`.
+            refreshRow: { id in await refreshResult(id: id) }
         )
+    }
+
+    func refreshResult(id: String) async {
+        guard let fresh = try? await repository.entry(id: id) else { return }
+        InPlace.swap(fresh, in: &localResults)
+        InPlace.swap(fresh, in: &serverResults)
     }
 
     func actions(for entry: LibraryEntry) -> MetadataActions? {

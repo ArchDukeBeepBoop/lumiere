@@ -1,27 +1,11 @@
 import SwiftUI
 import LumiereKit
 
-/// A genre, as a piece of artwork you can click.
+/// A genre as a card: up to three of its posters, its name and its count.
 ///
-/// Jellyfin reaches genres through a sidebar list of words, which is a filing
-/// cabinet: you have to already know what you want before the UI helps. Apple TV
-/// treats a category as a destination with a picture on it, and that is what this
-/// is — the genre's own titles supply the artwork, the genre supplies the name,
-/// and the count says how much is behind it.
-///
-/// A mosaic of up to three posters rather than one still, which is the fix for
-/// the complaint that genres all looked alike. One still meant the card showed
-/// the newest title in the genre — and on a library organised the way most are,
-/// the newest thing in Action is also the newest thing in Adventure and Thriller,
-/// so three cards in the same row carried the same picture, often a picture
-/// already on a shelf twenty points below.
-///
-/// It costs less than the single image it replaces, not more. Three slices a
-/// third of the card wide decode roughly a third of the pixels each, so the card
-/// totals slightly under one full-width backdrop — the opposite of the usual
-/// mosaic trade, and the reason the row can now afford eighteen cards. The old
-/// comment here warned against "four decoded bitmaps times ten cards"; that
-/// warning was about four *full-size* tiles, which this is not.
+/// Three posters rather than one, since the newest title in Action is often
+/// the newest in Adventure too and the cards looked alike. Each slice is
+/// decoded at a third of the width, so a card costs about one backdrop.
 struct GenreCard: View {
     let genre: GenreCardItem
     let serverURL: URL

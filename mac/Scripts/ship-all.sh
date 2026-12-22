@@ -1,5 +1,5 @@
 #!/bin/bash
-# Check, trial and install all three: the server, LumiereControl and Lumiere.
+# Check, trial and install both: the server and Lumiere, which carries it.
 #
 #   ./Scripts/ship-all.sh            everything
 #   ./Scripts/ship-all.sh --no-open  install, but leave both apps closed
@@ -11,7 +11,8 @@
 #   2. the server's startup and repair passes on a copy of the real library,
 #      so a rule that meets the real data badly is caught before it runs on it
 #   3. both apps quit — an install over a running app fails half-way
-#   4. LumiereControl (which carries the server) first, then Lumiere
+#   4. Lumiere, which carries the server (LumiereControl was merged into it
+#      on 2026-11-23; a copy left in /Applications goes to the Trash)
 set -euo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 OPEN=1
@@ -37,21 +38,17 @@ if [ -x "$VULNCHECK" ]; then
 fi
 echo "==> End to end on a new server"; "$HERE/mac/Scripts/e2e-server.sh" > /tmp/ship-e2e.log 2>&1 \
     || { tail -5 /tmp/ship-e2e.log; exit 1; }
-echo "==> LumiereControl checks"; (cd "$HERE/control" && ./Scripts/check.sh > /tmp/ship-ctl.log 2>&1) \
-    || { tail -20 /tmp/ship-ctl.log; exit 1; }
 if [ -f "$DB" ]; then
     echo "==> Trial on a copy of the library"
     (cd "$HERE/server" && LUMIERE_TRIAL_DB="$DB" go test ./internal/trial -count=1 -v 2>&1 \
-        | grep -E "→|FAIL|grew|fell|removed" ; exit "${PIPESTATUS[0]}")
+        | grep -E "→|FAIL|trial_test.go" ; exit "${PIPESTATUS[0]}")
 fi
 
 # Both apps built now, with the server still up. Building used to happen after
 # the server was stopped, which kept the library offline for the six minutes
 # the builds take — to the phone and the TV too — and read as a server that
 # took six minutes to start. Now the server is down only for the swap.
-echo "==> Building both apps (the server keeps running)"
-(cd "$HERE/control" && ./Scripts/bundle.sh release > /tmp/ship-ctl-bundle.log 2>&1) \
-    || { tail -20 /tmp/ship-ctl-bundle.log; exit 1; }
+echo "==> Building Lumiere and the server (the server keeps running)"
 (cd "$HERE/mac" && ./Scripts/bundle.sh release > /tmp/ship-bundle.log 2>&1) \
     || { tail -20 /tmp/ship-bundle.log; exit 1; }
 
@@ -90,17 +87,20 @@ done
 pkill -9 -x Lumiere 2>/dev/null || true
 pkill -x lumiered 2>/dev/null || true
 
-echo "==> Installing LumiereControl"; (cd "$HERE/control" && ./Scripts/install.sh --no-build > /tmp/ship-ctl-install.log 2>&1)
-echo "==> Installing Lumiere";        (cd "$HERE/mac" && ./Scripts/install.sh --no-build > /tmp/ship-app-install.log 2>&1)
+echo "==> Installing Lumiere"; (cd "$HERE/mac" && ./Scripts/install.sh --no-build > /tmp/ship-app-install.log 2>&1) \
+    || { tail -20 /tmp/ship-app-install.log; exit 1; }
+# The separate controller is retired: to the Trash, never deleted.
+if [ -d /Applications/LumiereControl.app ]; then
+    echo "==> Moving the old LumiereControl to the Trash"
+    mv /Applications/LumiereControl.app "$HOME/.Trash/LumiereControl-$(date +%Y%m%d%H%M%S).app"
+fi
 
 if [ "$OPEN" = 1 ]; then
-    open -a LumiereControl
-    sleep 5
     open -a Lumiere
 elif [ "$SERVER_WAS_UP" = 1 ]; then
-    # In the background: LumiereControl carries the server, and -g keeps its
-    # window from coming forward.
-    open -g -a LumiereControl
+    # In the background and windowless: Lumiere carries the server, and
+    # --background opens it to the menu bar only, as a login launch does.
+    open -g -a Lumiere --args --background
 fi
 
 # Not shipped until the server answers. A server that installs and then fails

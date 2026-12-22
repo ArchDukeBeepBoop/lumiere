@@ -2,6 +2,7 @@
 
 package app.lumiere.android.tv
 
+import app.lumiere.android.api.nextInCollection
 import app.lumiere.android.ui.pointable
 import app.lumiere.android.ui.hoverFocuses
 
@@ -114,6 +115,10 @@ fun TvDetailScreen(state: AppState, id: String, refreshKey: Int, startSeason: St
     var extras by remember { mutableStateOf<List<Item>>(emptyList()) }
     var nextUp by remember { mutableStateOf<Item?>(null) }
     var missing by remember { mutableStateOf(false) }
+    var nextIn by remember { mutableStateOf<app.lumiere.android.api.NextIn?>(null) }
+    /** The language list open over the page: "Audio" or "Subtitle", with the tracks it lists. */
+    var langPick by remember { mutableStateOf<Pair<String, List<app.lumiere.android.api.MediaStream>>?>(null) }
+    var langVersion by remember { mutableStateOf(0) }
 
     LaunchedEffect(id, refreshKey) {
         val found = runCatching { state.itemOrSaved(id) }.getOrElse { missing = true; null } ?: return@LaunchedEffect
@@ -132,6 +137,8 @@ fun TvDetailScreen(state: AppState, id: String, refreshKey: Int, startSeason: St
             .let { c -> if (found.type == "BoxSet") app.lumiere.android.api.inWatchOrder(c, server.watchOrder(id)) else c }
         similar = state.visible(runCatching { server.similar(userId, id) }.getOrDefault(emptyList()))
         extras = server.extras(userId, id)
+        // "Next in Monogatari": what follows this in its franchise, never a title the room hides.
+        nextIn = server.nextInCollection(userId, found)?.takeIf { !state.hides(it.item.libraryId) }
     }
     LaunchedEffect(season?.id, refreshKey) {
         val s = season ?: return@LaunchedEffect
@@ -164,7 +171,7 @@ fun TvDetailScreen(state: AppState, id: String, refreshKey: Int, startSeason: St
             LaunchedEffect(current.id) { app.lumiere.android.ui.ArtColour.of(server, current)?.let { app.lumiere.android.ui.QuestGround.tint = app.lumiere.android.ui.QuestGround.glowOf(it) } }
             app.lumiere.android.ui.HeroArt(current, server, Modifier.align(Alignment.TopEnd).padding(end = 56.dp, top = 48.dp).fillMaxWidth(0.46f))
         } else Box(Modifier.align(Alignment.TopEnd).fillMaxWidth(0.9f).fillMaxHeight(0.92f)) {
-            AsyncImage(imageFor(current, server, CardShape.Wide, 1600), null, contentScale = ContentScale.Crop,
+            AsyncImage(imageFor(current, server, CardShape.Wide, 1920), null, contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize())
             Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(0f to Palette.canvas, 0.25f to Palette.canvas.copy(alpha = 0.5f), 0.5f to Color.Transparent)))
             Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.5f to Color.Transparent, 1f to Palette.canvas)))
@@ -200,9 +207,22 @@ fun TvDetailScreen(state: AppState, id: String, refreshKey: Int, startSeason: St
             item {
                 Top(state, current, nextUp, Modifier.height(h * app.lumiere.android.ui.TvSpace.banner).onFocusChanged { topFocused = it.hasFocus }, topFirst,
                     inOrder = if (current.type == "BoxSet") children.filter { it.isPlayable }.let { c -> c.firstOrNull { !it.played } ?: c.firstOrNull() } else null,
-                    onFavourite = { fav -> scope.launch { server.setFavorite(current.id, fav); item = current.copy(favorite = fav) } },
+                    // The star turns only once the Mac has it: offline, the press used to crash the app.
+                    onFavourite = { fav -> scope.launch { if (runCatching { server.setFavorite(current.id, fav) }.isSuccess) item = current.copy(favorite = fav) } },
                     onPlayed = { p -> scope.launch { state.ledger.setPlayed(server, current.id, p); item = current.copy(played = p) } })
             }
+            // The languages it will play in, as the Mac's chips: the film's own tracks, or the next episode's.
+            val tracks = (if (current.isSeries) nextUp ?: episodes.firstOrNull() else current)?.streams.orEmpty()
+            if (Languages.unique(tracks, "Audio").isNotEmpty()) item(key = "languages") {
+                val chosen = state.settings.tracksFor(Languages.key(current)).also { @Suppress("UNUSED_EXPRESSION") langVersion }
+                LanguageChips(Languages.audioLabel(chosen?.first, tracks), Languages.subtitleLabel(chosen?.second),
+                    Modifier.padding(start = 56.dp, top = 2.dp, bottom = 6.dp).onFocusChanged { if (it.hasFocus) below = 1 },
+                    onAudio = { langPick = "Audio" to tracks }, onSubtitles = { langPick = "Subtitle" to tracks })
+            }
+            nextIn?.let { n -> item(key = "nextIn") {
+                NextInCard(n, server, Modifier.padding(start = 56.dp, top = 4.dp, bottom = 8.dp).onFocusChanged { if (it.hasFocus) below = 1 }) {
+                    state.push(Screen.Detail(n.item.id)) }
+            } }
             if (seasons.isNotEmpty()) {
                 item {
                     // Seasons and their filters in one frosted capsule, as the Library's segmented control.
@@ -286,7 +306,17 @@ fun TvDetailScreen(state: AppState, id: String, refreshKey: Int, startSeason: St
                         exit = { d -> if (d == androidx.compose.ui.focus.FocusDirection.Left || d == androidx.compose.ui.focus.FocusDirection.Right)
                             androidx.compose.ui.focus.FocusRequester.Cancel else androidx.compose.ui.focus.FocusRequester.Default }
                     }, state = rowState, contentPadding = PaddingValues(horizontal = 56.dp, vertical = 14.dp), horizontalArrangement = Arrangement.spacedBy(24.dp)) {
-                        items(episodes.filter { !onlyUnwatched || !it.played }, key = { it.id }) { e -> Box(Modifier.onFocusChanged { if (it.hasFocus) { state.lastEpisode[id] = e.id; focusedEp = e } }) { Episode(e, state, next = e.id == nextUp?.id) } }
+                        // The season's own cover leads its episodes, as on the Mac — where it has one that isn't
+                        // just the show's. Drawn with the first episode, so the row's places stay the episodes'.
+                        val shown = episodes.filter { !onlyUnwatched || !it.played }
+                        val cover = season?.let { SeasonCover.of(it, current) }
+                        items(shown, key = { it.id }) { e ->
+                            androidx.compose.foundation.layout.Row(horizontalArrangement = Arrangement.spacedBy(24.dp)) {
+                                if (cover != null && e.id == shown.first().id) AsyncImage(server.imageUrl(cover.first, "Primary", cover.second, 240), season?.name,
+                                    contentScale = ContentScale.Crop, modifier = Modifier.height(135.dp).aspectRatio(2f / 3f).clip(RoundedCornerShape(10.dp)).background(Palette.surface))
+                                Box(Modifier.onFocusChanged { if (it.hasFocus) { state.lastEpisode[id] = e.id; focusedEp = e } }) { Episode(e, state, next = e.id == nextUp?.id) }
+                            }
+                        }
                     }
                 }
             }
@@ -327,6 +357,19 @@ fun TvDetailScreen(state: AppState, id: String, refreshKey: Int, startSeason: St
                 app.lumiere.android.ui.InfoArea(if (hidden) ep.copy(overview = null) else ep, server, Modifier.fillMaxWidth().height(h * app.lumiere.android.ui.TvSpace.strip))
             }
         }
+        langPick?.let { (type, tracks) ->
+            val key = Languages.key(current)
+            val codes = Languages.unique(tracks, type)
+            val chosen = state.settings.tracksFor(key)?.let { if (type == "Audio") it.first else it.second }
+            TvChooser(if (type == "Audio") "Audio" else "Subtitles", codes.map(Languages::name),
+                chosen?.takeIf { it != "off" }?.let(Languages::name), allLabel = if (type == "Audio") null else "Off",
+                onPick = { picked ->
+                    val code = codes.firstOrNull { Languages.name(it) == picked }
+                    if (type == "Audio") code?.let { state.settings.rememberTracks(key, audio = it) }
+                    else state.settings.rememberTracks(key, text = code ?: "off")
+                    langVersion++
+                }) { langPick = null }
+        }
     }
 }
 
@@ -338,7 +381,11 @@ private fun Top(state: AppState, item: Item, nextUp: Item?, modifier: Modifier, 
     Box(modifier.fillMaxWidth()) {
         Column(Modifier.align(Alignment.BottomStart).padding(start = 56.dp, bottom = 24.dp).widthIn(max = 440.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            item.seriesName?.let { Text(it, style = MaterialTheme.typography.titleMedium, color = Palette.accent) }
+            // An episode carries its show's logo above its own name, as Apple's episode pages do.
+            if (item.isEpisode && item.seriesId != null && item.seriesLogoTag != null)
+                AsyncImage(server.imageUrl(item.seriesId, "Logo", item.seriesLogoTag, 500), item.seriesName, contentScale = ContentScale.Fit,
+                    alignment = Alignment.BottomStart, modifier = Modifier.height(48.dp).widthIn(max = 240.dp))
+            else item.seriesName?.let { Text(it, style = MaterialTheme.typography.titleMedium, color = Palette.accent) }
             if (item.logoTag != null && !item.isEpisode) {
                 AsyncImage(server.imageUrl(item.id, "Logo", item.logoTag, 760), item.name, contentScale = ContentScale.Fit,
                     alignment = Alignment.BottomStart, modifier = Modifier.height(72.dp).widthIn(max = 300.dp))
@@ -652,4 +699,13 @@ private fun StorySheet(item: Item, onClose: () -> Unit) {
             }
         }
     }
+}
+
+/**
+ * A season's own cover: its id and tag, when it has a picture that isn't the show's standing in
+ * (a season with none inherits the show's, which beside the show's own page says nothing). Pure, so it's tested.
+ */
+object SeasonCover {
+    fun of(season: Item, show: Item): Pair<String, String>? =
+        season.primaryTag?.takeIf { it != show.primaryTag }?.let { season.id to it }
 }

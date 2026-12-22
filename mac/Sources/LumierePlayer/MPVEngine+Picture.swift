@@ -50,6 +50,6 @@ extension MPVEngine {
     /// mpv's `sub-step`: retimes so the line `lines` away is on screen now.
     public func stepSubtitleTiming(lines: Int) async -> Double {
         command(["sub-step", String(lines)])
-        return doubleProperty("sub-delay") ?? 0
+        return await doubleProperty("sub-delay") ?? 0
     }
 }

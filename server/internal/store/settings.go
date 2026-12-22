@@ -2,6 +2,7 @@ package store
 
 import (
 	"encoding/json"
+	"lumiere-server/internal/background"
 	"time"
 )
 
@@ -19,13 +20,10 @@ type ServerSettings struct {
 	ResumeWeeks int
 	// ScanEveryHours looks at the disk on its own this often. Zero is never.
 	ScanEveryHours int
-	// QuietFrom and QuietTo are the hours, 0–23, preview making is allowed
-	// in — a whole-file decode per video. Equal means any hour. Scans are a
-	// walk of the disk and run at any hour nothing is playing.
-	QuietFrom int
-	QuietTo   int
-	// MakesPreviews makes scrubbing previews for files that have none.
-	MakesPreviews bool
+	// AlwaysWorks does scans, frames, chapters and subtitles whenever the
+	// drive is there. Off — the default — the drive is left alone until a
+	// Lumiere app is used. See background.InUse.
+	AlwaysWorks bool
 	// ListensOnNetwork serves the library to the home network as well as to
 	// this Mac — how a phone or TV reaches it. Off unless turned on.
 	ListensOnNetwork bool
@@ -40,12 +38,10 @@ type ServerSettings struct {
 const metaServerSettings = "server_settings"
 
 // DefaultServerSettings is what an untouched server does: the behaviour it
-// had before any of this was a setting, plus a nightly scan and previews made
-// in the small hours.
+// had before any of this was a setting, plus a scan every few hours.
 func DefaultServerSettings() ServerSettings {
 	return ServerSettings{
-		WatchedPercent: 90, ScanEveryHours: 6,
-		QuietFrom: 1, QuietTo: 7, MakesPreviews: true, AutoCollections: true,
+		WatchedPercent: 90, ScanEveryHours: 6, AutoCollections: true,
 	}
 }
 
@@ -62,6 +58,7 @@ func (s *Store) Settings() ServerSettings {
 func (s *Store) SetSettings(v ServerSettings) (ServerSettings, error) {
 	v = v.clamped()
 	raw, _ := json.Marshal(v)
+	background.SetAlwaysWorks(v.AlwaysWorks)
 	return v, s.SetMeta(metaServerSettings, string(raw))
 }
 
@@ -76,27 +73,7 @@ func (v ServerSettings) clamped() ServerSettings {
 	if v.ScanEveryHours < 0 {
 		v.ScanEveryHours = 0
 	}
-	if v.QuietFrom < 0 || v.QuietFrom > 23 {
-		v.QuietFrom = d.QuietFrom
-	}
-	if v.QuietTo < 0 || v.QuietTo > 23 {
-		v.QuietTo = d.QuietTo
-	}
 	return v
-}
-
-// InQuietHours says whether heavy work may run at t. A window that wraps
-// midnight (22 to 6) is read the way anyone would read it.
-func (v ServerSettings) InQuietHours(t time.Time) bool {
-	h := t.Hour()
-	switch {
-	case v.QuietFrom == v.QuietTo:
-		return true
-	case v.QuietFrom < v.QuietTo:
-		return h >= v.QuietFrom && h < v.QuietTo
-	default:
-		return h >= v.QuietFrom || h < v.QuietTo
-	}
 }
 
 // RecentlyPlaying says whether any player has reported in the last few

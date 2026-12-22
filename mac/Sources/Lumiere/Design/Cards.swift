@@ -1,4 +1,5 @@
 import SwiftUI
+import AppKit
 import LumiereKit
 
 /// A poster tile. The unit of the library grid and most shelves.
@@ -38,6 +39,13 @@ struct PosterCard: View {
     @AppStorage(Preference.typeAwareCardLines.name) private var typeAwareCardLines
         = Preference.typeAwareCardLines.defaultValue
     @AppStorage("showsUnwatchedBadges") private var showsUnwatchedBadges = true
+    @AppStorage(Preference.roomLook.name) private var roomLook = Preference.roomLook.defaultValue
+    @AppStorage(Preference.roomHidesTitles.name) private var roomHidesTitles = Preference.roomHidesTitles.defaultValue
+    private var titleShown: Bool {
+        RoomLook.showsTitle(inRoom: app?.isShowingPrivateLibraries == true,
+                            look: RoomLook(rawValue: roomLook) ?? .discreet,
+                            hidesTitles: roomHidesTitles, isHovering: isHovering)
+    }
     @AppStorage(UnwatchedMarker.storageKey) private var unwatchedMarker = UnwatchedMarker.corner
 
     /// Whether this card is being drawn at home-shelf size.
@@ -55,12 +63,23 @@ struct PosterCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.Space.sm) {
             artwork
-            if showsTitle { labels }
+            // Hidden in the room's own look until pointed at; kept in the layout
+            // so the wall does not shift as the pointer moves. See `RoomLook`.
+            if showsTitle { labels.opacity(titleShown ? 1 : 0) }
         }
         .frame(width: width)
         .modifier(MetadataContextMenu(actions: metadata))
         .contentShape(Rectangle())
         .onHover { isHovering = $0; HomeAmbient.shared.hover(entry, $0) }
+        // Lumiere stopping being active, or its window losing key, ends every
+        // hover — through one shared observer, never one per card. See `HoverReset`.
+        .onChange(of: HoverReset.shared.epoch) { endHover() }
+    }
+
+    private func endHover() {
+        guard isHovering else { return }
+        isHovering = false
+        HomeAmbient.shared.hover(entry, false)
     }
 
     /// What a tile looks like while its metadata is being re-scraped.
@@ -192,6 +211,10 @@ struct PosterCard: View {
         }
     }
 
+    private var titleLines: CardTitleLines.Lines {
+        CardTitleLines.lines(style: titleStyle, hasOverride: titleOverride != nil)
+    }
+
     private var labels: some View {
         VStack(alignment: .leading, spacing: 2) {
             // Full strength whether or not the card is hovered. Dimming every
@@ -216,8 +239,7 @@ struct PosterCard: View {
                 // Middle truncation because these names differ from each other at
                 // the back as often as the front — a release group and a resolution
                 // live there — and the full name is on the item's own page.
-                .lineLimit(titleOverride == nil ? (titleStyle == .metadataTitle ? 1 : 2) : 2,
-                           reservesSpace: titleOverride != nil)
+                .lineLimit(titleLines.limit, reservesSpace: titleLines.reservesSpace)
                 .truncationMode(.middle)
             if let subtitle = subtitleOverride ?? cardSubtitle {
                 Text(subtitle)

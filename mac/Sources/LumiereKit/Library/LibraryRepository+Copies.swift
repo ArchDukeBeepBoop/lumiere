@@ -34,9 +34,10 @@ public extension LibraryRepository {
         if let collectionId = next.collectionId,
            let members = try? await collectionItems(collectionId: collectionId) {
             let ranks = (try? await collectionRanks(collectionId: collectionId)) ?? [:]
+            let ranked = (try? await collectionLayout(collectionId: collectionId))?.Ranked ?? false
             let ordered = CollectionOrder.sorted(
                 members.filter { $0.item.itemType == .movie || $0.item.itemType == .series },
-                by: CollectionOrder.chosen(for: collectionId), ranks: ranks)
+                by: CollectionOrder.chosen(for: collectionId, ranked: ranked), ranks: ranks)
             if let at = ordered.firstIndex(where: { $0.id == entry.id }) {
                 let after = ordered[(at + 1)...]
                 guard let found = unwatched ? after.first(where: { !$0.isPlayed }) : after.first else { return nil }

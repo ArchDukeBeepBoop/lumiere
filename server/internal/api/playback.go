@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
+	"lumiere-server/internal/background"
 	"net/http"
 
 	"lumiere-server/internal/jellyfin"
@@ -83,6 +84,8 @@ func (h PlaybackHandler) PlaybackInfo(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// Playing from here: the server's own work waits. See background.Playing.
+	background.Playing(id)
 	h.Log.Info("playback negotiated", "item", id, "container", item.Container,
 		"streams", len(streams), "session", session)
 

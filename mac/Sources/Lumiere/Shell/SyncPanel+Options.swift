@@ -22,8 +22,8 @@ extension SyncPanel {
         if !app.feedIsLive {
         SettingsCard(title: "Scan Depth", icon: "slider.horizontal.3") {
             Picker("", selection: depthBinding) {
-                Text("Quick — find new items").tag(SyncSelection.Depth.quick)
-                Text("Full — also notice removed items").tag(SyncSelection.Depth.full)
+                Text("Quick: find new items").tag(SyncSelection.Depth.quick)
+                Text("Full: also notice removed items").tag(SyncSelection.Depth.full)
             }
             .pickerStyle(.radioGroup)
             .labelsHidden()
@@ -32,12 +32,12 @@ extension SyncPanel {
                 ? "Reads newest-first and stops as soon as a whole page is already "
                 + "known, so it usually costs a request or two rather than a walk of "
                 + "the whole library. It finds new episodes and new titles quickly, "
-                + "but it never sees the rest of the library — so it cannot remove a "
+                + "but it never sees the rest of the library, so it cannot remove a "
                 + "title whose file you deleted, moved or renamed. Only a full scan can."
                 : "Reads every item in each ticked library and then removes anything "
                 + "the server no longer has. This is the only pass that clears out "
                 + "titles whose files were deleted, moved or renamed on disk. It takes "
-                + "minutes on a large library, and it is safe to stop — a pass that "
+                + "minutes on a large library, and it is safe to stop: a pass that "
                 + "does not finish reading never removes anything.")
         }
         }
@@ -71,10 +71,7 @@ extension SyncPanel {
                     if isSyncing {
                         SettingsNote("A sync is running. Changes here apply from the next one.")
                     }
-                    SettingsNote("Unticked libraries are skipped by every sync, "
-                               + "including the automatic one at launch. Their cached "
-                               + "titles stay browsable — nothing is deleted by "
-                               + "unticking a library.")
+                    SettingsNote("Unticked libraries are never synced. What's already cached stays browsable.")
                 }
             }
         )
@@ -134,7 +131,7 @@ extension SyncPanel {
         let selected = app.syncSelection.libraries(from: app.libraries).count
         guard !scannable.isEmpty else { return "None found" }
         if selected == scannable.count { return "All \(scannable.count) will be scanned" }
-        if selected == 0 { return "None ticked — nothing would be scanned" }
+        if selected == 0 { return "None ticked. Nothing would be scanned" }
         return "\(selected) of \(scannable.count) will be scanned"
     }
 

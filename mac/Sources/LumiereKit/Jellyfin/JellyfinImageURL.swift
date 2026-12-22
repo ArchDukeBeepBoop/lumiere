@@ -93,11 +93,6 @@ extension JellyfinItem {
         return nil
     }
 
-    public func logoSource() -> (itemId: String, tag: String)? {
-        if let tag = imageTags?["Logo"] { return (id, tag) }
-        return nil
-    }
-
     /// "S2 E4" for episodes, the year for films, nil when neither applies.
     public var subtitleLine: String? {
         switch type {

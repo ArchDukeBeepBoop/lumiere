@@ -69,3 +69,6 @@ echo "    season shelves are referenced"
 
 echo "==> Testing"
 swift run LumiereTests
+
+echo "==> Testing the server controls"
+swift run ControlTests

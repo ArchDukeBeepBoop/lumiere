@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"fmt"
 	"log/slog"
+	"lumiere-server/internal/background"
 	"os"
 	"path/filepath"
 	"sort"
@@ -92,6 +93,10 @@ func backupNames(dir string) []string {
 func pruneBackups(dir string) error {
 	keep := retained(backupNames(dir))
 	for _, name := range backupNames(dir) {
+		if keep[name] {
+			// Copies made before they were owner-only. See `copyFile`.
+			os.Chmod(filepath.Join(dir, name), 0o600)
+		}
 		if !keep[name] {
 			if err := os.Remove(filepath.Join(dir, name)); err != nil {
 				return err
@@ -156,11 +161,13 @@ func MoveOldBackups(dataDir, dir string) (int, error) {
 // process. A failure is logged, never fatal: a server that stops serving
 // because it could not copy itself protects nothing.
 func (s *Store) KeepBackedUp(places BackupPlaces, log *slog.Logger) {
-	go func() {
+	background.Go("backups", func() {
 		for {
 			if age := newestBackupAge(places.Dir); age < 20*time.Hour {
 				// A restart, not a new day: the copy from this morning stands.
-				time.Sleep(24*time.Hour - age)
+				if !background.Sleep(24*time.Hour - age) {
+					return
+				}
 				continue
 			}
 			if path, err := s.Backup(places.Dir); err != nil {
@@ -199,9 +206,11 @@ func (s *Store) KeepBackedUp(places BackupPlaces, log *slog.Logger) {
 					log.Info("restore rehearsal passed")
 				}
 			}
-			time.Sleep(24 * time.Hour)
+			if !background.Sleep(24 * time.Hour) {
+				return
+			}
 		}
-	}()
+	})
 }
 
 // newestBackupAge is how long ago the last copy was taken; a very long time

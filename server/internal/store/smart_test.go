@@ -70,3 +70,25 @@ func TestSmartRulesRefuseUnknownFields(t *testing.T) {
 		}
 	}
 }
+
+// Videos join a smart collection only when a rule names a library, so the
+// collections that existed before the room had any gain nothing they lacked.
+func TestSmartVideosOnlyWhereALibraryIsNamed(t *testing.T) {
+	s := smartFixture(t)
+	s.DB.Exec(`INSERT INTO item (id, type, name, is_folder, production_year, library_id) VALUES ('clip', 'Video', 'Clip', 0, 2001, 'f1')`)
+	s.DB.Exec(`INSERT INTO library_folder (view_id, folder_id) VALUES ('v1', 'f1')`)
+	year := SmartRule{Field: "year", Op: "≥", Value: "2000"}
+	without, _ := s.SmartMembers(SmartRules{Rules: []SmartRule{year}}, nil)
+	with, _ := s.SmartMembers(SmartRules{Rules: []SmartRule{year, {Field: "library", Op: "is", Value: "v1"}}}, nil)
+	has := func(ids []string) bool {
+		for _, id := range ids {
+			if id == "clip" {
+				return true
+			}
+		}
+		return false
+	}
+	if has(without) || !has(with) {
+		t.Fatalf("without a library: %v; with one: %v", without, with)
+	}
+}

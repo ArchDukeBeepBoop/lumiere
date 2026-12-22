@@ -2,6 +2,8 @@ package main
 
 import (
 	"log/slog"
+	"lumiere-server/internal/background"
+	"lumiere-server/internal/media"
 	"os"
 	"path/filepath"
 
@@ -42,6 +44,26 @@ func useCacheFolder(db *store.Store, cfg *config.Config, log *slog.Logger) {
 	}
 	cfg.CacheDir, api.CacheRoot = chosen, chosen
 	if before := db.CacheRoot(own); before != chosen {
-		go db.RelocateCache(before, chosen, log)
+		background.Go("cache folder", func() { db.RelocateCache(before, chosen, log) })
 	}
+}
+
+// sweptImageCache is the resized-artwork cache, swept to its cap once at
+// startup in the background.
+func sweptImageCache(cfg config.Config, log *slog.Logger) *media.ImageCache {
+	imageCache := &media.ImageCache{
+		Dir:      filepath.Join(cfg.CacheDir, "images"),
+		MaxBytes: cfg.ImageCacheMax,
+	}
+	// Sweep once at startup, in the background: the cap may have been lowered
+	// since the last run. Never before the port opens — with the cache on the
+	// media drive it is 99,000 files, and walking them on a drive still
+	// spinning up after login held startup for seven seconds, long enough for
+	// LumiereControl to call the server dead (2026-11-09).
+	background.Go("cache folder", func() {
+		if err := imageCache.Prune(); err != nil {
+			log.Warn("could not sweep the image cache", "error", err)
+		}
+	})
+	return imageCache
 }

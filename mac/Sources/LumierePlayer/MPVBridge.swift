@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 import AppKit
 import CMPV
 import LumiereKit
@@ -24,15 +25,37 @@ extension MPVEngine {
         }
     }
 
+    /// Never waits. The main thread must not block on mpv: under Metal, mpv's
+    /// video output does part of its setup on the main thread and waits for it,
+    /// while its core waits for the video output — so a main thread waiting on
+    /// the core was a three-way deadlock, and the app hung on the first video
+    /// (sampled live, 2026-12-01). A rejection arrives as a reply event and is
+    /// logged there (`MPVEngine.startEventPump`).
     func setProperty(_ name: String, _ value: String) {
         guard let handle else { return }
         let status = name.withCString { key in
             value.withCString { val in
-                mpv_set_property_string(handle, key, val)
+                var pointer: UnsafePointer<CChar>? = val
+                return mpv_set_property_async(handle, 0, key, MPV_FORMAT_STRING, &pointer)
             }
         }
         if status < 0 {
-            Diagnostics.log("[mpv] property \(name)=\(value) rejected: \(errorText(status))")
+            Diagnostics.log("[mpv] property \(name)=\(value) not sent: \(errorText(status))")
+        }
+    }
+
+    /// Where questions to mpv are asked: off the main thread, which awaits the
+    /// answer instead of blocking on it. See `setProperty`. Serial, and drained
+    /// before a handle is destroyed (`drainQueries`).
+    nonisolated static let queries = DispatchQueue(label: "com.lumiere.mpv-queries", qos: .userInitiated)
+
+    nonisolated static func drainQueries() { queries.sync {} }
+
+    private func ask<T: Sendable>(_ body: @escaping @Sendable (OpaquePointer) -> T?) async -> T? {
+        guard let handle else { return nil }
+        let box = MPVHandleBox(raw: handle)
+        return await withCheckedContinuation { continuation in
+            Self.queries.async { continuation.resume(returning: body(box.raw)) }
         }
     }
 
@@ -40,30 +63,32 @@ extension MPVEngine {
         mpv_error_string(code).map { String(cString: $0) } ?? "error \(code)"
     }
 
-    func stringProperty(_ name: String) -> String? {
-        guard let handle else { return nil }
-        guard let raw = mpv_get_property_string(handle, name) else { return nil }
-        defer { mpv_free(raw) }
-        return String(cString: raw)
+    func stringProperty(_ name: String) async -> String? {
+        await ask { handle in
+            guard let raw = mpv_get_property_string(handle, name) else { return nil }
+            defer { mpv_free(raw) }
+            return String(cString: raw)
+        }
     }
 
-    func intProperty(_ name: String) -> Int64? {
-        guard let handle else { return nil }
-        var value: Int64 = 0
-        guard mpv_get_property(handle, name, MPV_FORMAT_INT64, &value) >= 0 else { return nil }
-        return value
+    func intProperty(_ name: String) async -> Int64? {
+        await ask { handle in
+            var value: Int64 = 0
+            return mpv_get_property(handle, name, MPV_FORMAT_INT64, &value) >= 0 ? value : nil
+        }
     }
 
-    func doubleProperty(_ name: String) -> Double? {
-        guard let handle else { return nil }
-        var value: Double = 0
-        guard mpv_get_property(handle, name, MPV_FORMAT_DOUBLE, &value) >= 0 else { return nil }
-        return value
+    func doubleProperty(_ name: String) async -> Double? {
+        await ask { handle in
+            var value: Double = 0
+            return mpv_get_property(handle, name, MPV_FORMAT_DOUBLE, &value) >= 0 ? value : nil
+        }
     }
 
+    /// Never waits; see `setProperty`.
     func command(_ arguments: [String]) {
         guard let handle else { return }
-        command(arguments, on: handle)
+        command(arguments, on: handle, async: true)
     }
 
     /// Queues a command and returns at once. mpv copies the arguments before
@@ -109,75 +134,6 @@ extension MPVEngine {
         Diagnostics.log("[mpv/\(level)] \(message.trimmingCharacters(in: .newlines))")
     }
 
-    // MARK: - Track list
-
-    /// Reads mpv's track list into the engine-neutral `MediaTrack` shape.
-    ///
-    /// Track ids here are mpv's own (`aid`/`sid`), not array indices — selecting
-    /// by position would pick the wrong stream on any file whose tracks are not
-    /// numbered consecutively, which is most remuxes.
-    func reloadTracks() {
-        guard let count = intProperty("track-list/count"), count > 0 else {
-            cachedAudioTracks = []
-            cachedSubtitleTracks = []
-            return
-        }
-
-        var audio: [MediaTrack] = []
-        var subtitles: [MediaTrack] = []
-
-        for index in 0..<Int(count) {
-            let type = stringProperty("track-list/\(index)/type") ?? ""
-            guard type == "audio" || type == "sub" else { continue }
-
-            let id = Int(stringProperty("track-list/\(index)/id") ?? "") ?? index
-            let language = stringProperty("track-list/\(index)/lang")
-            let codec = stringProperty("track-list/\(index)/codec")
-            let title = stringProperty("track-list/\(index)/title")
-            let channels = Int(stringProperty("track-list/\(index)/demux-channel-count") ?? "")
-            let isDefault = stringProperty("track-list/\(index)/default") == "yes"
-            let isForced = stringProperty("track-list/\(index)/forced") == "yes"
-
-            let track = MediaTrack(
-                id: id,
-                title: displayTitle(
-                    title: title, language: language, codec: codec,
-                    channels: channels, type: type, id: id
-                ),
-                language: language,
-                codec: codec.map { MediaSummary.normalise(codec: $0) },
-                channels: channels,
-                isDefault: isDefault,
-                isForced: isForced
-            )
-
-            if type == "audio" { audio.append(track) } else { subtitles.append(track) }
-        }
-
-        cachedAudioTracks = audio
-        cachedSubtitleTracks = subtitles
-    }
-
-    private func displayTitle(
-        title: String?, language: String?, codec: String?,
-        channels: Int?, type: String, id: Int
-    ) -> String {
-        if let title, !title.isEmpty { return title }
-
-        var parts: [String] = []
-        if let language, !language.isEmpty { parts.append(language.uppercased()) }
-        if let codec, !codec.isEmpty { parts.append(MediaSummary.normalise(codec: codec)) }
-        if type == "audio", let channels {
-            switch channels {
-            case 8: parts.append("7.1")
-            case 6: parts.append("5.1")
-            case 2: parts.append("Stereo")
-            case 1: parts.append("Mono")
-            default: break
-            }
-        }
-        return parts.isEmpty ? "Track \(id)" : parts.joined(separator: " · ")
-    }
 }
 
 /// Carries the mpv handle onto the event thread.
@@ -186,6 +142,22 @@ extension MPVEngine {
 /// call is thread-safe except `mpv_wait_event`, which must be serialised per
 /// handle. Only the event pump calls it, so this is stating a documented
 /// invariant rather than waiving one.
+/// The renderer a closing engine handed to its event thread.
+final class ClosingRenderer: Sendable {
+    private let slot = Mutex<MPVRenderer?>(nil)
+    private let host = Mutex<MPVHostView?>(nil)
+    func hand(_ renderer: MPVRenderer?) { slot.withLock { $0 = renderer } }
+    var renderer: MPVRenderer? { slot.withLock { $0 } }
+    /// Held until mpv is destroyed: under Metal it draws into this view.
+    func keep(_ view: MPVHostView) { host.withLock { $0 = view } }
+    /// Let go on the main thread, where a view may be freed.
+    func releaseView() {
+        let view = host.withLock { held -> MPVHostView? in defer { held = nil }; return held }
+        guard let view else { return }
+        DispatchQueue.main.async { _ = view }
+    }
+}
+
 struct MPVHandleBox: @unchecked Sendable {
     let raw: OpaquePointer
 }

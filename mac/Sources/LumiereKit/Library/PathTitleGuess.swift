@@ -8,7 +8,7 @@ import Foundation
 /// searching for it found the same wrong show again. The folder said the right
 /// thing the whole time.
 ///
-/// The cleaning rules are the ones `FilenameEpisodeRepair` and `FilenameFranchise`
+/// The cleaning rules are the ones `FilenameEpisodeRepair`
 /// already learned from this library — a year in brackets after the name, fansub
 /// groups in square brackets, `Season 2` and `Extras` sitting between the file and
 /// the folder that names it. They are gathered here rather than reused from those
@@ -102,11 +102,8 @@ public enum PathTitleGuess {
 
     /// Release tags that are never part of a title, matched as whole words.
     ///
-    /// Deliberately short. `FilenameFranchise.noise` is longer because it is
-    /// throwing away words that *relate* nothing; this is throwing away words that
-    /// would make a provider search miss, and "complete", "movie" and "collection"
-    /// are all genuinely in real titles — `Star Trek Complete Set` and
-    /// `Lupin III - Movie Collection` are both folders in this library.
+    /// Short, because "complete", "movie" and "collection" are in real titles:
+    /// `Star Trek Complete Set` and `Lupin III - Movie Collection` are folders here.
     private static let releaseTags: Set<String> = [
         "1080p", "720p", "480p", "2160p", "4k", "8bit", "10bit",
         "bluray", "blu-ray", "bdrip", "bdremux", "brrip", "webrip", "web-dl",

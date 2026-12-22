@@ -43,21 +43,9 @@ extension View {
 
 extension Theme.Palette {
 
-    /// Titles and anything else set at `textPrimary` weight.
-    static func primaryText(onArtwork: Bool) -> Color {
-        onArtwork ? onArtworkText : textPrimary
-    }
-
     /// Synopsis, metadata lines, credits — anything at `textSecondary`.
     static func secondaryText(onArtwork: Bool) -> Color {
         onArtwork ? onArtworkTextMuted : textSecondary
     }
 
-    /// Labels and captions. Deliberately the *same* white-at-78% as the secondary
-    /// pair rather than a third, dimmer one: over a photograph the distinction
-    /// between a 65% white and a 78% white is not legibility, it is decoration, and
-    /// the muted grey it replaces is the least legible colour in the palette.
-    static func mutedText(onArtwork: Bool) -> Color {
-        onArtwork ? onArtworkTextMuted : textMuted
-    }
 }

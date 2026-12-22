@@ -17,9 +17,7 @@ extension DetailHeroHeader {
     @ViewBuilder
     var titleLine: some View {
         if hero.item.itemType == .episode {
-            Text(FolderTitle.title(
-                for: hero, style: titleStyle, folderLibraryIds: folderLibraryIds
-            ))
+            Text(HeadingTitle.title(for: hero, folderLibraryIds: folderLibraryIds))
                 .font(Theme.Font.title)
                 .foregroundStyle(Theme.Palette.onArtworkText)
                 .lineLimit(1)

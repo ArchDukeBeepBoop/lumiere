@@ -45,8 +45,8 @@ extension FolderBrowserView {
         }
         .buttonStyle(.plain)
         .labelledHelp(isLandscape
-              ? "Wide folder tiles — switch to square icons"
-              : "Square folder icons — switch to wide tiles")
+              ? "Switch to square icons"
+              : "Switch to wide tiles")
     }
 
     /// Same control and range as LibraryGridView's — one shared feel for every grid.

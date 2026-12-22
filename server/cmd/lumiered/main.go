@@ -7,7 +7,7 @@ package main
 import (
 	"context"
 	"errors"
-	"log/slog"
+	"lumiere-server/internal/background"
 	"net"
 	"net/http"
 	"os"
@@ -18,17 +18,19 @@ import (
 
 	"lumiere-server/internal/api"
 	"lumiere-server/internal/config"
-	"lumiere-server/internal/logfile"
-	"lumiere-server/internal/media"
 	"lumiere-server/internal/scanner"
 )
 
 func main() {
 	cfg := config.Load()
 	outliveTheController()
-	log := slog.New(slog.NewTextHandler(logfile.Tee(os.Stderr, cfg.DataDir), &slog.HandlerOptions{Level: slog.LevelInfo}))
+	log := newLogger(cfg.DataDir)
+	background.SetLogger(log)
+	stampBuild()
+	runBelowThePlayer(log)
 
 	db := openLibrary(&cfg, log)
+	hidePrivatePaths(db)
 	scanner.RepairIfNew(db, log)
 	// Collections and Playlists exist, and every collection is in one. See
 	// store.EnsureContainerLibraries.
@@ -77,15 +79,7 @@ func main() {
 	mux.HandleFunc("POST /Lumiere/Setup/Account", auth.CreateAccount)
 
 	// Everything else needs a token.
-	imageCache := &media.ImageCache{
-		Dir:      filepath.Join(cfg.CacheDir, "images"),
-		MaxBytes: cfg.ImageCacheMax,
-	}
-	// Sweep once at startup: the cap may have been lowered since the last run,
-	// and nothing else would notice until enough traffic arrived to trigger it.
-	if err := imageCache.Prune(); err != nil {
-		log.Warn("could not sweep the image cache", "error", err)
-	}
+	imageCache := sweptImageCache(cfg, log)
 
 	items := api.ItemsHandler{Store: db, Identity: identity, Log: log}
 	images := api.ImagesHandler{
@@ -141,12 +135,14 @@ func main() {
 	// And once at start, for what the last run left pending — a server that
 	// was stopped mid-pass, or one whose naming pass has since learned to
 	// fill a field it used to leave alone.
-	go func() {
-		time.Sleep(20 * time.Second)
+	background.Go("startup", func() {
+		if !background.Sleep(20 * time.Second) {
+			return
+		}
 		if meta.Start() {
 			log.Info("naming what was left pending")
 		}
-	}()
+	})
 
 	// The sync panel's Scan button. See api.RefreshHandler.
 	refresh := &api.RefreshHandler{Store: db, Log: log}
@@ -256,7 +252,8 @@ func main() {
 	authed.HandleFunc("GET /Shows/{seriesId}/EpisodeImages/Pending", episodeImages.Pending)
 	authed.HandleFunc("POST /Shows/{seriesId}/EpisodeImages", episodeImages.Apply)
 
-	mux.Handle("/", guard.RequireAuth(authed))
+	mux.Handle("/", guard.RequireAuth(countsAsUse(authed)))
+	background.SetAlwaysWorks(db.Settings().AlwaysWorks)
 
 	server := &http.Server{
 		Addr: cfg.Addr,
@@ -286,18 +283,20 @@ func main() {
 		os.Exit(1)
 	}
 	log.Info("listening", "addr", cfg.Addr)
+	startDebug(cfg, log)
 	startNetwork(logging(log, http.MaxBytesHandler(mux, 64<<20)), cfg, db, identity, log)
 
-	go func() {
+	background.Go("startup", func() {
 		if err := server.Serve(listener); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			log.Error("serve failed", "error", err)
 			os.Exit(1)
 		}
-	}()
+	})
 
 	stop := make(chan os.Signal, 1)
 	signal.Notify(stop, os.Interrupt, syscall.SIGTERM)
 	<-stop
+	background.Stop() // every background loop ends at its next pause
 
 	// A short drain, not a long one: an interrupted playback is a resumed
 	// playback, and nothing here is a transaction worth waiting on.

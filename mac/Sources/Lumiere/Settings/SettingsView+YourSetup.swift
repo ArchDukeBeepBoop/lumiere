@@ -7,9 +7,9 @@ import LumiereKit
 extension SettingsView {
     @ViewBuilder
     var yourSetupForm: some View {
-        SettingsCard(title: "Setup Guide", icon: "sparkles",
+        SettingsCard(title: "Setup Guide", icon: "list.bullet.clipboard",
                      subtitle: "Libraries, rooms, details and a few choices, step by step") {
-            SettingsNote("Walks through adding libraries, choosing what goes in the Private Room, posters and details, and a few first choices. Anything you set there shows up here.")
+            SettingsNote("A walk through libraries, the Private Room, posters and a few first choices.")
             Button("Open Setup Guide") { app.isShowingSetupGuide = true }
         }
         SettingsCard(title: "Libraries & Folders", icon: "externaldrive",
@@ -108,7 +108,9 @@ struct AccountCard: View {
     }
 
     private func loadDevices() async {
-        devices = (try? await app.client?.signedInDevices()) ?? []
+        guard let client = app.client else { return }
+        // A failed read keeps the list and says so, rather than "no devices".
+        do { devices = try await client.signedInDevices() } catch { app.report("Couldn't read the signed-in devices. \(ConnectionState.message(for: error))") }
     }
 
     private static func when(_ stamp: String) -> String {
@@ -123,7 +125,7 @@ struct AccountCard: View {
             new = ""
             message = "Changed. Your other devices stay signed in."
         } catch {
-            message = "Not changed — check the current password."
+            message = "Not changed. Check the current password."
         }
     }
 }

@@ -6,26 +6,22 @@ public struct ServerSchedule: Codable, Sendable, Equatable {
     public var watchedPercent: Int
     public var resumeWeeks: Int
     public var scanEveryHours: Int
-    public var quietFrom: Int
-    public var quietTo: Int
-    public var makesPreviews: Bool
+    /// Work on the drive whenever it is plugged in. Off, the default, the
+    /// server leaves it alone until some Lumiere app is in use. Optional, so
+    /// a server from before the setting still decodes.
+    public var alwaysWorks: Bool?
     public var listensOnNetwork: Bool?
     /// Collections made from the movie database's film series, room by room.
     public var autoCollections: Bool?
     public var addresses: [String]?
     /// Home-network devices refused before sign-in.
     public var blockedAddresses: [String]?
-    public var previewsMade: Int?
-    public var previewsTotal: Int?
-    public var working: String?
     public var lastAutoScan: String?
     public var waiting: String?
 
     enum CodingKeys: String, CodingKey {
         case watchedPercent = "WatchedPercent", resumeWeeks = "ResumeWeeks"
-        case scanEveryHours = "ScanEveryHours", quietFrom = "QuietFrom", quietTo = "QuietTo"
-        case makesPreviews = "MakesPreviews", previewsMade = "PreviewsMade"
-        case previewsTotal = "PreviewsTotal", working = "Working"
+        case scanEveryHours = "ScanEveryHours", alwaysWorks = "AlwaysWorks"
         case lastAutoScan = "LastAutoScan", waiting = "Waiting"
         case autoCollections = "AutoCollections", listensOnNetwork = "ListensOnNetwork", addresses = "Addresses"
         case blockedAddresses = "BlockedAddresses"
@@ -40,9 +36,5 @@ public extension JellyfinClient {
     func setServerSchedule(_ schedule: ServerSchedule) async -> ServerSchedule? {
         guard let body = try? JSONEncoder().encode(schedule) else { return nil }
         return try? await send(ServerSchedule.self, path: "Lumiere/Server", method: "POST", body: body)
-    }
-
-    func makePreviewsNow() async {
-        try? await sendVoid(path: "Lumiere/Server/Previews", method: "POST")
     }
 }

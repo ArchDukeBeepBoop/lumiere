@@ -15,7 +15,8 @@ extension FolderBrowserView {
         switch viewMode {
         case .icon:   iconContent
         case .list:   emptyOr(listContent)
-        case .column: columnContent
+        // Results come from many folders, which columns cannot show as one pane.
+        case .column: if deepResults == nil { columnContent } else { emptyOr(listContent) }
         }
     }
 
@@ -41,7 +42,7 @@ extension FolderBrowserView {
             detail: neverSynced
                 ? "This library's contents have not finished syncing. Folders appear "
                 + "as they arrive."
-                : "This folder has no videos in it — either nothing was put here, or "
+                : "This folder has no videos in it, or "
                 + "what is here is not a format Lumiere plays."
         ))
     }
@@ -57,7 +58,7 @@ extension FolderBrowserView {
                 detail: neverSynced
                     ? "This library's contents have not finished syncing. Folders appear "
                     + "as they arrive."
-                    : "This folder has no videos in it — either nothing was put here, or "
+                    : "This folder has no videos in it, or "
                 + "what is here is not a format Lumiere plays."
             ))
         } else {
@@ -67,7 +68,7 @@ extension FolderBrowserView {
             // it wraps the scroll view rather than sitting inside its content.
             GeometryReader { geometry in
                 ScrollViewReader { proxy in
-                    ScrollView {
+                    keepingPlace(ScrollView {
                         // Folders above files. Splitting them is what lets each
                         // section pick a column width its own tiles fill exactly —
                         // a folder tile is a square off the size slider, a video is
@@ -82,14 +83,14 @@ extension FolderBrowserView {
                             }
                             if !visibleFiles.isEmpty {
                                 grid(
-                                    visibleFiles, width: fileWidth,
+                                    visibleFiles, width: min(fileWidth, max(available(in: geometry), 1)),
                                     available: available(in: geometry)
                                 )
                             }
                         }
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(Theme.Space.lg)
-                    }
+                    })
                     // Overlaid rather than beside, so the grid keeps its full width
                     // and the columns do not reflow when the rail appears.
                     .overlay(alignment: .trailing) {

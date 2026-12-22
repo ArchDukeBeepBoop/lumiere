@@ -8,6 +8,9 @@ import LumierePlayer
 enum PlayerCommand: Equatable, Sendable {
     case togglePlayPause
     case skip(Double)
+    /// The skip buttons' jump, by the interval in Settings when it fires — not
+    /// `.skip` with a number fixed when the menu was built. See `SkipInterval`.
+    case skipButton(forward: Bool)
     case seek(Double)
     case chapter(forward: Bool)
     case nudgeVolume(Double)
@@ -30,6 +33,8 @@ enum PlayerCommand: Equatable, Sendable {
     case nudgeSpeed(Double)
     case toggleFlip(horizontal: Bool)
     case screenshot
+    /// The picture into its own floating window, or back. See `PictureInPicture`.
+    case pictureInPicture
     /// The frame to the clipboard, for pasting into a message.
     case copyFrame
     /// ±1 nudges a tenth of a second; 0 resets.

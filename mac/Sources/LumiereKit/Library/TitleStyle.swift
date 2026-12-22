@@ -122,3 +122,26 @@ public enum TitleFormatter {
         item.episodeCode()
     }
 }
+
+/// How many lines a card's title gets, and whether the second is kept when
+/// unused. Every card in a row must be the same height, or the subtitles beneath
+/// sit at different heights across the row.
+public enum CardTitleLines {
+    public struct Lines: Equatable, Sendable {
+        public let limit: Int
+        public let reservesSpace: Bool
+
+        public init(limit: Int, reservesSpace: Bool) {
+            self.limit = limit
+            self.reservesSpace = reservesSpace
+        }
+    }
+
+    /// One line for the metadata title. Two for a filename or an override — and
+    /// both kept, always: reserving only for overrides left a one-line filename
+    /// shorter than its two-line neighbour in the same row.
+    public static func lines(style: TitleStyle, hasOverride: Bool) -> Lines {
+        let limit = hasOverride || style != .metadataTitle ? 2 : 1
+        return Lines(limit: limit, reservesSpace: limit > 1)
+    }
+}

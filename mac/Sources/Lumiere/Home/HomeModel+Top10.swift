@@ -1,28 +1,11 @@
 import Foundation
 import LumiereKit
 
-/// The Top 10 rows: films, television, and anime.
+/// The Top 10 rows, ranked by the community rating the server holds.
 ///
-/// Ranked by the community rating Jellyfin scrapes, which on this server is TMDB's
-/// — so it is TMDB metadata, arriving through the library rather than through an
-/// API call, and it needs no key and no network.
-///
-/// **What that ranking cannot do is weight by how many people voted.** Jellyfin's
-/// item payload carries `CommunityRating` and no vote count — checked, it is the
-/// only rating-shaped field there is — so a title rated 10.0 by three people
-/// outranks one rated 8.7 by forty thousand.
-///
-/// `settlingPeriod` is the one correction the local data supports. Measured on this
-/// library, the unfiltered series row read *Aeronautica Imperialis 10.0, Teach You a
-/// Lesson 9.4* — both released within the last six months, both a few dozen votes
-/// deep. Excluding them gives Breaking Bad, Frieren, Skyline and Chernobyl, which is
-/// what a Top 10 is supposed to look like. It costs the row genuinely good new
-/// releases, and that is the trade: Recently Added is two shelves up, and this row
-/// is the one that claims to be a ranking.
-///
-/// The real fix is TMDB's own API, which returns vote counts and its own popularity
-/// ranking. Until a key is there, this is the best the local data supports, and the
-/// rows say what they are ranked by.
+/// The rating carries no vote count, so a 10.0 from three people outranks an
+/// 8.7 from forty thousand. `settlingPeriod` corrects for that by leaving out
+/// releases of the last six months, whose ratings rest on a few dozen votes.
 extension HomeModel {
 
     /// How many titles a Top 10 row shows.

@@ -103,7 +103,7 @@ struct PlayerSidebar: View {
             }
             .padding(.horizontal, Theme.Space.md)
             .padding(.top, Theme.Space.sm)
-            Text("Subtitle timing, look and position, audio delay, picture and sound — applied to every episode.")
+            Text("Subtitle timing, look and position, audio delay, picture and sound, applied to every episode.")
                 .font(Theme.Font.playerDetail)
                 .foregroundStyle(Theme.Palette.onPlayerChromeSecondary)
                 .fixedSize(horizontal: false, vertical: true)

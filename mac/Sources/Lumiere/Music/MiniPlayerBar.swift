@@ -11,6 +11,9 @@ struct MiniPlayerBar: View {
     @Bindable var music: MusicPlayerModel
     let pipeline: ImagePipeline
     let serverURL: URL
+    let app: AppModel
+    /// Into the MiniPlayer window. See `MusicMiniPlayer`.
+    var onMiniPlayer: (() -> Void)?
 
     @Environment(\.displayScale) private var scale
     @State private var isScrubbing = false
@@ -22,19 +25,26 @@ struct MiniPlayerBar: View {
                 progressLine
                 HStack(spacing: Theme.Space.md) {
                     artwork(entry)
-                    titles(entry)
+                    MusicCredits(song: entry, app: app, clock: true)
+                        .frame(maxWidth: 280, alignment: .leading)
+                    MusicStarButton(song: entry, app: app)
                     Spacer(minLength: Theme.Space.md)
                     transport
                     Divider().frame(height: 22)
                     volumeControl
                     Divider().frame(height: 22)
                     modes
+                    MusicMoreMenu(song: entry, app: app)
+                    if let onMiniPlayer {
+                        iconButton("rectangle.inset.bottomright.filled", size: 12, action: onMiniPlayer)
+                            .labelledHelp("Switch to MiniPlayer (⌥⌘M)")
+                    }
                     expandButton
                 }
                 .padding(.horizontal, Theme.Space.lg)
                 .padding(.vertical, Theme.Space.sm)
             }
-            .liquidGlass(Rectangle())
+            .barSurface()
             .overlay(alignment: .top) { Divider() }
         }
     }
@@ -66,27 +76,6 @@ struct MiniPlayerBar: View {
         )
         .frame(width: 36, height: 36)
         .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.badge))
-    }
-
-    private func titles(_ entry: LibraryEntry) -> some View {
-        VStack(alignment: .leading, spacing: 0) {
-            Text(entry.item.name)
-                .font(Theme.Font.cardTitle)
-                .foregroundStyle(Theme.Palette.textPrimary)
-                .lineLimit(1)
-            Text(subtitle(entry))
-                .font(Theme.Font.caption)
-                .foregroundStyle(Theme.Palette.textMuted)
-                .lineLimit(1)
-        }
-        .frame(maxWidth: 280, alignment: .leading)
-    }
-
-    private func subtitle(_ entry: LibraryEntry) -> String {
-        var parts: [String] = []
-        if let artist = entry.item.seriesName { parts.append(artist) }
-        parts.append(timecode(music.position) + " / " + timecode(music.duration))
-        return parts.joined(separator: " · ")
     }
 
     private var transport: some View {
@@ -158,7 +147,9 @@ struct MiniPlayerBar: View {
     /// arrow that opened the full player. The panel was a strict subset of the full
     /// player — same now-playing block, same scrubber, same queue — so the app had
     /// three presentations of one player and two of them did the same job. Apple
-    /// Music has two, the bar and the full screen, and so does this now.
+    /// Music has the bar and the full screen in its window, and the MiniPlayer as
+    /// a window of its own — which is what came back, on request, as
+    /// `MusicMiniPlayer`: not a third in-window view, a way to leave the window.
     private var expandButton: some View {
         iconButton("chevron.up", size: 12) {
             music.isFullscreen = true
@@ -181,10 +172,5 @@ struct MiniPlayerBar: View {
         }
         .buttonStyle(.plain)
         .labelledHelp(SymbolSpeech.name(name))
-    }
-
-    /// Forwards to the one implementation. See `Timecode`.
-    private func timecode(_ seconds: Double) -> String {
-        Timecode.string(seconds)
     }
 }

@@ -82,10 +82,7 @@ struct MergedSeriesSheet: View {
             Text("No merged series left.")
                 .font(Theme.Font.body)
                 .foregroundStyle(Theme.Palette.textPrimary)
-            Text("Every series whose filenames carry a 1x04-style marker agrees with "
-               + "its metadata. Shows numbered straight through — One Piece, "
-               + "Detective Conan — have no marker to read, so they are never "
-               + "touched either way.")
+            Text("Every series with 1x04-style filenames agrees with its metadata. Shows numbered straight through are never touched.")
                 .font(Theme.Font.caption)
                 .foregroundStyle(Theme.Palette.textSecondary)
                 .multilineTextAlignment(.center)
@@ -168,15 +165,7 @@ struct RepairThumbnailToggle: View {
         Toggle(isOn: $isOn) {
             VStack(alignment: .leading, spacing: 2) {
                 Text("Replace thumbnails with a frame from each file").font(Theme.Font.body)
-                Text("Every renumbered episode was showing another episode's still — "
-                   + "the one the scraper matched them all to. This takes a frame a "
-                   + "fifth of the way into each file instead, from the trickplay "
-                   + "images the server already generated. Needs Trickplay enabled "
-                   + "on the server's library; where it is missing, the numbering is "
-                   + "still repaired and the thumbnails are left alone.\n\n"
-                   + "Each episode that gets one is frozen, so the next scrape cannot "
-                   + "put the duplicate back. The server has no lock for images alone, "
-                   + "so those episodes also stop receiving new synopses and air dates.")
+                Text("Uses a frame from each file instead of the duplicated still. Those episodes are then locked, so they also stop getting new synopses and air dates.")
                     .font(Theme.Font.caption)
                     .foregroundStyle(Theme.Palette.textSecondary)
             }

@@ -22,7 +22,7 @@ extension CompactHomeView {
             EmptyView()
 
         case .quickLinks:
-            HomeNewsLine(text: model.newsLine)
+            HomeNewsLine(text: model.heroNote)
             // Compact trades size for count everywhere else, but it gets the same
             // navigation at the same size as the other two layouts: the row exists
             // because the sidebar no longer opens by default, so a layout without
@@ -36,31 +36,9 @@ extension CompactHomeView {
             )
 
         case .continueWatching:
-            if !model.resume.isEmpty {
-                let shown = Array(model.resume.prefix(Self.rowLimit))
-                titled(
-                    "Continue Watching",
-                    subtitle: countText(shown.count, of: model.resume.count),
-                    action: model.resume.count > shown.count ? onSeeAllResume : nil
-                ) {
-                    LazyVGrid(
-                        columns: [GridItem(
-                            .adaptive(minimum: 260, maximum: 400), spacing: Theme.Space.md
-                        )],
-                        spacing: Theme.Space.md
-                    ) {
-                        ForEach(shown) { entry in
-                            NavigationLink(value: DetailRoute.forEntry(entry)) {
-                                CompactResumeRow(
-                                    entry: entry, serverURL: serverURL, pipeline: pipeline
-                                )
-                                .modifier(MetadataContextMenu(actions: actions(entry)))
-                            }
-                            .buttonStyle(.plain)
-                        }
-                    }
-                }
-            }
+            compactResume("Continue Watching", model.resume, seeAll: onSeeAllResume)
+            // In the room: what was not played for a while. See `StaleResume`.
+            compactResume("Left a while ago", model.leftAWhile, seeAll: nil)
 
         case .genres:
             // The point of the row is that it replaces a sidebar every layout
@@ -195,6 +173,31 @@ extension CompactHomeView {
             ShelfTitleCard(title: title, subtitle: subtitle, action: action)
             content()
                 .padding(.horizontal, Theme.Space.shelfInset)
+        }
+    }
+
+    @ViewBuilder
+    func compactResume(_ title: String, _ all: [LibraryEntry], seeAll: (() -> Void)?) -> some View {
+        if !all.isEmpty {
+            let shown = Array(all.prefix(Self.rowLimit))
+            titled(
+                title,
+                subtitle: countText(shown.count, of: all.count),
+                action: all.count > shown.count ? seeAll : nil
+            ) {
+                LazyVGrid(
+                    columns: [GridItem(.adaptive(minimum: 260, maximum: 400), spacing: Theme.Space.md)],
+                    spacing: Theme.Space.md
+                ) {
+                    ForEach(shown) { entry in
+                        NavigationLink(value: DetailRoute.forEntry(entry)) {
+                            CompactResumeRow(entry: entry, serverURL: serverURL, pipeline: pipeline)
+                                .modifier(MetadataContextMenu(actions: actions(entry)))
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+            }
         }
     }
 }

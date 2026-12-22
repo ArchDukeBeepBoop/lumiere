@@ -44,18 +44,14 @@ struct LocalFoldersCard: View {
             Button("Cancel", role: .cancel) { removing = nil }
         } message: {
             Text("Removes the folder from Lumiere and forgets what you watched in "
-               + "it. Nothing on disk is touched — no file is moved, renamed or "
-               + "deleted.")
+               + "it. Nothing on disk is moved, renamed or deleted.")
         }
     }
 
     @ViewBuilder
     private var content: some View {
         if folders.isEmpty {
-            SettingsNote("No folders added here. These are folders played without the "
-                       + "server — your server's own folders are under Your Setup › "
-                       + "Libraries. Choose one and it appears in the sidebar and on "
-                       + "On This Computer.")
+            SettingsNote("No folders yet. Add a folder to play it without the server; it appears in the sidebar and on On This Computer.")
         } else {
             ForEach(folders) { folder in
                 folderRow(folder)
@@ -71,9 +67,7 @@ struct LocalFoldersCard: View {
             }
         }
 
-        SettingsNote("Files are read where they are: nothing is copied, and nothing "
-                   + "leaves this Mac. A folder is re-read when you ask it to — new "
-                   + "files appear then, and files you have deleted stop appearing.")
+        SettingsNote("Files are played where they are. Nothing is copied or leaves this Mac. Refresh a folder to see changes.")
 
         if let message {
             Text(message)
@@ -147,8 +141,8 @@ struct LocalFoldersCard: View {
             message = summary.unreadable.isEmpty
                 ? "\(summary.name): \(summary.fileCount) files."
                 : "\(summary.name): \(summary.fileCount) files. "
-                + "\(summary.unreadable.count) folders could not be read — an "
-                + "unmounted drive is the usual reason."
+                + "\(summary.unreadable.count) folders could not be read, usually "
+                + "because a drive is not mounted."
         } catch {
             message = error.localizedDescription
         }
@@ -163,6 +157,8 @@ struct LocalFoldersCard: View {
     }
 
     private func reload() async {
-        folders = (try? await app.repository?.localLibraries()) ?? []
+        guard let repository = app.repository else { return }
+        // A failed read keeps the list and says so, rather than "no folders".
+        do { folders = try await repository.localLibraries() } catch { app.report("Couldn't read this Mac's folders. \(error.localizedDescription)") }
     }
 }

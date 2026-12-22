@@ -29,6 +29,9 @@ object Diagnostics {
     /** How the private room stands — counts only, never names. Set by the activity. */
     var privacy: () -> String = { "privacy unknown" }
 
+    /** How this screen draws: its pixels and density, the display's mode and the modes it offers. */
+    var screen: () -> String = { "screen unknown" }
+
     fun report(): String {
         val head = listOf(
             "device ${Build.MANUFACTURER} ${Build.MODEL}, Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})",
@@ -38,6 +41,7 @@ object Diagnostics {
                 "${android.os.Debug.getNativeHeapAllocatedSize() / 1_048_576} MB native (pictures and video), " +
                 "device ${Device.totalMb} MB${if (Device.lowMemory) ", low-memory mode" else ""}",
             "pictures cached ${imageCacheMb()} MB, reduce motion ${Motion.reduced}",
+            screen(),
             privacy(),
         )
         val log = runCatching {

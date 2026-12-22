@@ -1,24 +1,17 @@
 import Foundation
 
-/// Deciding which season each folder of a series really is.
+/// Decides which season each folder of a series is. This rewrites every
+/// episode's season on the server, so where the signals run out it refuses.
+/// The signals, in order: the season the folder names, then the year.
 ///
-/// The hard half of the repair, and the half that has to be conservative: this
-/// rewrites the season of every episode in a folder, on the server, for every
-/// client. Across a real library the shapes it has to tell apart are
-///
-///   - **a genuine merge** — `Season 1 - Rurou no Senshi`, `Season 3 - Utsukushiki
-///     Toushi-tachi` and `Season 5 - Rebellion` whose files *all* say `1x01`,
-///     because each was numbered from episode one by whoever released it;
-///   - **arcs with no season numbers at all** — sixteen Monogatari folders, same
-///     shape, nothing but a year to order them by;
-///   - **a season split into cours** — `Season 4` and `Season 4 2nd-cour`, which
-///     are one season and must be left exactly as they are;
-///   - **a season that is simply large** — `Season 2` holding episodes 63 to 136;
-///   - **a folder nobody can fix** — `Season 2`, `Season 2 Part 1` and `Season 2
-///     Part 2`, where two of them hold an episode 11 and no rule can say which.
-///
-/// The signals, in order: what the folder name says, then the year, then nothing.
-/// Where they run out, the answer is to refuse rather than to guess.
+/// The shapes it has to tell apart:
+/// - separate releases whose files all say `1x01`: `Season 1 - …`,
+/// `Season 3 - …`, `Season 5 - …`;
+/// - arcs with no season numbers, only a year (sixteen Monogatari folders);
+/// - one season split into cours, left as it is: `Season 4`, `Season 4 2nd-cour`;
+/// - one large season: `Season 2` holding episodes 63 to 136;
+/// - folders no rule can settle: `Season 2`, `Season 2 Part 1` and
+/// `Season 2 Part 2`, two of which hold an episode 11.
 extension FilenameEpisodeRepair {
 
     /// One file, after parsing, before its season is decided.

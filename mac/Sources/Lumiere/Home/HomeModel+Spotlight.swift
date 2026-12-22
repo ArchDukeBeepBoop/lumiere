@@ -22,7 +22,8 @@ extension HomeModel {
     ) async {
         let eligible = libraries.filter { $0.holdsPlayableVideo && !$0.prefersFolderBrowsing }
 
-        var groups: [[LibraryEntry]] = []
+        // nil for a read that failed: no answer, which is not an empty library.
+        var reads: [[LibraryEntry]?] = []
         for library in eligible {
             // Over-fetched by the shelf's own factor rather than exactly: the
             // dismissals below are applied after the query, and asking for six
@@ -31,11 +32,10 @@ extension HomeModel {
             // the date, so how deep it goes is how long it takes before a title can
             // be featured twice. The dismissals below are applied after the query,
             // so it is also over-fetched for them.
-            let candidates = (try? await repository.spotlightCandidates(
+            let candidates = try? await repository.spotlightCandidates(
                 libraryId: library.id, limit: Spotlight.poolDepth
-            )) ?? []
-            let visible = candidates.filter { !hidden.contains($0.id) }
-            if !visible.isEmpty { groups.append(visible) }
+            )
+            reads.append(candidates?.filter { !hidden.contains($0.id) })
         }
 
         // The session number, fixed at launch by AppModel rather than read here:
@@ -43,6 +43,11 @@ extension HomeModel {
         // library change, revealing a private library — and taking a fresh number
         // each time would reshuffle the hero underneath somebody mid-sentence.
         guard isCurrent(generation) else { return }
+        // Every read failed: keep what the banner shows, and its room. See `answered`.
+        guard let groups = Spotlight.answered(reads) else {
+            Diagnostics.log("[home] spotlight: no answer from the cache — keeping the last \(spotlight.count)")
+            return
+        }
 
         // The rotation still decides the *order* — it is what keeps a large
         // library from featuring the same six titles all week. What changed is

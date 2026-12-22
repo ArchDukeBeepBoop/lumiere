@@ -105,7 +105,7 @@ fun Modifier.focusCard(onFocused: () -> Unit, onClick: () -> Unit, onMenu: (() -
         .then(if (!tv) Modifier.scale(1f + 0.06f * lift) else Modifier.graphicsLayer {
             // Raised, and tipped a few degrees toward the way the remote moved.
             // Further out on the Quest, where depth is the point: higher, and its shadow deeper and wider.
-            val s = 1f + (if (quest) 0.13f else 0.1f) * lift
+            val s = 1f + (if (quest) 0.13f else app.lumiere.android.Device.focusLift - 1f) * lift
             scaleX = s; scaleY = s
             // The tilt only where there is power to spare; the projector keeps the lift alone.
             if (quest) {
@@ -129,11 +129,28 @@ fun Modifier.focusCard(onFocused: () -> Unit, onClick: () -> Unit, onMenu: (() -
                 val k = 1f + 0.06f * lift
                 translate(-aimX * size.width * 0.03f * lift, -aimY * size.height * 0.03f * lift) { scale(k) { this@drawWithContent.drawContent() } }
             } else drawContent()
-            // The Quest's light, where the pointer is on the card.
-            if (quest && lift > 0.01f) drawRect(androidx.compose.ui.graphics.Brush.radialGradient(
-                listOf(Color.White.copy(alpha = 0.2f * lift), Color.Transparent),
-                center = androidx.compose.ui.geometry.Offset((aimX + 1) / 2 * size.width, (aimY + 1) / 2 * size.height),
-                radius = size.maxDimension * 0.7f))
+            // The Quest's glass, as the Mac's posters catch the light (CardGlass): light added where
+            // the pointer is, a glossy band sliding against the tilt, and the near edge lit.
+            if (quest && lift > 0.01f) {
+                val plus = androidx.compose.ui.graphics.BlendMode.Screen
+                val (sx, sy) = CardGlass.spot(aimX, aimY)
+                drawRect(androidx.compose.ui.graphics.Brush.radialGradient(
+                    listOf(Color.White.copy(alpha = CardGlass.SPOT * lift), Color.Transparent),
+                    center = androidx.compose.ui.geometry.Offset(sx * size.width, sy * size.height), radius = size.maxDimension * 0.9f), blendMode = plus)
+                val b = CardGlass.band(aimX, aimY)
+                val bx = b * size.width; val by = b * size.height
+                drawRect(androidx.compose.ui.graphics.Brush.linearGradient(
+                    0f to Color.Transparent, 0.45f to Color.Transparent, 0.5f to Color.White.copy(alpha = CardGlass.BAND * lift),
+                    0.58f to Color.Transparent, 1f to Color.Transparent,
+                    start = androidx.compose.ui.geometry.Offset(bx - size.width, by - size.height),
+                    end = androidx.compose.ui.geometry.Offset(bx + size.width, by + size.height)), blendMode = plus)
+                val rims = CardGlass.rims(aimX, aimY)
+                val w = 2.dp.toPx()
+                fun edge(a: Float, x: Float, y: Float, ew: Float, eh: Float) { if (a > 0.01f) drawRect(Color.White.copy(alpha = a * lift),
+                    androidx.compose.ui.geometry.Offset(x, y), androidx.compose.ui.geometry.Size(ew, eh), blendMode = plus) }
+                edge(rims[0], 0f, 0f, w, size.height); edge(rims[1], 0f, 0f, size.width, w)
+                edge(rims[2], size.width - w, 0f, w, size.height); edge(rims[3], 0f, size.height - w, size.width, w)
+            }
             if (focused && shine.value in -0.4f..1.4f) {
                 val x = size.width * shine.value
                 drawRect(androidx.compose.ui.graphics.Brush.linearGradient(
@@ -142,7 +159,8 @@ fun Modifier.focusCard(onFocused: () -> Unit, onClick: () -> Unit, onMenu: (() -
                     end = androidx.compose.ui.geometry.Offset(x + size.width * 0.3f, size.height)))
             }
         } else Modifier)
-        .border(if (tv) 2.dp else 2.dp, if (focused) (if (tv) Color.White.copy(alpha = 0.9f) else Palette.accent) else Color.Transparent, cardShape)
+        // A lift rather than a ring in the headset, as the Mac's cards: the raised, lit card is the mark.
+        .border(2.dp, if (focused && !quest) (if (tv) Color.White.copy(alpha = 0.9f) else Palette.accent) else Color.Transparent, cardShape)
     // Holding OK on a remote arrives as repeated key-downs, which clickable
     // never turns into a long click; the press is read here instead: a held
     // OK opens the menu, a short one clicks on release.
@@ -193,7 +211,7 @@ fun ItemCard(item: Item, server: Server, shape: CardShape, onFocus: (Item) -> Un
                 .aspectRatio(if (shape == CardShape.Poster) 2f / 3f else 16f / 9f)
                 // A phone's card sinks under the finger, as iOS's do.
                 .then(if (form.isTv) Modifier else Modifier.pressScale())
-                .focusCard({ onFocus(item) }, onClick, LocalCardMenu.current?.let { menu -> { menu(item) } })
+                .focusCard({ onFocus(item); QuestGround.point(item) }, onClick, LocalCardMenu.current?.let { menu -> { menu(item) } })
                 .background(Palette.surface)
         ) {
             AsyncImage(

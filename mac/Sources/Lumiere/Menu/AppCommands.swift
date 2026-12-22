@@ -25,6 +25,9 @@ struct AppCommands: Commands {
                 .keyboardShortcut("v", modifiers: [.command, .shift])
             OpenRecentMenu(app: app)
             Divider()
+            Button("Import VLC Playlist…") { app.choosePlaylistToImport() }
+                .keyboardShortcut("i", modifiers: [.command, .shift])
+            Divider()
             Button("Refresh Library") { app.startSync(userInitiated: true) }
                 .keyboardShortcut("r", modifiers: .command)
             // The results arrive by themselves: the change watch sees the
@@ -36,6 +39,12 @@ struct AppCommands: Commands {
         }
 
         CommandGroup(replacing: .help) { HelpCommands() }
+
+        // Apple Music's place and shortcut for it. See `MusicMiniPlayer`.
+        CommandGroup(after: .windowArrangement) {
+            Button("Switch to MiniPlayer") { MusicMiniPlayer.shared.toggle(app: app) }
+                .keyboardShortcut("m", modifiers: [.command, .option])
+        }
 
         // The quick hide: stop, leave the private room, go Home. For someone
         // walking in — faster and surer than closing the player and navigating.

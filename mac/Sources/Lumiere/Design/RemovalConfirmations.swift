@@ -52,14 +52,9 @@ private struct RemovalCenterDialog: ViewModifier {
             Button("Cancel", role: .cancel) { center.pending = nil }
         } message: {
             if current?.permanent == true {
-                Text("The files go to the Trash on their own drive, and the "
-                   + "title leaves the library along with any seasons and "
-                   + "episodes under it. Watch history for it is discarded. "
-                   + "Recover the files from the Trash while it is there.")
+                Text("The files go to the Trash and the title leaves your library, with its watch history.")
             } else {
-                Text("The files stay where they are. A show takes its seasons "
-                   + "and episodes with it. Put it back any time from "
-                   + "Settings › Library › Removed Items.")
+                Text("The files stay where they are. Restore it any time from Settings › Library › Removed Items.")
             }
         }
     }

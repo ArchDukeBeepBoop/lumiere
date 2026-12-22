@@ -25,6 +25,10 @@ struct PlayerQueuePanel: View {
     var width: CGFloat = Theme.PlayerMetric.panelWidth
     var maxHeight: CGFloat = Theme.PlayerMetric.panelRowHeight
         * Theme.PlayerMetric.queueTargetRows
+    /// Up Next or this file's bookmarks: the two "where to go" lists, one box.
+    @State private var tab: Tab = .upNext
+
+    enum Tab { case upNext, bookmarks }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -32,8 +36,12 @@ struct PlayerQueuePanel: View {
             ScrollViewReader { proxy in
                 ScrollView {
                     VStack(spacing: Theme.Space.xxs) {
-                        PlayerQueueSection(model: model, onPlay: onPlayEpisode)
-                        rows
+                        if tab == .upNext {
+                            PlayerQueueSection(model: model, onPlay: onPlayEpisode)
+                            rows
+                        } else {
+                            bookmarkRows
+                        }
                     }
                     .padding(Theme.Space.sm)
                 }
@@ -49,14 +57,19 @@ struct PlayerQueuePanel: View {
         }
         .frame(width: width)
         .playerSurface(cornerRadius: Theme.Radius.playerGlass)
+        // Nothing queued — a film on its own — opens where there is something.
+        .onAppear {
+            if model.queue.count <= 1, PlayQueue.shared.isEmpty { tab = .bookmarks }
+        }
     }
 
     private var header: some View {
         HStack(spacing: Theme.Space.sm) {
             VStack(alignment: .leading, spacing: 1) {
-                Text("Up Next")
-                    .font(Theme.Font.playerSubtitle.weight(.semibold))
-                    .foregroundStyle(Theme.Palette.onPlayerChrome)
+                HStack(spacing: Theme.Space.md) {
+                    tabButton("Up Next", .upNext)
+                    tabButton("Bookmarks", .bookmarks)
+                }
                 // What the list holds, since it is now long enough that its own
                 // length is not obvious from looking at it.
                 Text(countText)
@@ -81,7 +94,46 @@ struct PlayerQueuePanel: View {
     }
 
     private var countText: String {
-        model.queue.count == 1 ? "1 episode" : "\(model.queue.count) episodes"
+        if tab == .bookmarks {
+            return model.bookmarks.count == 1 ? "1 bookmark" : "\(model.bookmarks.count) bookmarks"
+        }
+        // A folder's clips are files, not episodes.
+        let noun = model.queue.first?.item.itemType == .episode ? "episode" : "file"
+        return model.queue.count == 1 ? "1 \(noun)" : "\(model.queue.count) \(noun)s"
+    }
+
+    private func tabButton(_ title: String, _ value: Tab) -> some View {
+        Button { tab = value } label: {
+            Text(title)
+                .font(Theme.Font.playerSubtitle.weight(.semibold))
+                .foregroundStyle(tab == value
+                    ? Theme.Palette.onPlayerChrome : Theme.Palette.onPlayerChromeSecondary)
+        }
+        .buttonStyle(.plain)
+    }
+
+    /// This file's bookmarks, in time order. ⌘B adds one; a click goes there.
+    @ViewBuilder
+    private var bookmarkRows: some View {
+        if model.bookmarks.isEmpty {
+            Text("No bookmarks in this file. Press ⌘B to mark the moment you're at.")
+                .font(Theme.Font.playerDetail)
+                .foregroundStyle(Theme.Palette.onPlayerChromeSecondary)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(Theme.Space.sm)
+        }
+        ForEach(model.bookmarks) { mark in
+            PlayerPanelRow(
+                title: mark.label,
+                detail: Timecode.string(mark.seconds),
+                selected: false
+            ) {
+                Task { await model.seek(to: mark.seconds) }
+            }
+            .contextMenu {
+                Button("Remove Bookmark") { model.removeBookmark(mark) }
+            }
+        }
     }
 
     private var rows: some View {

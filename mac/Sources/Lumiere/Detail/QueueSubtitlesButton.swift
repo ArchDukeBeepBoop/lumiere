@@ -32,9 +32,7 @@ struct QueueSubtitlesButton: View {
             Button("Queue \(seasonName)") { Task { await queue(seasonId ?? "") } }
             Button("Queue Every Season") { Task { await queue("") } }
         } message: {
-            Text("Episodes with no \(language) subtitle are fetched a few a day, within "
-               + "OpenSubtitles' daily allowance, and each is matched to the audio "
-               + "as it arrives. Progress is in Settings › Look › Subtitles.")
+            Text("Episodes without a \(language) subtitle get one a few a day, synced to the audio. Progress is in Settings › Look › Subtitles.")
         }
         .alert(result ?? "", isPresented: Binding(get: { result != nil }, set: { if !$0 { result = nil } })) {
             Button("OK") { result = nil }
@@ -46,7 +44,7 @@ struct QueueSubtitlesButton: View {
             let added = try await repository.queueSubtitles(
                 seriesId: seriesId, seasonId: season, language: language)
             result = added == 0
-                ? "Nothing to queue — every episode already has a \(language) subtitle, or is queued."
+                ? "Nothing to queue. Every episode already has a \(language) subtitle, or is queued."
                 : "\(added) episode\(added == 1 ? "" : "s") queued."
         } catch {
             result = "The server did not queue them: \(error.localizedDescription)"

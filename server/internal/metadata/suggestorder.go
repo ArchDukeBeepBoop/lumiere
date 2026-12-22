@@ -3,6 +3,8 @@ package metadata
 import (
 	"context"
 	"fmt"
+	"sort"
+	"strings"
 	"time"
 )
 
@@ -10,44 +12,68 @@ import (
 //
 // Episode Order… marks the order that fits a show's folders, but only when
 // someone opens it for that show — and the shows that need it are exactly
-// the ones nobody knows to open: their episodes quietly wear filename titles.
+// the ones nobody knows to open: their episodes quietly wear filename titles,
+// or the titles in their files' tags with nothing from TMDB beside them.
 // A few are checked each naming pass, and a clear fit is written down for
 // Library Health to offer.
 
 const suggestedGroupKind = "tmdb:suggestedgroup"
 
-// SuggestOrders checks up to `limit` shows with filename-named episodes and
-// no order chosen or suggested yet, and records the order that fits their
-// folders, where one fits every season. Returns how many were suggested.
+// SuggestOrders checks up to `limit` shows TMDB cannot name three episodes of
+// and with no order chosen or suggested yet, and records the order that fits
+// their folders, where one fits every season. Returns how many were suggested.
+//
+// A show is asked about again when its seasons change. The check used to be
+// once for good, so a show checked while its folders fit nothing — As a
+// Reincarnated Aristocrat on 25 October, five of Season 2's episodes then
+// filed in Season 1, Season 3 not yet begun — was never checked again after
+// they did. And it counted only filename titles, which that show had none of:
+// its files carry their titles in their tags.
 func (e *Enricher) SuggestOrders(ctx context.Context, limit int) int {
 	rows, err := e.Store.DB.Query(`
-		SELECT s.id, v.value FROM item s
+		SELECT s.id, v.value,
+		       COALESCE((SELECT c.value FROM item_value c WHERE c.item_id = s.id AND c.kind = 'suggestion:checked' LIMIT 1), '')
+		FROM item s
 		JOIN item_value v ON v.item_id = s.id AND v.kind = 'provider:Tmdb'
 		WHERE s.type = 'Series'
 		  AND NOT EXISTS (SELECT 1 FROM item_value g WHERE g.item_id = s.id
-		                  AND g.kind IN ('`+episodeGroupKind+`', '`+suggestedGroupKind+`', 'suggestion:checked'))
+		                  AND g.kind IN ('` + episodeGroupKind + `', '` + suggestedGroupKind + `'))
 		  AND (SELECT count(*) FROM item ep WHERE ep.series_id = s.id AND ep.type = 'Episode'
-		       AND `+filenameNameClause("ep")+`) >= 3
-		LIMIT ?`, limit)
+		       AND (` + filenameNameClause("ep") + `
+		            OR EXISTS (SELECT 1 FROM item_value n WHERE n.item_id = ep.id AND n.kind = 'provider:none'))) >= 3`)
 	if err != nil {
 		return 0
 	}
-	type show struct{ id, tmdb string }
-	var shows []show
+	type show struct{ id, tmdb, checked string }
+	var candidates []show
 	for rows.Next() {
 		var s show
-		if rows.Scan(&s.id, &s.tmdb) == nil {
-			shows = append(shows, s)
+		if rows.Scan(&s.id, &s.tmdb, &s.checked) == nil {
+			candidates = append(candidates, s)
 		}
 	}
 	rows.Close()
+	var shows []show
+	shapes := map[string]string{}
+	for _, s := range candidates {
+		if len(shows) >= limit {
+			break
+		}
+		shape := SeasonShape(e.LocalSeasonSizes(s.id))
+		if _, last, _ := strings.Cut(s.checked, "\t"); s.checked != "" && last == shape {
+			continue // asked about with these seasons already
+		}
+		shapes[s.id] = shape
+		shows = append(shows, s)
+	}
 
 	suggested := 0
 	for _, s := range shows {
-		// Checked either way, so a show with no fitting order is not asked
-		// about again every pass.
+		// Checked either way, with the seasons it was checked with, so a show
+		// with no fitting order is not asked about again until they change.
+		e.Store.DB.Exec(`DELETE FROM item_value WHERE item_id = ? AND kind = 'suggestion:checked'`, s.id)
 		e.Store.DB.Exec(`INSERT INTO item_value (item_id, kind, value) VALUES (?, 'suggestion:checked', ?)
-			ON CONFLICT DO NOTHING`, s.id, time.Now().UTC().Format(time.RFC3339))
+			ON CONFLICT DO NOTHING`, s.id, time.Now().UTC().Format(time.RFC3339)+"\t"+shapes[s.id])
 		groups, err := e.TMDB.EpisodeGroups(ctx, s.tmdb)
 		if err != nil || len(groups) == 0 {
 			continue
@@ -69,4 +95,19 @@ func (e *Enricher) SuggestOrders(ctx context.Context, limit int) int {
 		time.Sleep(250 * time.Millisecond)
 	}
 	return suggested
+}
+
+// SeasonShape is a show's episodes per season as one comparable string,
+// `1:12,2:12,3:8`. Pure.
+func SeasonShape(sizes map[int]int) string {
+	seasons := make([]int, 0, len(sizes))
+	for season := range sizes {
+		seasons = append(seasons, season)
+	}
+	sort.Ints(seasons)
+	parts := make([]string, len(seasons))
+	for i, season := range seasons {
+		parts[i] = fmt.Sprintf("%d:%d", season, sizes[season])
+	}
+	return strings.Join(parts, ",")
 }

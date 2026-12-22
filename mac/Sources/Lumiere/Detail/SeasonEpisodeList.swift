@@ -131,7 +131,8 @@ struct SeasonEpisodeList: View {
                     pipeline: pipeline,
                     onSelect: { id in Task { await model.selectSeason(id) } },
                     actions: seasonActions,
-                    episodeCounts: model.seasonEpisodeCounts
+                    episodeCounts: model.seasonEpisodeCounts,
+                    films: model.franchise?.parts.map(\.entry).filter { $0.item.itemType == .movie } ?? []
                 )
             }
         }
@@ -210,7 +211,7 @@ struct SeasonEpisodeList: View {
             Task { await model.selectSeason(season.id) }
         } label: {
             Text(separatesExtras ? season.seasonPickerName : season.item.name)
-                .font(.system(size: 14, weight: current ? .semibold : .medium))
+                .font(Theme.Font.pill(current: current))
                 .foregroundStyle(current ? Theme.Palette.canvas : Theme.Palette.textPrimary)
                 .padding(.horizontal, Theme.Space.md)
                 .padding(.vertical, 7)
@@ -232,7 +233,7 @@ struct SeasonEpisodeList: View {
     private func repairButton(_ action: @escaping () -> Void) -> some View {
         Button(action: action) {
             HStack(spacing: Theme.Space.xs) {
-                Image(systemName: "wand.and.rays").font(Theme.Font.badge)
+                Image(systemName: "text.magnifyingglass").font(Theme.Font.badge)
                 Text("Fix from Filenames…")
             }
             .font(Theme.Font.cardTitle)

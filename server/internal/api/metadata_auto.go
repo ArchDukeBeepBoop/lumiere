@@ -51,8 +51,11 @@ func (h *MetadataHandler) anythingPending(token string) bool {
 	if seasons, _ := e.PendingSeasons(1); len(seasons) > 0 {
 		return true
 	}
-	batches, _ := e.PendingEpisodeArt(1)
-	return len(batches) > 0
+	if batches, _ := e.PendingEpisodeArt(1); len(batches) > 0 {
+		return true
+	}
+	credits, _ := e.PendingEpisodeCredits(1)
+	return len(credits) > 0
 }
 
 // shouldStop ends a pass on a refused key or on playback starting.
@@ -90,7 +93,7 @@ func (h *MetadataHandler) artwork(ctx context.Context, enricher *metadata.Enrich
 			return true
 		}
 		if err != nil {
-			h.Log.Info("metadata: no season art", "series", season.Series, "reason", err)
+			h.Log.Info("metadata: no season art", "season", season.ID, "tmdb", season.TmdbID, "reason", err)
 		}
 		if got {
 			h.mu.Lock()
@@ -118,7 +121,7 @@ func (h *MetadataHandler) artwork(ctx context.Context, enricher *metadata.Enrich
 		}
 		if err != nil {
 			h.Log.Info("metadata: no episode art",
-				"series", batch.SeriesName, "reason", err)
+				"tmdb", batch.TmdbID, "season", batch.Season, "reason", err)
 		}
 		h.mu.Lock()
 		h.progress.Named += stored
@@ -126,5 +129,28 @@ func (h *MetadataHandler) artwork(ctx context.Context, enricher *metadata.Enrich
 		time.Sleep(betweenRequests)
 	}
 
+	return h.episodeCredits(ctx, enricher, token)
+}
+
+// episodeCredits asks for the credits of episodes looked up before they were
+// kept, a season a request. See metadata.EnrichEpisodeCredits. True means stop.
+func (h *MetadataHandler) episodeCredits(ctx context.Context, enricher *metadata.Enricher, token string) bool {
+	batches, err := enricher.PendingEpisodeCredits(episodesPerPass)
+	if err != nil {
+		h.Log.Error("metadata: could not list episodes without credits", "error", err)
+	}
+	for _, batch := range batches {
+		h.mu.Lock()
+		h.progress.Current = fmt.Sprintf("%s — season %d credits", batch.SeriesName, batch.Season)
+		h.mu.Unlock()
+		_, err := enricher.EnrichEpisodeCredits(ctx, batch)
+		if h.shouldStop(token, err) {
+			return true
+		}
+		if err != nil {
+			h.Log.Info("metadata: no episode credits", "tmdb", batch.TmdbID, "season", batch.Season, "reason", err)
+		}
+		time.Sleep(betweenRequests)
+	}
 	return false
 }

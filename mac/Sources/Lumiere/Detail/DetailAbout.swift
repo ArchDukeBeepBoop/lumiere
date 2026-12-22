@@ -1,25 +1,9 @@
 import SwiftUI
 import LumiereKit
 
-/// The background details, in one block at the foot of the page.
-///
-/// These used to be scattered: the year, the age rating and the resolution were
-/// crammed onto the hero's classification line, the runtime appeared twice, the
-/// studios appeared nowhere at all, and the only place to learn which languages a
-/// file carried was to expand a panel called "Media info" and read a list of
-/// codecs. None of that is *identity* — it is the set of facts you check once,
-/// while deciding whether to press Play — and the TV app puts exactly that set in
-/// an About block below the artwork. This is that block.
-///
-/// It deliberately has no genre row. The hero's classification line reads "TV Show
-/// · Thriller · Drama", which is where the eye already looks for them; a second
-/// listing here would be duplication rather than structure.
-///
-/// The stream-by-stream detail is not duplicated either. This block summarises —
-/// "English (Dolby Digital 5.1), Japanese (AAC 2.0)" — and `TechnicalPanel`, still
-/// collapsed by default, sits underneath it holding the per-track specifics. The
-/// two are the same material at two magnifications, which is why the panel is
-/// nested here rather than floating a section away from it.
+/// The facts block at the foot of a title's page: year, rating, runtime,
+/// studios, languages. No genres, which the header already shows. `TechnicalPanel`
+/// sits under it with the per-track detail.
 struct DetailAbout: View {
     let model: DetailModel
     let source: MediaSource?

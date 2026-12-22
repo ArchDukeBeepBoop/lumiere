@@ -23,7 +23,7 @@ extension PlayerModel {
     /// Resume, watch state, subtitle offsets and track memory all still work,
     /// because they are keyed to the item id and the row is an ordinary cache row.
     /// What is genuinely absent is anything only a server knows: no chapters, no
-    /// trickplay, no reporting to another client.
+    /// previews, no reporting to another client.
     func startLocal(file: URL, mpvAvailable: Bool) async {
         guard mpvAvailable else {
             state = .failed(
@@ -34,7 +34,14 @@ extension PlayerModel {
         let entry = await repository.entryWithServerPosition(id: itemId)
         title = entry?.item.name ?? file.deletingPathExtension().lastPathComponent
         subtitleLine = file.deletingLastPathComponent().lastPathComponent
-        let resumeAt = entry?.userData?.resumeSeconds ?? 0
+        // Not the raw position, which reopened a finished file on its last frame —
+        // a black screen that reads as a broken player. See `LibraryEntry.resumeStart`.
+        let resumeAt = entry?.resumeStart ?? 0
+        resumedFrom = resumeAt > Self.resumeNoticeSeconds * 2 ? resumeAt : nil
+        // Track memory by folder: a season folder opened from Finder keeps the
+        // languages chosen on its first episode, as a series in a library does.
+        // Without a key nothing was ever remembered or applied for these files.
+        if let item = entry?.item { preferenceKey = item.seriesId ?? item.parentId ?? item.id }
 
         let engine = MPVEngine()
         mpvEngine = engine
@@ -50,18 +57,25 @@ extension PlayerModel {
             return
         }
 
+        await applyAudioSettings(to: engine)
         subtitleDelay = (try? await repository.subtitleOffset(itemId: itemId)) ?? 0
         if subtitleDelay != 0 { await engine.setSubtitleDelay(subtitleDelay) }
         await restoreFlip()
         await restoreAudioDelay()
         await applyShowPreset()
 
+        if await closedWhileLoading(engine) { return }
         await engine.play()
         state = .playing
+        // Without this, `report` and `finish` returned at once and a file opened
+        // from Finder never saved its place or its watched state.
+        didStart = true
         duration = await engine.duration
+        try? await repository.recordLocalRuntime(itemId: itemId, seconds: duration)
         await waitForTracks()
+        await applyRememberedTracks()
         await loadLocalNeighbours()
-        Diagnostics.log("[playback] \(itemId) local file via mpv")
+        Diagnostics.log("[playback] \(itemId) local file via mpv — audio \(selectedAudioTrack.map(String.init) ?? "none"), subtitles \(selectedSubtitleTrack.map(String.init) ?? "off")")
     }
 
     /// Next and Previous for a file with no season: the files beside it in its

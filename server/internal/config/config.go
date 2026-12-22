@@ -2,6 +2,7 @@
 package config
 
 import (
+	"encoding/json"
 	"flag"
 	"os"
 	"path/filepath"
@@ -27,7 +28,7 @@ type Config struct {
 	// folder, ideally on another disk. See store/backup.go.
 	BackupDir, BackupMirror string
 
-	// CacheDir holds the pictures and scrubbing previews — the server's
+	// CacheDir holds the pictures — the server's
 	// bulk, gigabytes where the database is megabytes — wherever the person
 	// chose: the media drive, say. Empty is DataDir/cache. See cachedir.go.
 	CacheDir string
@@ -36,6 +37,40 @@ type Config struct {
 	// the one deliberate way past a missing library. See store/witness.go.
 	Witness    string
 	StartFresh bool
+
+	// Refusal is where a refused start says why, for LumiereControl to read:
+	// under launchd the exit status is not the menu's to see. See witness.go.
+	Refusal string
+
+	// DebugAddr serves /debug/vars and /debug/pprof on a loopback port of its
+	// own. Empty — the default — serves neither.
+	DebugAddr string
+}
+
+// The files LumiereControl leaves for the server in ~/Library/Preferences.
+//
+// Under launchd the server's arguments are fixed in its job, so what the
+// person chooses in Settings cannot arrive as flags. LumiereControl writes
+// settingsFile and the server reads it at start; flags still override it, for
+// a server started from a terminal. freshFile is Start Fresh: honoured once,
+// then removed, so a restart after it is an ordinary start.
+const (
+	settingsFile = "com.lumiere.server.json"
+	freshFile    = "com.lumiere.server.start-fresh"
+)
+
+// Settings is settingsFile's shape.
+type Settings struct {
+	BackupMirror string `json:"backupMirror,omitempty"`
+	CacheDir     string `json:"cache,omitempty"`
+}
+
+func readSettings(prefs string) Settings {
+	var s Settings
+	if raw, err := os.ReadFile(filepath.Join(prefs, settingsFile)); err == nil {
+		json.Unmarshal(raw, &s)
+	}
+	return s
 }
 
 // Load reads the flags. Defaults are the values on the machine this was written
@@ -57,13 +92,39 @@ func Load() Config {
 	flag.StringVar(&c.BackupMirror, "backup-mirror", "",
 		"a second folder for each copy, ideally on another disk; skipped when not attached")
 	flag.StringVar(&c.CacheDir, "cache", "",
-		"where pictures and scrubbing previews are kept; empty keeps them in the data folder")
+		"where pictures are kept; empty keeps them in the data folder")
 	flag.StringVar(&c.Witness, "witness",
 		filepath.Join(home, "Library", "Preferences", "com.lumiere.server.witness.json"),
 		"the record that a library existed, kept apart from it")
 	flag.BoolVar(&c.StartFresh, "start-fresh", false,
 		"start with a new, empty library even though one existed; never the default")
+	flag.StringVar(&c.DebugAddr, "debug-addr", "",
+		"a loopback address for /debug/vars and /debug/pprof; off when empty")
 	flag.Parse()
-
+	applyPreferences(&c)
 	return c
+}
+
+// applyPreferences reads LumiereControl's files from the witness's folder —
+// ~/Library/Preferences normally, a test's own folder under -witness — for
+// whatever no flag set. Beside the witness rather than at a fixed path, so a
+// server run against throwaway folders never reads, or writes, the real ones.
+func applyPreferences(c *Config) {
+	prefs := filepath.Dir(c.Witness)
+	set := map[string]bool{}
+	flag.Visit(func(f *flag.Flag) { set[f.Name] = true })
+	chosen := readSettings(prefs)
+	if !set["backup-mirror"] {
+		c.BackupMirror = chosen.BackupMirror
+	}
+	if !set["cache"] {
+		c.CacheDir = chosen.CacheDir
+	}
+	c.Refusal = filepath.Join(prefs, "com.lumiere.server.refused.json")
+	if fresh := filepath.Join(prefs, freshFile); !c.StartFresh {
+		if _, err := os.Stat(fresh); err == nil {
+			c.StartFresh = true
+			os.Remove(fresh)
+		}
+	}
 }

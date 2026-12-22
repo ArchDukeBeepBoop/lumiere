@@ -56,6 +56,8 @@ struct SettingsView: View {
         = Preference.seekStepSeconds.defaultValue
     @AppStorage(Preference.seekLongStepSeconds.name) var seekLongStepSeconds
         = Preference.seekLongStepSeconds.defaultValue
+    @AppStorage(Preference.skipSeconds.name) var skipSeconds
+        = Preference.skipSeconds.defaultValue
     @AppStorage(Preference.playsFromDisk.name) var playsFromDisk
         = Preference.playsFromDisk.defaultValue
     @AppStorage(Preference.remembersFlip.name) var remembersFlip
@@ -121,7 +123,7 @@ struct SettingsView: View {
                             .fixedSize(horizontal: false, vertical: true)
                         // Each room has its own settings. See `RoomPreferences`.
                         if app.isShowingPrivateLibraries {
-                            Label("The private room's own settings — the library's are kept apart.",
+                            Label("The private room's own settings. The library’s are kept apart.",
                                   systemImage: "lock")
                                 .font(Theme.Font.caption)
                                 .foregroundStyle(Theme.Palette.accent)

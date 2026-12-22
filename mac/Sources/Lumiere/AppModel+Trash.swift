@@ -17,9 +17,9 @@ extension AppModel {
                 try? await client.refreshServerLibrary()
                 self.report(back > 0
                     ? "\(name) is back. It reappears when the scan reaches it."
-                    : "Nothing could be put back — look in the Trash.")
+                    : "Nothing could be put back. Look in the Trash.")
             } catch {
-                self.report("Too late to undo here — \(name) is still in the Trash.")
+                self.report("Too late to undo here. \(name) is still in the Trash.")
             }
         }
     }

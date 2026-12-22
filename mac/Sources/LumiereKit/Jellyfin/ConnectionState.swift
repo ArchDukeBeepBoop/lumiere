@@ -85,6 +85,22 @@ public enum ConnectionState: Equatable, Sendable {
     ///
     /// Pure, so the schedule can be checked without waiting for it.
     public static func retryDelay(attempt: Int) -> TimeInterval {
+        retryDelay(attempt: attempt, serverOnThisMac: false)
+    }
+
+    /// The same, knowing whether the server runs on this Mac.
+    ///
+    /// A server on this Mac is asked every two seconds for the first minute, then
+    /// on the usual schedule. Asking it costs nothing — a stopped server on the
+    /// loopback refuses at once — and it is usually just starting: after a login
+    /// or an install the app sat "Offline" for half a minute (five, ten, then
+    /// twenty seconds between asks) while the server had been ready for twenty.
+    public static func retryDelay(attempt: Int, serverOnThisMac: Bool) -> TimeInterval {
+        if serverOnThisMac {
+            let quickAsks = 30
+            if attempt < quickAsks { return 2 }
+            return retryDelay(attempt: attempt - quickAsks, serverOnThisMac: false)
+        }
         let floor: TimeInterval = 5
         let ceiling: TimeInterval = 120
         guard attempt > 0 else { return floor }

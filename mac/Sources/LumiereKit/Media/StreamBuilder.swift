@@ -59,27 +59,11 @@ public enum StreamBuilder {
         return Stream(url: url, headers: headers, playSessionId: playSessionId)
     }
 
-    /// A playable URL for one audio track.
+    /// A playable URL for one audio track. The server copies the stream when it is
+    /// one of the containers AVFoundation opens, and converts to AAC otherwise.
     ///
-    /// `Audio/{id}/universal` rather than the video path and the decision engine
-    /// behind it: the server picks a container this client can take and copies the
-    /// stream whenever it already can, which for music is nearly always. Music has
-    /// none of the things that make video playback a *decision* — no subtitle
-    /// burn-in, no HDR tone mapping, no 40 GB remux — so putting it through that
-    /// machinery would be ceremony for no gain.
-    ///
-    /// The container list is what AVFoundation opens natively; anything outside it
-    /// the server transcodes down to AAC.
-    /// - Note: no credential here, and the parameter is gone rather than ignored so
-    ///   it cannot creep back. The token goes in `X-Emby-Token` via
-    ///   `AVURLAssetHTTPHeaderFieldsKey`, which is what the video path has always
-    ///   done — the comment that used to sit here claimed AVPlayer could not send
-    ///   headers, and `AVPlayerEngine` two files over disproves it.
-    ///
-    ///   It mattered: a token in the query string is written to the server's access
-    ///   log and to any proxy log in front of it, and on a plain-HTTP LAN server it
-    ///   crosses the wire in clear text on every track. Jellyfin tokens do not
-    ///   expire on their own.
+    /// - Note: no token in the URL, where it would reach access logs in clear text.
+    /// It goes in `X-Emby-Token` through `AVURLAssetHTTPHeaderFieldsKey`.
     public static func audioStreamURL(
         serverURL: URL,
         itemId: String,

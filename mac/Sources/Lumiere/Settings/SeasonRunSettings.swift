@@ -32,7 +32,7 @@ struct SeasonRunSettings: View {
             Toggle("Include specials in the running order", isOn: $specials)
         }
         Toggle("Play the next episode automatically", isOn: $playsNext)
-        Toggle("At the credits, show Up Next full screen", isOn: $upNextStage)
+        Toggle("At the credits, show the next episode with its picture", isOn: $upNextStage)
         if playsNext {
             Picker("Ask \u{201C}Still watching?\u{201D}", selection: $stillWatching) {
                 Text("Never").tag(0)
@@ -43,9 +43,7 @@ struct SeasonRunSettings: View {
         Toggle("Skip a season's intro automatically once I have skipped it three times",
                isOn: $autoSkipsIntros)
         Toggle("Count as watched once the credits start", isOn: $watchedAtCredits)
-        Text("Stop during the end credits and the episode is ticked off, rather than "
-           + "waiting in Continue Watching with a minute of titles left. Without "
-           + "detected credits, the last 5% counts.")
+        Text("Stopping in the end credits marks the episode watched. Without detected credits, the last 5% counts.")
             .font(Theme.Font.caption)
             .foregroundStyle(Theme.Palette.textMuted)
             .fixedSize(horizontal: false, vertical: true)

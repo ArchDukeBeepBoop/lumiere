@@ -25,6 +25,7 @@ from envkit import _mesh_object  # noqa: E402,F401
 import bmesh  # noqa: E402
 from mathutils import Vector, Matrix  # noqa: E402
 from cinema import rod  # noqa: E402
+from finishes import tread, metal, paint, fabric, foil, grade  # noqa: E402
 
 AHEAD, BEHIND, HALF = 1.1, -6.0, 2.6
 QUICK = os.environ.get("QUALITY", "final") == "quick"
@@ -33,17 +34,17 @@ RES = (960, 540) if QUICK else (1600, 900)
 
 def materials():
     M = {}
-    M["plate"] = textured("treadplate", (0.42, 0.42, 0.43), (0.30, 0.30, 0.31), "carpet", scale=14, rough=0.4, bump=0.4)
-    M["steel"] = material("steel", (0.35, 0.35, 0.36), rough=0.4)
-    M["dark"] = material("darksteel", (0.06, 0.06, 0.065), rough=0.5)
-    M["yellow"] = material("hazardy", (0.75, 0.55, 0.05), rough=0.5)
-    M["black"] = material("hazardk", (0.02, 0.02, 0.02), rough=0.5)
-    M["case"] = textured("case", (0.55, 0.50, 0.42), (0.45, 0.40, 0.33), "cloth", scale=4, rough=0.6)
-    M["orange"] = material("orange", (0.75, 0.25, 0.04), rough=0.5)
-    M["white"] = textured("hullwhite", (0.78, 0.78, 0.76), (0.68, 0.68, 0.66), "cloth", scale=3, rough=0.5)
-    M["green"] = material("bottlegreen", (0.10, 0.30, 0.15), rough=0.4)
-    M["seat"] = textured("seatfabric", (0.12, 0.14, 0.18), (0.08, 0.09, 0.12), "cloth", scale=8, rough=0.8)
-    M["gold"] = material("foil", (0.60, 0.45, 0.12), rough=0.3)
+    M["plate"] = tread("treadplate")
+    M["steel"] = metal("steel", (0.55, 0.55, 0.57), rough=0.35)
+    M["dark"] = metal("darksteel", (0.10, 0.10, 0.11), rough=0.45)
+    M["yellow"] = paint("hazardy", (0.75, 0.55, 0.05), gloss=0.3, wear=0.5)
+    M["black"] = paint("hazardk", (0.02, 0.02, 0.02), gloss=0.3, wear=0.5)
+    M["case"] = paint("case", (0.55, 0.50, 0.42), gloss=0.2)
+    M["orange"] = paint("orange", (0.75, 0.25, 0.04), gloss=0.4, wear=0.3)
+    M["white"] = paint("hullwhite", (0.78, 0.78, 0.76), gloss=0.35)
+    M["green"] = paint("bottlegreen", (0.10, 0.30, 0.15), gloss=0.5)
+    M["seat"] = fabric("seatfabric", (0.12, 0.14, 0.18), sheen=0.2)
+    M["gold"] = foil("foil")
     M["beacon"] = glow("beacon", (1.0, 0.1, 0.05))
     M["worklight"] = lamp("worklight", (1.0, 0.97, 0.9))
     M["port"] = lamp("port", (0.7, 0.85, 1.0))
@@ -165,7 +166,7 @@ def main():
     glow_obj = join(glows, "lights")
     log("triangles", {k: triangles([o]) for k, o in groups.items()}, "glows", triangles([glow_obj]))
     exposure = float(os.environ.get("EXPOSURE", "1.0"))
-    s.view_settings.exposure = math.log2(exposure)
+    grade(os.environ.get("PANO_LOOK", "AgX - Medium High Contrast"), exposure)
     eye = (0.0, 1.15, 0.0)
     views = {"ahead": (0, 0.9, 10), "left": (5, 0.6, 0), "right": (-5, 0.6, 0), "back": (0, 1.2, -10)}
     if mode == "preview":

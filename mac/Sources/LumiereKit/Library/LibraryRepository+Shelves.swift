@@ -8,27 +8,11 @@ import GRDB
 /// raises: *what can I finish tonight*, and *what did I abandon and forget*.
 public extension LibraryRepository {
 
-    /// Series with only a few episodes left.
+    /// Series with only a few episodes left in the season being watched, fewest
+    /// first, shown as the show.
     ///
-    /// Different from Next Up, which offers the next episode of every show you
-    /// have ever touched — thirty rows deep on this library, sorted by when you
-    /// last watched, with no sense of which is nearly over. This is the shelf you
-    /// browse when you have ninety minutes and would rather finish something
-    /// than start it.
-    ///
-    /// The series, not the episode: what is being offered is *closing a show*, so
-    /// the card should be the show. Sorted by fewest remaining, so the ones you
-    /// can actually finish come first.
-    ///
-    /// The count is read from the *season*, not the series, and that is the
-    /// difference between the shelf's title and a different shelf entirely. A
-    /// series-wide `unplayedItemCount <= 3` means "three episodes left in the
-    /// whole show" — which on a library of mid-run anime surfaces completed
-    /// long-runners and never once surfaces the case the shelf is named for:
-    /// three left in the season you are actually watching.
-    ///
-    /// Seasons are matched, then shown as their series, because the card is
-    /// still the show — nobody browses for "Season 3".
+    /// Counted per season: a series-wide count finds finished long-runners and
+    /// misses the show with three left in its current season.
     func nearlyFinishedSeries(limit: Int = 12) async throws -> [LibraryEntry] {
         let seasons = try await nearlyFinishedSeasons(limit: limit * 3)
         let seriesIds = seasons.compactMap { $0.item.seriesId ?? $0.item.parentId }

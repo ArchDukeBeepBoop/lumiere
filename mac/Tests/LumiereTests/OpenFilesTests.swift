@@ -47,6 +47,20 @@ func registerOpenFilesTests(_ t: TestRunner) async {
             t.expectEqual(siblings.map(\.item.name), ["Show 1", "Show 2", "Show 9", "Show 10", "Theme"])
         }
 
+        await t.test("a file watched to its end reopens at the start, not on its last frame") {
+            let repository = try makeRepository()
+            let root = makeSeason()
+            defer { try? FileManager.default.removeItem(at: root) }
+            let id = try await repository.openLocal([root.appendingPathComponent("Show 1.mkv")])[0]
+            // Stopped in the credits of a 24-minute file.
+            try await repository.applyLocalProgress(itemId: id, positionSeconds: 1436, played: false)
+            try await repository.recordLocalRuntime(itemId: id, seconds: 1440)
+            t.expectEqual(try await repository.entry(id: id)?.resumeStart, 0)
+            // Halfway still resumes.
+            try await repository.applyLocalProgress(itemId: id, positionSeconds: 700, played: false)
+            t.expectEqual(try await repository.entry(id: id)?.resumeStart, 700)
+        }
+
         await t.test("opening never adds a sidebar library") {
             let repository = try makeRepository()
             let root = makeSeason()
