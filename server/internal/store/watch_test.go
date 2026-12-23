@@ -200,3 +200,61 @@ func TestMarkingASeasonPlayedMarksItsEpisodes(t *testing.T) {
 		t.Errorf("still %d played after unmarking the series", played)
 	}
 }
+
+// Regression: marking a show or a season watched counted every episode seen
+// before as watched once more, and called it played just now.
+func TestRegressionMarkingAShowLeavesWhatWasSeenAsItWas(t *testing.T) {
+	s := testStore(t)
+	for _, q := range []string{
+		`INSERT INTO item (id, type, name, is_folder) VALUES ('s1', 'Series', 'Show', 1)`,
+		`INSERT INTO item (id, type, name, is_folder, parent_id, series_id) VALUES ('se1', 'Season', 'Season 1', 1, 's1', 's1')`,
+		`INSERT INTO item (id, type, name, is_folder, parent_id, series_id, season_id) VALUES ('ep1', 'Episode', 'One', 0, 'se1', 's1', 'se1')`,
+		`INSERT INTO item (id, type, name, is_folder, parent_id, series_id, season_id) VALUES ('ep2', 'Episode', 'Two', 0, 'se1', 's1', 'se1')`,
+	} {
+		if _, err := s.DB.Exec(q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, q := range []string{
+		`INSERT INTO item (id, type, name, is_folder) VALUES ('c', 'BoxSet', 'Collection', 1)`,
+		`INSERT INTO item (id, type, name, is_folder) VALUES ('film', 'Movie', 'Film', 0)`,
+		`INSERT INTO link (parent_id, child_id) VALUES ('c', 'film'), ('c', 's1')`,
+	} {
+		if _, err := s.DB.Exec(q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	read := func(id string) UserData {
+		u, err := s.UserDataFor(id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return u
+	}
+	seen := map[string]UserData{}
+	for _, id := range []string{"ep1", "film"} {
+		if err := s.SetPlayed(id, true); err != nil {
+			t.Fatal(err)
+		}
+		seen[id] = read(id)
+	}
+	for _, whole := range []string{"se1", "s1", "c"} {
+		if err := s.SetPlayed(whole, true); err != nil {
+			t.Fatal(err)
+		}
+		for id, was := range seen {
+			if now := read(id); now != was {
+				t.Errorf("after marking %s, %s is %+v, was %+v", whole, id, now, was)
+			}
+		}
+	}
+	if ep2 := read("ep2"); !ep2.Played || ep2.PlayCount != 1 {
+		t.Errorf("the one not seen before: %+v", ep2)
+	}
+	if err := s.SetPlayed("ep1", true); err != nil {
+		t.Fatal(err)
+	}
+	if again := read("ep1"); again.PlayCount != seen["ep1"].PlayCount+1 {
+		t.Errorf("watched again itself, it counts: %d", again.PlayCount)
+	}
+}

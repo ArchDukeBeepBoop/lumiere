@@ -170,6 +170,7 @@ struct ShellView: View {
                     // `PosterTransition` for why the namespace travels
                     // through the environment.
                     detailPage(for: route)
+                        .pushedPage()
                         .posterTransitionDestination()
                         .onAppear { titlePagesShowing += 1 }
                         .onDisappear { titlePagesShowing = max(0, titlePagesShowing - 1) }
@@ -177,20 +178,20 @@ struct ShellView: View {
                 // Genres push onto the same stack rather than switching
                 // section, so a genre card behaves like a poster: it has a
                 // back button and Home is still where you are.
-                .navigationDestination(for: GenreRoute.self) { genrePage(for: $0) }
-                .navigationDestination(for: TagRoute.self) { tagPage(for: $0) }
-                .navigationDestination(for: HistoryRoute.self) { _ in historyPage() }
+                .navigationDestination(for: GenreRoute.self) { genrePage(for: $0).pushedPage() }
+                .navigationDestination(for: TagRoute.self) { tagPage(for: $0).pushedPage() }
+                .navigationDestination(for: HistoryRoute.self) { _ in historyPage().pushedPage() }
                 // "See All" on a Latest shelf. Pushed like a genre rather than
                 // switching section, so the shelf you came from is one Back away.
-                .navigationDestination(for: LatestRoute.self) { latestPage(for: $0) }
-                .navigationDestination(for: ResumeRoute.self) { resumePage($0) }
-                .navigationDestination(for: NextUpRoute.self) { _ in nextUpPage }
+                .navigationDestination(for: LatestRoute.self) { latestPage(for: $0).pushedPage() }
+                .navigationDestination(for: ResumeRoute.self) { resumePage($0).pushedPage() }
+                .navigationDestination(for: NextUpRoute.self) { _ in nextUpPage.pushedPage() }
                 // Cast members push onto the same stack for the same reason
                 // genres do: following a face out of a film and coming back to
                 // it is one history, and the person page is reachable from a
                 // detail page that is itself somewhere in this stack.
-                .navigationDestination(for: PersonRoute.self) { personPage(for: $0) }
-                .navigationDestination(for: RoomPlaylistRoute.self) { roomPlaylistPage($0) }
+                .navigationDestination(for: PersonRoute.self) { personPage(for: $0).pushedPage() }
+                .navigationDestination(for: RoomPlaylistRoute.self) { roomPlaylistPage($0).pushedPage() }
         }
             // Room kept for the pill — the collapsed one always, the whole of it
             // when pinned open. Opened by pointing, it floats over the page instead.
@@ -200,9 +201,10 @@ struct ShellView: View {
                 app: app, route: route, isPinned: $showsSidebar,
                 onGenre: { path.append(GenreRoute(name: $0)) },
                 onSync: { showingSyncPanel = true },
-                onTitle: titlePagesShowing > 0
+                onTitle: titlePagesShowing > 0, showsMark: !canGoBack
             )
             .padding(PillSidebar.margin)
+            if canGoBack { BackButton(action: goBack).padding(PillSidebar.margin + PillSidebar.inset) }
         }
         .animation(Theme.Motion.transition, value: showsSidebar)
         // lumiere://item/<id>, from the Continue Watching widget.
@@ -214,11 +216,7 @@ struct ShellView: View {
             if let id = note.object as? String, id.hasPrefix("play:") { app.nowPlayingItemId = String(id.dropFirst(5)) } else if let id = note.object as? String { Task { await openDetail(id: id) } }
         }
         .onReceive(NotificationCenter.default.publisher(for: .goBack)) { _ in
-            if !path.isEmpty {
-                path.removeLast()
-            } else if route == .settings {
-                NotificationCenter.default.post(name: .settingsBack, object: nil)
-            }
+            goBack()
         }
         .onChange(of: app.pendingRoute) {
             guard let requested = app.pendingRoute else { return }

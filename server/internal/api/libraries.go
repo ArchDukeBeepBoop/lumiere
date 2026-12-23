@@ -83,6 +83,7 @@ func (h LibrariesHandler) Create(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	h.Log.Info("library created", "name", req.Name, "kind", kind, "folders", len(req.Paths))
+	h.changed()
 	h.rescan()
 	writeJSON(w, http.StatusOK, map[string]string{"Id": id})
 }
@@ -101,6 +102,7 @@ func (h LibrariesHandler) Remove(w http.ResponseWriter, r *http.Request) {
 	if h.failed(w, h.Store.RemoveLibrary(r.PathValue("id"))) {
 		return
 	}
+	h.changed()
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -117,6 +119,7 @@ func (h LibrariesHandler) AddFolder(w http.ResponseWriter, r *http.Request) {
 	if h.failed(w, h.Store.AddLibraryFolder(r.PathValue("id"), req.Path)) {
 		return
 	}
+	h.changed()
 	h.rescan()
 	w.WriteHeader(http.StatusNoContent)
 }
@@ -126,6 +129,7 @@ func (h LibrariesHandler) RemoveFolder(w http.ResponseWriter, r *http.Request) {
 	if h.failed(w, h.Store.RemoveLibraryFolder(r.PathValue("id"), r.PathValue("folder"))) {
 		return
 	}
+	h.changed()
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -142,6 +146,14 @@ func (h LibrariesHandler) failed(w http.ResponseWriter, err error) bool {
 		writeJSON(w, http.StatusInternalServerError, errorBody{"could not save"})
 	}
 	return true
+}
+
+// changed has every title name the library it is in now, before a scan brings
+// in the first of a new one.
+func (h LibrariesHandler) changed() {
+	if err := LoadLibraryViews(h.Store); err != nil {
+		h.Log.Error("which library each title is in could not be read again; private ones may show", "error", err)
+	}
 }
 
 func (h LibrariesHandler) rescan() {

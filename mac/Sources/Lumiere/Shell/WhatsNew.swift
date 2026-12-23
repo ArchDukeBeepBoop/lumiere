@@ -15,15 +15,15 @@ enum WhatsNew {
         let detail: String
     }
 
-    static let version = "1.2"
+    static let version = "1.3"
 
     static let items: [Item] = [
-        Item(icon: "desktopcomputer", title: "On This Computer",
-             detail: "Open any file, folder, stream or playlist from Finder, the Dock or File › Open. Lumiere can be your Mac’s player, server or not."),
-        Item(icon: "sidebar.right", title: "The player’s new sidebar",
-             detail: "Subtitles, Audio, Video and Playback beside the picture: sync subtitles by ear, picture and sound controls, bookmarks with ⌘B, and presets saved for a whole show."),
-        Item(icon: "paintpalette", title: "Your colours, your keys",
-             detail: "Choose an accent colour, tint the player from the artwork, and change the player’s letter keys in Settings."),
+        Item(icon: "music.note.list", title: "Music, rebuilt",
+             detail: "A Listen page, new album and artist pages, and a Top 10 for both. Radio keeps playing when your queue ends."),
+        Item(icon: "speaker.wave.2", title: "Even volume, and a queue that stays",
+             detail: "Songs play at a similar loudness. Your queue is still there after you quit. Both can be turned off in Settings."),
+        Item(icon: "chevron.left.circle", title: "One Back button",
+             detail: "Always at the top of the sidebar, and in folders and albums too. ⌘[ does the same."),
     ]
 
     static var current: String {

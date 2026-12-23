@@ -165,6 +165,7 @@ struct ServerBrowserView: View {
         // arrived, and the grid stayed empty until something changed the scope —
         // which is exactly the "click a different tab and then it loads" report.
         .task(id: reloadKey) { await load() }
+        .stepsBack(while: !path.isEmpty) { path = path.dropLast() }
         .onChange(of: app?.music.destination, initial: true) { _, place in
             guard isMusic, let place else { return }
             app?.music.destination = nil

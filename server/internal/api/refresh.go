@@ -5,6 +5,7 @@ import (
 	"log/slog"
 	"lumiere-server/internal/background"
 	"net/http"
+	"slices"
 	"sync"
 
 	"lumiere-server/internal/scanner"
@@ -31,6 +32,11 @@ type RefreshHandler struct {
 	// scan already in flight, rather than two walks competing for one disk.
 	mu      sync.Mutex
 	running bool
+	// The folders the running scan was given.
+	reading []scanner.Root
+
+	// Tests put their own scan here.
+	run func(*store.Store, []scanner.Root, *slog.Logger)
 }
 
 func (h *RefreshHandler) Refresh(w http.ResponseWriter, r *http.Request) {
@@ -47,37 +53,68 @@ func (h *RefreshHandler) Refresh(w http.ResponseWriter, r *http.Request) {
 // never walk the disk at once.
 func (h *RefreshHandler) StartScan() error {
 	h.mu.Lock()
+	defer h.mu.Unlock()
 	if h.running {
-		h.mu.Unlock()
 		h.Log.Info("scan already running")
 		return nil
 	}
-	h.running = true
-	h.mu.Unlock()
-
 	roots, err := scanner.RootsFrom(h.Store)
-	if err != nil || len(roots) == 0 {
-		h.mu.Lock()
-		h.running = false
-		h.mu.Unlock()
-		if err == nil {
-			err = errNoRoots
-		}
+	if err != nil {
 		return err
 	}
+	if len(roots) == 0 {
+		return errNoRoots
+	}
+	h.running, h.reading = true, roots
 
 	// Returns at once. A scan is minutes of work; holding the request open
 	// would time out on the client long before it finished, and the status
 	// endpoint below is how progress is meant to be read.
 	background.Go("scan", func() {
+		over := false
+		// Only a scan that panicked is still marked running here; the mark
+		// may already be the next scan's.
 		defer func() {
+			if over {
+				return
+			}
 			h.mu.Lock()
-			h.running = false
+			h.running, h.reading = false, nil
 			h.mu.Unlock()
 		}()
-		scanner.Run(h.Store, roots, h.Log)
+		run := h.run
+		if run == nil {
+			run = scanner.Run
+		}
+		for ; roots != nil; roots = h.addedSince() {
+			run(h.Store, roots, h.Log)
+		}
+		over = true
 	})
 	h.Log.Info("scan started", "libraries", len(roots))
+	return nil
+}
+
+// addedSince is every folder, when one was added while the scan ran: that scan
+// never knew of it. Nil when there is nothing more to read, and then the scan is
+// over in the same breath, so a folder added next starts one of its own.
+func (h *RefreshHandler) addedSince() []scanner.Root {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	roots, err := scanner.RootsFrom(h.Store)
+	if err != nil {
+		h.Log.Error("scan: folders added meanwhile not read", "error", err)
+	}
+	for _, root := range roots {
+		if !slices.ContainsFunc(h.reading, func(r scanner.Root) bool {
+			return r.LibraryID == root.LibraryID && r.Path == root.Path
+		}) {
+			h.reading = roots
+			h.Log.Info("scan goes on: a folder was added while it ran", "library", root.Name)
+			return roots
+		}
+	}
+	h.running, h.reading = false, nil
 	return nil
 }
 

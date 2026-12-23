@@ -182,6 +182,7 @@ struct FolderBrowserView: View {
         }
         .animation(Theme.Motion.transition, value: selection.isActive)
         .task(id: currentId) { await load() }
+        .stepsBack(while: !path.isEmpty) { path = path.dropLast() }
         .onChange(of: path.map(\.id), initial: true) { old, new in pathChanged(initial: old == new && new.isEmpty) }
         .task(id: shelfFilter + "\u{1}" + currentId) { await searchBelow() }
         // A whole reload, unlike the paged grids: this is one folder's listing,

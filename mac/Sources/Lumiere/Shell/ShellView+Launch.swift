@@ -63,3 +63,13 @@ extension ShellView {
 
     @MainActor static var launchRouteDecided = false
 }
+
+// MARK: - Back
+
+extension ShellView {
+    var canGoBack: Bool { BackTrail.shared.canGoBack(pagesOpen: path.count) }
+
+    func goBack() {
+        BackTrail.shared.goBack(pagesOpen: path.count) { path.removeLast() }
+    }
+}

@@ -17,6 +17,8 @@ struct PillSidebar: View {
     let onSync: () -> Void
     /// A title's page is open: the house lights go down. See `HouseLights`.
     var onTitle = false
+    /// Off while `BackButton` stands in the mark's place.
+    var showsMark = true
     @AppStorage(Preference.houseLights.name) private var houseLights = Preference.houseLights.defaultValue
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -34,6 +36,7 @@ struct PillSidebar: View {
     static let collapsedWidth: CGFloat = 60
     static let expandedWidth: CGFloat = 232
     static let margin: CGFloat = 12
+    static let inset: CGFloat = 8
 
     private var isOpen: Bool { isPinned || isHovering || (keyFocus && focusedRow != nil) }
 
@@ -84,7 +87,7 @@ struct PillSidebar: View {
             row("Settings", icon: "gearshape", to: .settings,
                 dot: LibraryHealthWatch.shared.hasNews)
         }
-        .padding(8)
+        .padding(Self.inset)
         .frame(width: isOpen ? Self.expandedWidth : Self.collapsedWidth, alignment: .leading)
         .frame(maxHeight: .infinity, alignment: .top)
         .background {
@@ -126,6 +129,7 @@ struct PillSidebar: View {
                 .interpolation(.high)
                 .frame(width: 26, height: 26)
                 .frame(width: 44, height: 40)
+                .opacity(showsMark ? 1 : 0)
             if isOpen {
                 Text("Lumiere")
                     .font(Theme.Font.cardTitle)

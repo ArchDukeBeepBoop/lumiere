@@ -68,6 +68,7 @@ struct SearchView: View {
         // Deliberately no canvas fill: the root supplies the background — glass or
         // flat — and repainting it here is what hid it.
         .onAppear { isFocused = true }
+        .stepsBack(while: openSaved != nil) { openSaved = nil }
         .onChange(of: query) { if !query.isEmpty { openSaved = nil } }
     }
 

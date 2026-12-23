@@ -4,9 +4,8 @@ import LumiereKit
 extension Notification.Name {
     /// Opens a title's page from anywhere. The object is its id.
     static let openDetail = Notification.Name("lumiere.openDetail")
-    /// ⌘[: back a page, or out of a Settings page. See `ShellView`.
+    /// ⌘[: what the Back button does. See `BackTrail`.
     static let goBack = Notification.Name("lumiere.goBack")
-    static let settingsBack = Notification.Name("lumiere.settingsBack")
 }
 
 /// Shuffle's pick, as a suggestion: the title, what it is, a line of what it

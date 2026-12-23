@@ -37,8 +37,7 @@ struct WindowChrome: NSViewRepresentable {
 }
 
 /// The traffic lights during playback: they come and go with the player's own
-/// controls, so an idle film has nothing drawn over its top edge. Hiding the
-/// title bar's container takes the back arrow a pushed page leaves there with it.
+/// controls, so an idle film has nothing drawn over its top edge.
 /// Restored whenever the player goes away, so the library never loses its buttons.
 struct WindowButtons: NSViewRepresentable {
     let shown: Bool

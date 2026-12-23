@@ -50,7 +50,9 @@ func registerSchedule(authed *http.ServeMux, db *store.Store, cfg config.Config,
 		},
 	}
 	watcher.Start()
-	api.LoadLibraryViews(db)
+	if err := api.LoadLibraryViews(db); err != nil {
+		log.Error("which library each title is in could not be read; private ones may show", "error", err)
+	}
 	api.Blocked = func(ip string) bool {
 		for _, b := range db.Settings().BlockedAddresses {
 			if b == ip {

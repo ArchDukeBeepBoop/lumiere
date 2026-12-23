@@ -145,6 +145,9 @@ func (s *Store) SetPlayed(itemID string, played bool) error {
 	// if it had been marked itself, a show down to its episodes.
 	if kind == "BoxSet" {
 		for _, member := range s.linkedMembers(itemID) {
+			if played && s.seenAlready(member) {
+				continue
+			}
 			if err := s.SetPlayed(member, played); err != nil {
 				return err
 			}
@@ -168,12 +171,25 @@ func (s *Store) SetPlayed(itemID string, played bool) error {
 			if extra.Valid {
 				continue
 			}
+			if played && s.seenAlready(id) {
+				continue
+			}
 			if err := s.setPlayedRow(id, played); err != nil {
 				return err
 			}
 		}
 	}
 	return s.setPlayedRow(itemID, played)
+}
+
+// seenAlready reports whether a film or an episode has been watched. A mark on
+// the show or collection it is in leaves such a one as it is: marked again, it
+// would count as watched once more, and just now.
+func (s *Store) seenAlready(itemID string) bool {
+	var n int
+	s.DB.QueryRow(`SELECT COUNT(*) FROM user_data u JOIN item i ON i.id = u.item_id
+		WHERE u.item_id = ? AND u.played = 1 AND i.is_folder = 0`, itemID).Scan(&n)
+	return n > 0
 }
 
 func (s *Store) setPlayedRow(itemID string, played bool) error {

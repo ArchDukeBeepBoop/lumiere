@@ -193,6 +193,7 @@ func runAll() async {
     registerCuratorWiringTests(t)
     registerProgrammeTests(t)
     registerPlayerBarTests(t)
+    registerBackButtonTests(t)
     registerThemeRoomTests(t)
     registerComputerContinueTests(t)
     registerAuditTests(t)

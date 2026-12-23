@@ -162,8 +162,7 @@ struct SettingsView: View {
         .environment(\.settingsHighlight, searchTarget)
         .environment(\.settingsOpenCard, $openCard)
         .onChange(of: category) { openCard = nil }
-        // ⌘[ out of a section's page. See `ShellView`'s Back.
-        .onReceive(NotificationCenter.default.publisher(for: .settingsBack)) { _ in
+        .stepsBack(while: openCard != nil) {
             withAnimation(Theme.Motion.transition) { openCard = nil }
         }
         .animation(Theme.Motion.transition, value: openCard)
