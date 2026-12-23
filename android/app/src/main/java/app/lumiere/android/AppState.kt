@@ -1,70 +1,48 @@
 package app.lumiere.android
 
-import app.lumiere.android.api.is3D
 import android.content.Context
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import app.lumiere.android.api.Item
+import app.lumiere.android.api.LibraryQuery
 import app.lumiere.android.api.Server
 import app.lumiere.android.api.Session
-import java.util.UUID
-
-/** Where the app is: one screen on top of a stack, Back pops it. */
-sealed interface Screen {
-    data object Home : Screen
-    /** The phone's Library tab: its libraries, Downloads, Favourites, Collections, Playlists. */
-    data object PhoneLibrary : Screen
-    /** Videos and songs kept on the phone itself, played without the Mac. */
-    data object OnThisPhone : Screen
-    /** One file from the phone, by its content address. */
-    data class LocalFile(val uri: String, val name: String) : Screen
-    /** The phone as the TV's remote. */
-    data object Remote : Screen
-    data class Library(val view: Item) : Screen
-    /** [seasonId]: open a show on this season, as an episode card on TV does. */
-    data class Detail(val id: String, val seasonId: String? = null) : Screen
-    /** [auto] when the next episode started by itself, which counts toward "Still watching?". */
-    data class Player(val id: String, val startSeconds: Double?, val auto: Boolean = false) : Screen
-    data object Search : Screen
-    data object Settings : Screen
-    data object Downloads : Screen
-    data class Music(val view: Item) : Screen
-    data class Album(val id: String) : Screen
-    /** [ids]: every artist entry shown as this one (guests folded in); [imageId]/[imageTag]: whose picture. */
-    data class Artist(val artist: Item, val libraryId: String, val ids: List<String> = listOf(artist.id),
-                      val imageId: String? = artist.id, val imageTag: String? = artist.primaryTag) : Screen
-    data object NowPlaying : Screen
-    data class Edit(val id: String) : Screen
-    data object Favourites : Screen
-    data object Collections : Screen
-    data object Playlists : Screen
-    data class Playlist(val id: String, val name: String) : Screen
-    data class Person(val id: String, val name: String) : Screen
-    data class Genre(val name: String) : Screen
-    /** One music genre's albums, from its card on the Music page. */
-    data class MusicGenre(val name: String, val libraryId: String) : Screen
-    data object DiagnosticsView : Screen
-    data object TvLibrary : Screen
-    /** The first-run guide. See `SetupScreen`. */
-    data object Setup : Screen
-}
+import app.lumiere.android.api.SnapshotCache
+import app.lumiere.android.api.tryTo
+import app.lumiere.android.cache.CacheSync
+import app.lumiere.android.cache.LibraryCache
+import app.lumiere.android.cache.WatchLedger
+import app.lumiere.android.cache.itemOrSaved
+import app.lumiere.android.downloads.Downloads
+import app.lumiere.android.music.Music
+import app.lumiere.android.tv.WatchNext
+import app.lumiere.android.ui.Idle
+import app.lumiere.android.ui.LocalChanges
+import app.lumiere.android.ui.Notice
+import app.lumiere.android.ui.Question
+import app.lumiere.android.ui.RoomTheme
+import app.lumiere.android.widget.ResumeWidget
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.launch
 
 /**
- * The signed-in session and the screen stack. Plain Compose state rather than
- * a navigation library: the app has five screens and Back is the only
- * gesture between them.
+ * One window's session and screen stack. What outlives a window, or is shared by two, is one per app: the stores below.
+ * [scope] is the window's: what a menu starts is run in it, so that it goes on once the menu has closed.
  */
-class AppState(context: Context) {
+class AppState(context: Context, val scope: CoroutineScope) {
+    val app: Context = context.applicationContext
     private val prefs = context.getSharedPreferences("lumiere", Context.MODE_PRIVATE)
-    val settings = Prefs(context)
-    /** Positions and watched marks kept here first, sent to the Mac after; see WatchLedger. */
-    val ledger = app.lumiere.android.cache.WatchLedger(context)
-    lateinit var downloads: app.lumiere.android.downloads.Downloads
-    /** The phone's copy of the video libraries, and what keeps it current. See CacheSync. */
-    lateinit var cache: app.lumiere.android.cache.LibraryCache
-    lateinit var cacheSync: app.lumiere.android.cache.CacheSync
+    private val saved = SavedSession(prefs)
+    val settings = Prefs.of(context)
+    /** Positions and watched marks kept here first, sent to the Mac after. */
+    val ledger = WatchLedger.of(context)
+    val downloads = Downloads.of(context)
+    /** The device's copy of the video libraries, and what keeps it current. */
+    val cache = LibraryCache.of(context)
+    val cacheSync = CacheSync.of(context)
 
     /** Starts keeping the copy current, when signed in. */
     fun followLibrary() {
@@ -72,26 +50,23 @@ class AppState(context: Context) {
         server?.let { cacheSync.start(it, s.userId) }
     }
 
-    /**
-     * Whether the private room is open right now. Never saved: the app opens
-     * with it shut every time, and leaving the app shuts it (MainActivity).
-     */
+    /** Whether the private room is open right now. Never saved: the app opens with it shut, and leaving the app shuts it (MainActivity). */
     var roomOpen by mutableStateOf(false)
 
+    /** How often it has shut. What it showed goes from the screen with that, at once: see App. */
+    var timesShut by mutableIntStateOf(0)
+        private set
+
     /**
-     * The Mac's private libraries, from the server; see Prefs.privateFollowsMac.
-     * Kept between launches: the saved Home is drawn before the Mac answers, and
-     * with nothing known then, private titles showed in the ordinary room.
+     * The Mac's private libraries, from the server; see Prefs.privateFollowsMac. Kept between launches, because the
+     * saved Home is drawn before the Mac answers.
      */
     private var _macPrivate by mutableStateOf(prefs.getStringSet("macPrivate", null)?.toSet())
     var macPrivate: Set<String>
         get() = _macPrivate.orEmpty()
         set(v) { _macPrivate = v; prefs.edit().putStringSet("macPrivate", v).apply() }
 
-    /**
-     * Whether which libraries are private is known yet. Until it is, the
-     * ordinary room shows nothing rather than risk showing them all.
-     */
+    /** Whether it is known yet which libraries are private. Until it is, the ordinary room shows nothing rather than risk showing them all. */
     val privacyKnown: Boolean get() = !settings.privateFollowsMac || _macPrivate != null
 
     val privateLibraries: Set<String>
@@ -100,37 +75,37 @@ class AppState(context: Context) {
     /** The card the remote is on, for Play/Pause to start it. */
     var focusedItem: Item? = null
 
-    /** The TV's menu, hidden until Back on Home asks for it. */
+    /** Whether anything on the screen has the remote, as far as Compose says. A page asks for certain: see Place.held. */
+    var hasRemote by mutableStateOf(false)
+    /** The TV's menu, opened with Back, or with Left from the page's first card. */
     var tvMenuOpen by mutableStateOf(false)
-    /** Home's spotlight has the remote: the menu bar shows over it, as on tvOS. */
-    var tvAtTop by mutableStateOf(false)
-    /** "Up Next · 3 of 9": Home's row and how far down, for the sidebar. */
+    /** "Row 3 of 9" of Home, for the menu. */
     var homePosition by mutableStateOf<String?>(null)
     /** Set at start: this is the TV layout, whose blur setting is its own. */
     var isTv = false
     /** Home's quick toggles (hold Menu on Home). */
     var quickToggles by mutableStateOf(false)
-    /** The episode last chosen on each show's page, to come back to. */
-    val lastEpisode = mutableMapOf<String, String>()
     /** Up Next's first title on Home, for Play pressed twice. */
     var upNextTop: Item? = null
-    /** Where Home was scrolled, for Back to return to the same place. */
-    var homeScroll = 0 to 0
-    /** Each library's sort and filters, kept for the session. */
-    val libraryQueries = mutableMapOf<String, Any>()
+    /** Each library's order and filters, kept while the app is open. */
+    val libraryQueries = mutableMapOf<String, LibraryQuery>()
+    /** The genres asked for so far, by the libraries they are of. See [genreCards]. */
+    val knownGenres = mutableMapOf<Set<String>, List<GenreCard>>()
     /** Searches made inside the room: kept in memory only, gone when it shuts. */
     var roomSearches by mutableStateOf<List<String>>(emptyList())
-    /** A change just made, offered back for a few seconds: what it says, and how to undo it. */
-    var undo by mutableStateOf<Pair<String, () -> Unit>?>(null)
     /** Titles just marked watched: kept off Up Next before the server's next answer. */
     var justWatched by mutableStateOf<Set<String>>(emptySet())
     /** "Leave Lumiere?" is showing. */
     var confirmExit by mutableStateOf(false)
+    /** Something being asked before it is done. */
+    var question by mutableStateOf<Question?>(null)
+    /** The pad for this device's own PIN is open. */
+    var choosingPin by mutableStateOf(false)
 
-    /** A card whose actions are open on the TV; see TvActions. */
+    /** A card whose actions are open; see TvActions and PhoneActions. */
     var actionsFor by mutableStateOf<Item?>(null)
-    /** Bumped when an action changed something Home shows. */
-    var homeRefresh by mutableStateOf(0)
+    /** How often something a page may be showing was changed by hand: a mark, a star, a list. See [LocalChanges]. */
+    var changes by mutableIntStateOf(0)
 
     /** Backdrops for the screensaver: what Home last showed. */
     var saverPool by mutableStateOf<List<Item>>(emptyList())
@@ -140,7 +115,7 @@ class AppState(context: Context) {
     /** The PIN was given since the app last came to the front. */
     var pinOpen = false
 
-    /** Runs [action] — after the device PIN, when Settings has one. */
+    /** Runs [action], after the PIN where Settings has one. */
     fun guarded(action: () -> Unit) {
         if (settings.devicePin.isEmpty() || pinOpen) action() else pinFor = action
     }
@@ -150,9 +125,13 @@ class AppState(context: Context) {
 
     fun closeRoom() {
         roomOpen = false
+        timesShut++
+        actionsFor = null
+        Notice.clear()
         roomSearches = emptyList()
-        app.lumiere.android.ui.RoomTheme.isOn = false
-        if (app.lumiere.android.music.Music.isPlayingFromRoom) app.lumiere.android.music.Music.stop()
+        RoomTheme.isOn = false
+        RoomTheme.blursCovers = false
+        Music.leaveRoom()
     }
 
     /** Hidden right now: the private libraries outside the room, the rest inside. */
@@ -162,10 +141,19 @@ class AppState(context: Context) {
         return if (roomOpen) !private else private
     }
 
+    /** Of the private room: opened inside it, kept in one of its libraries, or not known yet not to be. Never named outside the window. */
+    fun isPrivate(libraryId: String?): Boolean = roomOpen || !privacyKnown || (libraryId != null && libraryId in privateLibraries)
+
     fun visible(items: List<Item>): List<Item> = when {
         !privacyKnown && !roomOpen -> emptyList()
         privateLibraries.isEmpty() && !roomOpen -> items
         else -> items.filter { !hides(it.libraryId) }
+    }
+
+    /** Of [items], those that may be shown here and that "Not Interested" has not turned away. */
+    fun wanted(items: List<Item>): List<Item> {
+        val turnedAway = settings.notInterested.toSet()
+        return visible(items).filter { it.id !in turnedAway && it.seriesId !in turnedAway }
     }
 
     fun visibleViews(views: List<Item>): List<Item> = when {
@@ -174,22 +162,18 @@ class AppState(context: Context) {
         else -> views.filter { !hides(it.id) }
     }
 
-    /** Stable per install, as the server keys sessions on it. */
-    val deviceId: String = prefs.getString("deviceId", null) ?: UUID.randomUUID().toString().also {
-        prefs.edit().putString("deviceId", it).apply()
-    }
+    val deviceId: String get() = saved.deviceId
 
-    var session by mutableStateOf(loadSession())
+    var session by mutableStateOf(saved.load())
         private set
 
-    var server: Server? = session?.let { Server(it.serverUrl, deviceId, it.token) }
+    var server: Server? = session?.let(saved::server)
         private set
 
     val stack = mutableStateListOf<Screen>(Screen.Home)
     val top: Screen get() = stack.last()
 
-    /** The libraries, kept from Home, so the player can tell an anime library. */
-    // State, so the tab bar's Music entry appears once Home has listed them.
+    /** The libraries, kept from Home: the player tells an anime library by them, and the tab bar whether there is music. */
     var views by mutableStateOf<List<Item>>(emptyList())
 
     /** Episodes started by themselves in a row; any episode chosen by hand resets it. */
@@ -217,6 +201,9 @@ class AppState(context: Context) {
         if (screen != Screen.Home) stack += screen
     }
 
+    /** [screen] in place of the one on top: the same title opened again, which counts as no other episode. */
+    fun replace(screen: Screen) { stack[stack.lastIndex] = screen }
+
     /** False when there is nothing to go back to, so the activity closes. */
     fun pop(): Boolean {
         if (stack.size <= 1) return false
@@ -225,6 +212,8 @@ class AppState(context: Context) {
     }
 
     fun signedIn(session: Session, server: Server) {
+        // Someone else: the marks still waiting to be sent are the last person's.
+        if (prefs.getString("userId", null).let { it != null && it != session.userId }) ledger.forget()
         prefs.edit()
             .putString("server", session.serverUrl).putString("userId", session.userId)
             .putString("userName", session.userName).putString("token", session.token)
@@ -243,22 +232,23 @@ class AppState(context: Context) {
 
     fun signOut() {
         prefs.edit().remove("token").remove("cacheOwner").apply()
-        app.lumiere.android.api.SnapshotCache.clear()
+        SnapshotCache.clear()
         cacheSync.forget()
         _macPrivate = null
         prefs.edit().remove("macPrivate").apply()
         closeRoom()
+        Music.stop()
+        libraryQueries.clear()
+        knownGenres.clear()
+        views = emptyList()
+        saverPool = emptyList()
+        justWatched = emptySet()
+        Idle.leftOff = null
         session = null
         server = null
-    }
-
-    private fun loadSession(): Session? {
-        val url = prefs.getString("server", null) ?: return null
-        val token = prefs.getString("token", null) ?: return null
-        return Session(
-            url, prefs.getString("userId", "")!!, prefs.getString("userName", "")!!,
-            token, prefs.getString("serverName", "Lumiere")!!,
-        )
+        // Nor do the widget and the launcher's row go on showing this account's titles.
+        ResumeWidget.update(app)
+        if (isTv) appScope.launch { WatchNext.publish(app, emptyList()) }
     }
 
     val lastServer: String? get() = prefs.getString("server", null)
@@ -268,10 +258,20 @@ class AppState(context: Context) {
 /** Opening the room: its palette on, if Settings says so. */
 fun AppState.openRoom() {
     roomOpen = true
-    app.lumiere.android.ui.RoomTheme.isOn = settings.roomUsesOwnTheme
-    app.lumiere.android.ui.RoomTheme.blursCovers = if (isTv) settings.tvBlursCovers else settings.roomBlursCovers
+    roomLook()
 }
 
-/** A 3D title: marked so in its name, or kept in a library called 3D. */
-fun AppState.is3D(item: app.lumiere.android.api.Item): Boolean =
-    item.is3D || views.any { it.id == item.libraryId && it.name.contains("3D", ignoreCase = true) }
+/** The open room as Settings has it. */
+fun AppState.roomLook() {
+    RoomTheme.isOn = settings.roomUsesOwnTheme
+    RoomTheme.blursCovers = if (isTv) settings.tvBlursCovers else settings.roomBlursCovers
+}
+
+/**
+ * Opens a title asked for from outside the window: the widget, the Play Next row or a phone. Not while it is private and
+ * the room is shut, nor when which it is cannot be told.
+ */
+suspend fun AppState.openFromOutside(id: String, screen: (Item) -> Screen) {
+    val item = tryTo { itemOrSaved(id) }.getOrNull() ?: return
+    if (!hides(item.libraryId)) push(screen(item))
+}

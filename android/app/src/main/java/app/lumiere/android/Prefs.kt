@@ -1,146 +1,125 @@
 package app.lumiere.android
 
 import android.content.Context
+import android.content.SharedPreferences
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import app.lumiere.android.api.Item
+import app.lumiere.android.api.languageCode
+import kotlin.properties.ReadWriteProperty
+import kotlin.reflect.KProperty
+import org.json.JSONObject
 
 /**
- * Every preference, each one a Settings option, as on the Mac. Compose state
- * over SharedPreferences, so a switch flipped in Settings is seen at once.
+ * Every preference, each one a Settings option, as on the Mac. Compose state over the device's store, so a switch
+ * flipped in Settings is seen at once.
  */
-class Prefs(context: Context) {
-    private val store = context.getSharedPreferences("lumiere.prefs", Context.MODE_PRIVATE)
+class Prefs(private val store: SharedPreferences) {
 
-    private val flags = mutableMapOf<String, Pair<androidx.compose.runtime.MutableState<Boolean>, Boolean>>()
-    private val ints = mutableMapOf<String, Pair<androidx.compose.runtime.MutableState<Int>, Int>>()
+    /** One preference: its key, how Lumiere comes, and what it is now. */
+    private inner class Kept<T : Any>(
+        val key: String, val default: T, load: () -> T, private val save: SharedPreferences.Editor.(T) -> Unit,
+    ) : ReadWriteProperty<Any?, T> {
+        private val state = mutableStateOf(load())
+        var now: T
+            get() = state.value
+            set(v) { state.value = v; store.edit().also { it.save(v) }.apply() }
 
-    private fun flag(key: String, default: Boolean) = mutableStateOf(store.getBoolean(key, default)).also { flags[key] = it to default }
-    private fun put(key: String, value: Boolean) = store.edit().putBoolean(key, value).apply()
+        override fun getValue(thisRef: Any?, property: KProperty<*>): T = now
+        override fun setValue(thisRef: Any?, property: KProperty<*>, value: T) { now = value }
 
-    private val _playsNext = flag("playsNext", true)
-    var playsNext: Boolean get() = _playsNext.value
-        set(v) { _playsNext.value = v; put("playsNext", v) }
+        fun reset() { state.value = default; store.edit().remove(key).apply() }
 
-    private val _videoInBackground = flag("videoInBackground", false)
+        /** Takes this preference from another device's answer; true when it changed. */
+        fun take(from: JSONObject): Boolean {
+            val theirs = from.opt(key)
+            @Suppress("UNCHECKED_CAST")
+            val v = (when (default) { is Int -> (theirs as? Number)?.toInt(); is Boolean -> theirs as? Boolean; else -> null }) as T? ?: return false
+            return (v != now).also { if (it) now = v }
+        }
+    }
+
+    /** The switches and choices, which Settings › Your Setup lists when they differ from how Lumiere comes. */
+    private val choices = linkedMapOf<String, Kept<*>>()
+
+    private fun flag(key: String, default: Boolean) =
+        Kept(key, default, { store.getBoolean(key, default) }) { putBoolean(key, it) }.also { choices[key] = it }
+    private fun number(key: String, default: Int) =
+        Kept(key, default, { store.getInt(key, default) }) { putInt(key, it) }.also { choices[key] = it }
+    private fun text(key: String, default: String) =
+        Kept(key, default, { store.getString(key, null) ?: default }) { putString(key, it) }
+    private fun share(key: String, default: Float) =
+        Kept(key, default, { store.getFloat(key, default) }) { putFloat(key, it) }.also { choices[key] = it }
+    private fun names(key: String) =
+        Kept(key, emptySet(), { store.getStringSet(key, null)?.toSet().orEmpty() }) { putStringSet(key, it) }
+    private fun list(key: String, separator: String = ",") = Kept(
+        key, emptyList(), { store.getString(key, null).orEmpty().split(separator).filter { it.isNotBlank() } },
+    ) { putString(key, it.joinToString(separator)) }
+
+    // MARK: playing
+
+    var playsNext by flag("playsNext", true)
     /** On a phone: a video's sound goes on with the screen off or the app left, with lock-screen controls. */
-    var videoInBackground: Boolean get() = _videoInBackground.value
-        set(v) { _videoInBackground.value = v; put("videoInBackground", v) }
-
-    private val _subtitleLift = androidx.compose.runtime.mutableFloatStateOf(store.getFloat("subtitleLift", 0.06f))
-    /** How far up the picture subtitles sit, as a fraction of its height; two fingers drag it on a phone. */
-    var subtitleLift: Float get() = _subtitleLift.floatValue
-        set(v) { _subtitleLift.floatValue = v; store.edit().putFloat("subtitleLift", v).apply() }
-
-    private val _wallpaperColours = flag("wallpaperColours", false)
-    /** On a phone from Android 12: the accent from the wallpaper rather than the prism's periwinkle. */
-    var wallpaperColours: Boolean get() = _wallpaperColours.value
-        set(v) { _wallpaperColours.value = v; put("wallpaperColours", v) }
-
-    private val _awake = flag("keepAwake", false)
-    /** The screen stays on while the app is in front, whatever is showing. */
-    var keepAwake: Boolean get() = _awake.value
-        set(v) { _awake.value = v; put("keepAwake", v) }
-
-    private val _skipsIntros = flag("skipsIntros", false)
+    var videoInBackground by flag("videoInBackground", false)
+    /** How far up the picture subtitles sit, as a share of its height. Two fingers drag it on a phone. */
+    var subtitleLift by share("subtitleLift", 0.06f)
     /** Skip intros without asking, rather than offering the button. */
-    var skipsIntros: Boolean get() = _skipsIntros.value
-        set(v) { _skipsIntros.value = v; put("skipsIntros", v) }
-
-    private val _stillWatching = mutableStateOf(store.getInt("stillWatchingAfter", 3))
+    var skipsIntros by flag("skipsIntros", false)
+    /** On a TV, Skip Intro counts down and skips by itself unless dismissed. */
+    var skipCountdown by flag("skipCountdown", true)
     /** Episodes in a row with nobody touching anything before asking. 0 never asks. */
-    var stillWatchingAfter: Int get() = _stillWatching.value
-        set(v) { _stillWatching.value = v; store.edit().putInt("stillWatchingAfter", v).apply() }
-
-    private val _subtitles = flag("subtitlesOn", true)
-    var subtitlesOn: Boolean get() = _subtitles.value
-        set(v) { _subtitles.value = v; put("subtitlesOn", v) }
-
-    private val _animeJapanese = flag("animeJapanese", true)
+    var stillWatchingAfter by number("stillWatchingAfter", 3)
+    var subtitlesOn by flag("subtitlesOn", true)
+    /** The subtitle language to prefer, and to fetch when a title has none. */
+    private val language = text("subtitleLanguage", "en").also { choices["subtitleLanguage"] = it }
+    var subtitleLanguage by language
     /** Japanese audio and English subtitles in a library named Anime. */
-    var animeJapanese: Boolean get() = _animeJapanese.value
-        set(v) { _animeJapanese.value = v; put("animeJapanese", v) }
+    var animeJapanese by flag("animeJapanese", true)
+    /** Anime subtitles drawn into the picture rather than over it, which is heavier. */
+    var burnsInSubtitles by flag("burnsInSubtitles", false)
+    /** 0 outline, 1 drop shadow, 2 dark box, for plain subtitles. */
+    var subtitleStyle by number("subtitleStyle", 0)
+    /** Extra loudness in decibels for small speakers: 0, 3, 6 or 9. */
+    var dialogueBoost by number("dialogueBoost", 0)
+    /** Loud scenes quieter and quiet ones louder. */
+    var nightSound by flag("nightSound", false)
+    /** From 10 pm to 6 am, night sound and a little dialogue boost by themselves. */
+    var nightAuto by flag("nightAuto", true)
+    /** 0 neutral, 1 warmer, 2 cooler: a light tint for projectors that run blue or yellow. */
+    var pictureTone by number("pictureTone", 0)
+    /** Films get the warm picture tone by themselves, whatever the everyday tone is. */
+    var filmsWarm by flag("filmsWarm", false)
+    /** The screen or lamp at full brightness while a film plays. */
+    var lampBright by flag("lampBright", false)
+    /** A song heard to its end counts as played on the Mac, which ranks Top 10 Artists. */
+    var countsMusicPlays by flag("countsMusicPlays", true)
 
-    private val _private = mutableStateOf(store.getStringSet("privateLibraries", emptySet())!!.toSet())
-    /** Libraries kept out of sight until the private room is opened. */
-    var privateLibraries: Set<String> get() = _private.value
-        set(v) { _private.value = v; store.edit().putStringSet("privateLibraries", v).apply() }
+    /** The show on screen: what is chosen for its subtitles' size and its fit is kept for it, and the shared choice comes back after it. */
+    class Showing(val seriesId: String)
+    var showing by mutableStateOf<Showing?>(null)
+    /** Bumped when a show's own look changes, so what reads it is drawn again. */
+    private var looks by mutableIntStateOf(0)
 
-    private val _roomLock = flag("roomRequiresUnlock", true)
-    /** Opening the room asks for the phone's fingerprint, face or PIN. */
-    var roomRequiresUnlock: Boolean get() = _roomLock.value
-        set(v) { _roomLock.value = v; put("roomRequiresUnlock", v) }
+    private val sharedSize = number("subtitleSize", 1)
+    private val sharedFill = flag("fillsScreen", false)
 
-    private val _roomCapture = flag("roomBlocksCapture", true)
-    /** No screenshots, recordings or app-switcher preview while in the room. */
-    var roomBlocksCapture: Boolean get() = _roomCapture.value
-        set(v) { _roomCapture.value = v; put("roomBlocksCapture", v) }
+    /** 0 small, 1 medium, 2 large, 3 extra large, for plain subtitles. */
+    var subtitleSize: Int
+        get() = looks.let { showing }?.let { store.getInt("subSize.${it.seriesId}", -1) }?.takeIf { it >= 0 } ?: sharedSize.now
+        set(v) { showing?.let { show -> store.edit().putInt("subSize.${show.seriesId}", v).apply(); looks++ } ?: run { sharedSize.now = v } }
 
-    private val _followsMac = flag("privateFollowsMac", true)
-    /** Use the Mac's private libraries rather than a list of this device's own. */
-    var privateFollowsMac: Boolean get() = _followsMac.value
-        set(v) { _followsMac.value = v; put("privateFollowsMac", v) }
+    /** Zoom to fill, cropping the edges of wide films. Off fits the whole picture. */
+    var fillsScreen: Boolean
+        get() = looks.let { showing }?.let { "fill.${it.seriesId}" }?.takeIf { it in store }?.let { store.getBoolean(it, false) } ?: sharedFill.now
+        set(v) { showing?.let { show -> store.edit().putBoolean("fill.${show.seriesId}", v).apply(); looks++ } ?: run { sharedFill.now = v } }
 
-    private val _lockMinutes = mutableStateOf(store.getInt("roomLockMinutes", 0))
-    /** Minutes away from the app before the room shuts; 0 at once, -1 never. */
-    var roomLockMinutes: Int get() = _lockMinutes.value
-        set(v) { _lockMinutes.value = v; store.edit().putInt("roomLockMinutes", v).apply() }
-
-    private val _ownTheme = flag("roomUsesOwnTheme", true)
-    /** The room drawn in grey, so it is plain which space is open. */
-    var roomUsesOwnTheme: Boolean get() = _ownTheme.value
-        set(v) { _ownTheme.value = v; put("roomUsesOwnTheme", v) }
-
-    private val _blurs = flag("roomBlursCovers", true)
-    private val _tvBlurs = flag("tvBlursCovers", false)
-    /** On the TV, private covers blurred in lists — off unless chosen; the phone keeps its own. */
-    var tvBlursCovers: Boolean get() = _tvBlurs.value
-        set(v) { _tvBlurs.value = v; put("tvBlursCovers", v) }
-    /** Covers in the room blurred in lists; clear on a title's own page. */
-    var roomBlursCovers: Boolean get() = _blurs.value
-        set(v) { _blurs.value = v; put("roomBlursCovers", v) }
-
-    private val _downloadCap = androidx.compose.runtime.mutableIntStateOf(store.getInt("downloadCapGb", 0))
-    /** The most downloads may take, in GB; 0 for no limit. */
-    var downloadCapGb: Int get() = _downloadCap.intValue
-        set(v) { _downloadCap.intValue = v; store.edit().putInt("downloadCapGb", v).apply() }
-
-    private val _wifiOnly = flag("downloadsWifiOnly", true)
-    var downloadsWifiOnly: Boolean get() = _wifiOnly.value
-        set(v) { _wifiOnly.value = v; put("downloadsWifiOnly", v) }
-
-    private val _recent = mutableStateOf(store.getString("recentSearches", "")!!.split('\n').filter { it.isNotBlank() })
-    /** The last searches that found something, newest first. */
-    val recentSearches: List<String> get() = _recent.value
-
-    fun rememberSearch(term: String) {
-        val list = (listOf(term) + _recent.value.filter { !it.equals(term, ignoreCase = true) }).take(8)
-        _recent.value = list
-        store.edit().putString("recentSearches", list.joinToString("\n")).apply()
-    }
-
-    private val _opened = mutableStateOf(store.getString("recentlyOpened", "")!!.split('\n').filter { it.isNotBlank() })
-    /** Titles last opened outside the private room, newest first — Search's trail before anything is typed. */
-    val recentlyOpened: List<String> get() = _opened.value
-
-    fun rememberOpened(id: String) {
-        val list = (listOf(id) + _opened.value.filter { it != id }).take(8)
-        _opened.value = list
-        store.edit().putString("recentlyOpened", list.joinToString("\n")).apply()
-    }
-
-    fun clearSearches() {
-        _recent.value = emptyList()
-        store.edit().remove("recentSearches").apply()
-        _opened.value = emptyList()
-        store.edit().remove("recentlyOpened").apply()
-    }
-
-    /** A show's audio and subtitle language, as last chosen; "off" for no subtitles. */
+    /** A show's audio and subtitle language, as last chosen: [NO_SUBTITLES] for none, [UNNAMED] for a track that names no language. */
     fun tracksFor(seriesId: String): Pair<String?, String?>? {
-        val raw = store.getString("tracks.$seriesId", null) ?: return null
-        val (a, t) = (raw.split('|') + listOf("", "")).take(2)
-        return a.ifEmpty { null } to t.ifEmpty { null }
+        val kept = store.getString("tracks.$seriesId", null) ?: return null
+        val (audio, text) = (kept.split('|') + listOf("", "")).map { said -> said.ifEmpty { null }?.let { languageCode(it) ?: it } }
+        return audio to text
     }
 
     fun rememberTracks(seriesId: String, audio: String? = null, text: String? = null) {
@@ -148,385 +127,218 @@ class Prefs(context: Context) {
         store.edit().putString("tracks.$seriesId", "${audio ?: a ?: ""}|${text ?: t ?: ""}").apply()
     }
 
-    private fun intPref(key: String, default: Int) = mutableStateOf(store.getInt(key, default)).also { ints[key] = it to default }
-    private fun putInt(key: String, v: Int) = store.edit().putInt(key, v).apply()
+    // MARK: the private room
 
-    private val _burn = flag("burnsInSubtitles", false)
-    /** Anime subtitles drawn into the picture rather than over it — heavier. */
-    var burnsInSubtitles: Boolean get() = _burn.value
-        set(v) { _burn.value = v; put("burnsInSubtitles", v) }
+    /** Libraries kept out of sight until the private room is opened. */
+    var privateLibraries by names("privateLibraries")
+    /** Use the Mac's private libraries rather than a list of this device's own. */
+    var privateFollowsMac by flag("privateFollowsMac", true)
+    /** Opening the room asks for the device's fingerprint, face or PIN. */
+    var roomRequiresUnlock by flag("roomRequiresUnlock", true)
+    /** No screenshots, recordings or app-switcher preview while in the room. */
+    var roomBlocksCapture by flag("roomBlocksCapture", true)
+    /** Minutes away from the app before the room shuts; 0 at once, -1 never. */
+    var roomLockMinutes by number("roomLockMinutes", 0)
+    /** The room drawn in grey, so it is plain which space is open. */
+    var roomUsesOwnTheme by flag("roomUsesOwnTheme", true)
+    /** Covers in the room blurred in lists; clear on a title's own page. The TV keeps its own choice. */
+    var roomBlursCovers by flag("roomBlursCovers", true)
+    var tvBlursCovers by flag("tvBlursCovers", false)
+    /** A PIN for Settings and the private room on a shared device; empty for none. */
+    var devicePin by text("devicePin", "")
 
-    private val _subSize = intPref("subtitleSize", 1)
-    /** 0 small, 1 medium, 2 large, 3 extra large — for plain subtitles. */
-    var subtitleSize: Int get() = _subSize.value
-        set(v) { _subSize.value = v; putInt("subtitleSize", v) }
+    // MARK: downloads
 
-    private val _subStyle = intPref("subtitleStyle", 0)
-    /** 0 outline, 1 drop shadow, 2 dark box — for plain subtitles. */
-    var subtitleStyle: Int get() = _subStyle.value
-        set(v) { _subStyle.value = v; putInt("subtitleStyle", v) }
-
-    private val _fill = flag("fillsScreen", false)
-    /** Zoom to fill, cropping the edges of wide films; off fits the whole picture. */
-    var fillsScreen: Boolean get() = _fill.value
-        set(v) { _fill.value = v; put("fillsScreen", v) }
-
-    private val _boost = intPref("dialogueBoost", 0)
-    /** Extra loudness in decibels for small speakers: 0, 3, 6 or 9. */
-    var dialogueBoost: Int get() = _boost.value
-        set(v) { _boost.value = v; putInt("dialogueBoost", v) }
-
-    private val _night = flag("nightSound", false)
-    /** Loud scenes quieter and quiet ones louder. */
-    var nightSound: Boolean get() = _night.value
-        set(v) { _night.value = v; put("nightSound", v) }
-
-    private fun idList(key: String) = mutableStateOf(store.getString(key, "")!!.split(',').filter { it.isNotBlank() })
-    private fun saveIds(key: String, v: List<String>) = store.edit().putString(key, v.joinToString(",")).apply()
-
-    private val _watchlist = idList("watchlist")
-    /** Titles added to Up Next before they are started — Apple's "Add to Up Next". */
-    var watchlist: List<String> get() = _watchlist.value
-        set(v) { _watchlist.value = v.take(40); saveIds("watchlist", v.take(40)) }
-
-    private val _pinned = idList("pinnedCollections")
-    /** Collections given a row of their own on Home (Show on Home, in a collection's menu). */
-    var pinnedCollections: List<String> get() = _pinned.value
-        set(v) { _pinned.value = v; saveIds("pinnedCollections", v) }
-
-    private val _notInterested = idList("notInterested")
-    /** Titles marked Not Interested: kept off Home's rows. */
-    var notInterested: List<String> get() = _notInterested.value
-        set(v) { _notInterested.value = v; saveIds("notInterested", v) }
-
-    private val _tick = flag("focusSound", false)
-    /** A soft tick as the remote moves, as tvOS has. */
-    var focusSound: Boolean get() = _tick.value
-        set(v) { _tick.value = v; put("focusSound", v) }
-
-    // Six across, as Apple TV shows a library; an earlier default of seven is moved to six once.
-    private val _cols = intPref("libraryColumns", 6).also {
-        if (!store.getBoolean("libraryColumnsSix", false)) { it.value = 6; store.edit().putInt("libraryColumns", 6).putBoolean("libraryColumnsSix", true).apply() }
-    }
-    /** Posters across a TV library: 6, 7, 8 or 10. */
-    var libraryColumns: Int get() = _cols.value
-        set(v) { _cols.value = v; putInt("libraryColumns", v) }
-
-    private val _immersive = flag("immersivePreview", false)
-    /** TV Home as the immersive browse screen, on the sample catalog, for review before it meets the library. */
-    var immersivePreview: Boolean get() = _immersive.value
-        set(v) { _immersive.value = v; put("immersivePreview", v) }
-
-    private val _homeRows = intPref("homeRows", 0)
-    /** Rows on TV Home: 0 for all, otherwise the most shown. */
-    var homeRows: Int get() = _homeRows.value
-        set(v) { _homeRows.value = v; putInt("homeRows", v) }
-
-    private val _epPage = flag("episodesOpenPage", false)
-    /** An episode chosen on a show's page opens its own page first, rather than playing at once. */
-    var episodesOpenPage: Boolean get() = _epPage.value
-        set(v) { _epPage.value = v; put("episodesOpenPage", v) }
-
-    private val _spoilers = flag("hidesSpoilers", false)
-    /** Unwatched episodes show their number only, not their name or story. */
-    var hidesSpoilers: Boolean get() = _spoilers.value
-        set(v) { _spoilers.value = v; put("hidesSpoilers", v) }
-
-    private val _touchpad = flag("remoteTouchpad", true)
-    /** The phone's remote as Apple's: a surface to swipe and tap, rather than arrows. */
-    var remoteTouchpad: Boolean get() = _touchpad.value
-        set(v) { _touchpad.value = v; put("remoteTouchpad", v) }
-
-    private val _remote = flag("phoneRemote", true)
-    /** Phones on the home Wi-Fi may pair and act as this TV's remote. */
-    var phoneRemote: Boolean get() = _remote.value
-        set(v) { _remote.value = v; put("phoneRemote", v) }
-
-    private val _nightAuto = flag("nightAuto", true)
-    /** From 10 pm to 6 am, night sound and a little dialogue boost by themselves. */
-    var nightAuto: Boolean get() = _nightAuto.value
-        set(v) { _nightAuto.value = v; put("nightAuto", v) }
-
-    private val _subLang = androidx.compose.runtime.mutableStateOf(store.getString("subtitleLanguage", "en")!!)
-    /** The subtitle language to prefer, and to fetch when a title has none. */
-    var subtitleLanguage: String get() = _subLang.value
-        set(v) { _subLang.value = v; store.edit().putString("subtitleLanguage", v).apply() }
-
-    private val _keepNext = flag("keepNextReady", true)
+    /** The most downloads may take, in GB; 0 for no limit. */
+    var downloadCapGb by number("downloadCapGb", 0)
+    var downloadsWifiOnly by flag("downloadsWifiOnly", true)
     /** The next two episodes of what is playing kept on the device, within the download space. */
-    var keepNextReady: Boolean get() = _keepNext.value
-        set(v) { _keepNext.value = v; put("keepNextReady", v) }
+    var keepNextReady by flag("keepNextReady", true)
 
-    /** A show's seasons newest first — for long-running ones. */
+    // MARK: what was looked for and opened
+
+    /** The last searches that found something, newest first. */
+    var recentSearches by list("recentSearches", "\n")
+        private set
+    /** Titles last opened outside the private room, newest first: Search's trail before anything is typed. */
+    var recentlyOpened by list("recentlyOpened", "\n")
+        private set
+
+    fun rememberSearch(term: String) { recentSearches = latestFirst(term, recentSearches) }
+
+    fun rememberOpened(id: String) { recentlyOpened = (listOf(id) + (recentlyOpened - id)).take(8) }
+
+    fun clearSearches() { recentSearches = emptyList(); recentlyOpened = emptyList() }
+
+    // MARK: Home and the library
+
+    /** Titles added to Up Next before they are started, newest first. */
+    var watchlist by list("watchlist")
+    fun setQueued(id: String, on: Boolean) { watchlist = ((if (on) listOf(id) else emptyList()) + (watchlist - id)).take(40) }
+
+    /** Collections given a row of their own on Home (Show on Home, in a collection's menu). */
+    var pinnedCollections by list("pinnedCollections")
+    /** Titles marked Not Interested: kept off Home's rows. */
+    var notInterested by list("notInterested")
+    /** Rows on TV Home: 0 for all, otherwise the most shown. */
+    var homeRows by number("homeRows", 0)
+    private val rowOrder = list("tvRowOrder")
+    /** The TV Home's rows, in order: the Mac's Home Order. */
+    var tvRowOrder: List<String>
+        get() = RowOrder.merged(rowOrder.now.ifEmpty { TvRows.all }, TvRows.all)
+        set(v) { rowOrder.now = v }
+    var tvRowsHidden by names("tvRowsHidden")
+    /** Continue Watching, Next Up and Finish the Season as one row, Up Next. */
+    var tvUpNextMerged by flag("tvUpNextMerged", true)
+    var phoneUpNextMerged by flag("phoneUpNextMerged", true)
+    /** A silent clip in Home's spotlight after a few seconds on it. Off by default where memory is short. */
+    var bannerPreviews by flag("bannerPreviews", !Device.lowMemory)
+    /** Posters across a TV library: 6, 7, 8 or 10. */
+    var libraryColumns by number("libraryColumns", 6)
+    /** An episode chosen on a show's page opens its own page first, rather than playing at once. */
+    var episodesOpenPage by flag("episodesOpenPage", false)
+    /** Unwatched episodes show their number only, not their name or story. */
+    var hidesSpoilers by flag("hidesSpoilers", false)
+    fun hides(e: Item): Boolean = hidesSpoilers && e.isEpisode && !e.played && e.positionTicks == 0L
+    /** [e] as a list may tell of it: without its name and story while those are hidden. */
+    fun unspoiled(e: Item): Item = if (hides(e)) e.copy(name = "", overview = null) else e
+    /** TV Home as the immersive browse screen, on the sample catalog. */
+    var immersivePreview by flag("immersivePreview", false)
+
+    /** A show's seasons newest first, for long-running ones. */
     fun seasonsNewestFirst(seriesId: String): Boolean = store.getBoolean("newestFirst.$seriesId", false)
     fun setSeasonsNewestFirst(seriesId: String, on: Boolean) = store.edit().putBoolean("newestFirst.$seriesId", on).apply()
 
-    /** A show's own picture fit, once changed while watching it. */
-    fun fillFor(seriesId: String): Boolean? = if (store.contains("fill.$seriesId")) store.getBoolean("fill.$seriesId", false) else null
-    fun rememberFill(seriesId: String, fill: Boolean) = store.edit().putBoolean("fill.$seriesId", fill).apply()
+    // MARK: how it looks and sounds
 
-    /** A show's own subtitle size, once changed while watching it. */
-    fun subtitleSizeFor(seriesId: String): Int? = store.getInt("subSize.$seriesId", -1).takeIf { it >= 0 }
-    fun rememberSubtitleSize(seriesId: String, size: Int) = store.edit().putInt("subSize.$seriesId", size).apply()
-
-    private val _skipCountdown = flag("skipCountdown", true)
-    /** On a TV, Skip Intro counts down and skips by itself unless dismissed. */
-    var skipCountdown: Boolean get() = _skipCountdown.value
-        set(v) { _skipCountdown.value = v; put("skipCountdown", v) }
-
-    private val _saver = intPref("screensaverMinutes", 5)
-    /** Minutes still on a menu before the backdrop screensaver; 0 never. */
-    var screensaverMinutes: Int get() = _saver.value
-        set(v) { _saver.value = v; putInt("screensaverMinutes", v) }
-
-    private val _plays = flag("countsMusicPlays", true)
-    /** A song heard to its end counts as played on the Mac, which ranks Top 10 Artists. */
-    var countsMusicPlays: Boolean get() = _plays.value
-        set(v) { _plays.value = v; put("countsMusicPlays", v) }
-
-    private val _dim = flag("dimsAtNight", true)
+    /** On a phone from Android 12: the accent from the wallpaper rather than Lumiere's own. */
+    var wallpaperColours by flag("wallpaperColours", false)
+    /** The screen stays on while the app is in front, whatever is showing. */
+    var keepAwake by flag("keepAwake", false)
+    /** 0 normal, 1 larger, 2 largest, for a screen seen from across a room. */
+    var textScale by number("textScale", 0)
+    /** No tilt, sweep or drift, and quick fades. On where memory is short, and in a headset, where motion tires the eyes. */
+    var reduceMotion by flag("reduceMotion", Device.lowMemory || Flavor.quest)
+    var showsClock by flag("showsClock", true)
     /** Menus darker from 10 pm to 6 am, so a projected menu does not light the room. */
-    var dimsAtNight: Boolean get() = _dim.value
-        set(v) { _dim.value = v; put("dimsAtNight", v) }
+    var dimsAtNight by flag("dimsAtNight", true)
+    /** Minutes still on a menu before the backdrop screensaver; 0 never. */
+    var screensaverMinutes by number("screensaverMinutes", 5)
+    /** A soft tick as the remote moves. */
+    var focusSound by flag("focusSound", false)
 
-    private val _pin = mutableStateOf(store.getString("devicePin", "") ?: "")
-    /** A PIN for Settings and the private room on a shared device; empty for none. */
-    var devicePin: String get() = _pin.value
-        set(v) { _pin.value = v; store.edit().putString("devicePin", v).apply() }
+    // MARK: the Quest
 
-    private val _rowOrder = mutableStateOf(store.getString("tvRowOrder", null)?.split(',')?.filter { it.isNotBlank() } ?: TV_ROWS)
-    /** The TV Home's rows, in order — the Mac's Home Order. */
-    var tvRowOrder: List<String> get() = RowOrder.merged(_rowOrder.value, TV_ROWS)
-        set(v) { _rowOrder.value = v; store.edit().putString("tvRowOrder", v.joinToString(",")).apply() }
+    /** Home behind the titles' pictures, as on the TV. Off, on colour. */
+    var questArtBackdrop by flag("questArtBackdrop", false)
+    /** The ground's glow takes the colour of the card pointed at. */
+    var questGlowFollows by flag("questGlowFollows", true)
+    // The theater reads these four from the store by the same keys.
+    /** A soft click as you press in the theater, and a note as the hand picks something up and sets it down. */
+    var questTouchSounds by flag("questTouchSounds", true)
+    /** A place's lights come up while a film is paused. */
+    var questLightsOnPause by flag("questLightsOnPause", true)
+    /** A soft glow in the film's colours behind its screen. */
+    var questScreenGlow by flag("questScreenGlow", true)
+    /** A place's light takes on the colour of the film's backdrop. */
+    var questFilmLight by flag("questFilmLight", true)
 
-    private val _rowsHidden = mutableStateOf(store.getStringSet("tvRowsHidden", emptySet())!!.toSet())
-    var tvRowsHidden: Set<String> get() = _rowsHidden.value
-        set(v) { _rowsHidden.value = v; store.edit().putStringSet("tvRowsHidden", v).apply() }
+    // MARK: the phone as a remote, and the Mac
 
-    private val _tour = flag("tvTourShown", false)
-    var tvTourShown: Boolean get() = _tour.value
-        set(v) { _tour.value = v; put("tvTourShown", v) }
-
-    // On by default in the headset too: motion under the eye is a comfort matter there (Horizon OS guidance).
-    private val _calm = flag("reduceMotion", Device.lowMemory || Flavor.quest)
-    /** tvOS's Reduce Motion: no tilt, sweep or drift, quick fades. On by default where memory is short. */
-    var reduceMotion: Boolean get() = _calm.value
-        set(v) { _calm.value = v; put("reduceMotion", v) }
-
-    private val _artBackdrop = flag("questArtBackdrop", false)
-    /** On a Quest: Home behind the titles' pictures, as on the TV; off, colour (the headset's default). */
-    var questArtBackdrop: Boolean get() = _artBackdrop.value
-        set(v) { _artBackdrop.value = v; put("questArtBackdrop", v) }
-
-    private val _glowFollows = flag("questGlowFollows", true)
-    /** On a Quest: the ground's glow takes the colour of the card pointed at, as the Mac's Home follows a hovered card. */
-    var questGlowFollows: Boolean get() = _glowFollows.value
-        set(v) { _glowFollows.value = v; put("questGlowFollows", v) }
-
-    private val _lightsOnPause = flag("questLightsOnPause", true)
-    /** On a Quest: a place's lights come up while a film is paused (the room reads the same key). */
-    var questLightsOnPause: Boolean get() = _lightsOnPause.value
-        set(v) { _lightsOnPause.value = v; put("questLightsOnPause", v) }
-
-    private val _screenGlow = flag("questScreenGlow", true)
-    /** On a Quest: a soft glow in the film's colours behind its screen (the room reads the same key). */
-    var questScreenGlow: Boolean get() = _screenGlow.value
-        set(v) { _screenGlow.value = v; put("questScreenGlow", v) }
-
-    private val _filmLight = flag("questFilmLight", true)
-    /** On a Quest: a place's light takes on the colour of the film's backdrop. */
-    var questFilmLight: Boolean get() = _filmLight.value
-        set(v) { _filmLight.value = v; put("questFilmLight", v) }
-
-    private val _phoneMerged = flag("phoneUpNextMerged", true)
-    /** On a phone: Continue Watching, Up Next additions and Next Up as one Up Next row, as Apple's app on an iPhone. */
-    var phoneUpNextMerged: Boolean get() = _phoneMerged.value
-        set(v) { _phoneMerged.value = v; put("phoneUpNextMerged", v) }
-
-    private val _merged = flag("tvUpNextMerged", true)
-    /** Continue Watching, Next Up and Finish the Season as one Up Next row, as the Apple TV app shows them. */
-    var tvUpNextMerged: Boolean get() = _merged.value
-        set(v) { _merged.value = v; put("tvUpNextMerged", v) }
-
-    private val _previews = flag("bannerPreviews", !Device.lowMemory)
-    /** A silent clip in Home's spotlight after a few seconds on it. Off by default on a low-memory device. */
-    var bannerPreviews: Boolean get() = _previews.value
-        set(v) { _previews.value = v; put("bannerPreviews", v) }
-
-    private val _topBar = flag("tvTopBar", true)
-    /** The TV's tabs along the top (tvOS), rather than a hidden menu on the left. */
-    var tvTopBar: Boolean get() = _topBar.value
-        set(v) { _topBar.value = v; put("tvTopBar", v) }
-
-    private val _textScale = intPref("textScale", 0)
-    /** 0 normal, 1 larger, 2 largest — for a screen seen from across a room. */
-    var textScale: Int get() = _textScale.value
-        set(v) { _textScale.value = v; putInt("textScale", v) }
-
-    private val _clock = flag("showsClock", true)
-    var showsClock: Boolean get() = _clock.value
-        set(v) { _clock.value = v; put("showsClock", v) }
-
-    private val _filmWarm = flag("filmsWarm", false)
-    /** Films get the warm picture tone by themselves, whatever the everyday tone is. */
-    var filmsWarm: Boolean get() = _filmWarm.value
-        set(v) { _filmWarm.value = v; put("filmsWarm", v) }
-
-    // Off by default: rows arriving late pushed earlier ones past the limit, so a row
-    // showed and then vanished. Turned off once for everyone who had it by default.
-    private val _compact = flag("compactHome", false).also {
-        if (!store.getBoolean("compactHomeOffOnce", false)) { it.value = false; store.edit().putBoolean("compactHome", false).putBoolean("compactHomeOffOnce", true).apply() }
-    }
-    /** TV Home keeps its first six rows; the rest wait in Library and Settings › Rows. */
-    var compactHome: Boolean get() = _compact.value
-        set(v) { _compact.value = v; put("compactHome", v) }
-
-    private val _tone = intPref("pictureTone", 0)
-    /** 0 neutral, 1 warmer, 2 cooler — a light tint for projectors that run blue or yellow. */
-    var pictureTone: Int get() = _tone.value
-        set(v) { _tone.value = v; putInt("pictureTone", v) }
-
-    private val _lamp = flag("lampBright", false)
-    /** The screen or lamp at full brightness while a film plays. */
-    var lampBright: Boolean get() = _lamp.value
-        set(v) { _lamp.value = v; put("lampBright", v) }
-
-    private val _profiles = mutableStateOf(store.getString("profiles", "[]") ?: "[]")
-    /** Other people signed in on this device, as JSON sessions; see Profiles. */
-    var profilesJson: String get() = _profiles.value
-        set(v) { _profiles.value = v; store.edit().putString("profiles", v).apply() }
-
-    var wakeAddress: String
-        get() = store.getString("wakeAddress", "") ?: ""
-        set(v) { store.edit().putString("wakeAddress", v).apply() }
-
-    private val _setupDone = flag("setupDone", false)
+    /** The phone's remote as a surface to swipe and tap, rather than arrows. */
+    var remoteTouchpad by flag("remoteTouchpad", true)
+    /** Phones on the home Wi-Fi may pair and act as this TV's remote. */
+    var phoneRemote by flag("phoneRemote", true)
+    /** Where to send the signal that wakes the Mac. */
+    var wakeAddress by text("wakeAddress", "")
+    var tvTourShown by flag("tvTourShown", false)
     /** The first-run guide was finished or put off on this device. */
-    var setupDone: Boolean get() = _setupDone.value
-        set(v) { _setupDone.value = v; put("setupDone", v) }
+    var setupDone by flag("setupDone", false)
 
-    /**
-     * Every preference that differs from how Lumiere comes: its name, what it
-     * is now, what it was. Settings › Your Setup lists them, each with Reset.
-     */
-    fun changes(): List<Triple<String, String, String>> {
-        val out = mutableListOf<Triple<String, String, String>>()
-        flags.forEach { (k, v) ->
-            if (k !in INTERNAL && v.first.value != v.second) out += Triple(k, onOff(v.first.value), onOff(v.second))
+    init {
+        // Changed for everyone once.
+        once("libraryColumnsSix") { libraryColumns = 6 }
+        // Every show opened was given a copy of the shared size and fit, so a change in Settings never reached it.
+        once("ownLooksPruned") {
+            val copies = store.all.filter { (k, v) ->
+                (k.startsWith("subSize.") && v == sharedSize.now) || (k.startsWith("fill.") && v == sharedFill.now)
+            }.keys
+            store.edit().apply { copies.forEach { remove(it) } }.apply()
         }
-        ints.forEach { (k, v) -> if (v.first.value != v.second) out += Triple(k, "${v.first.value}", "${v.second}") }
-        return out.sortedBy { label(it.first) }
     }
+
+    private fun once(done: String, act: () -> Unit) {
+        if (store.getBoolean(done, false)) return
+        act()
+        store.edit().putBoolean(done, true).apply()
+    }
+
+    /** A preference that differs from how Lumiere comes: its key, what it is, and what it was. */
+    data class Change(val key: String, val now: String, val was: String)
+
+    fun changes(): List<Change> = choices.values.filter { it.key !in INTERNAL && it.now != it.default }
+        .map { Change(it.key, PrefNames.value(it.key, it.now), PrefNames.value(it.key, it.default)) }
+        .sortedBy { PrefNames.of(it.key) }
 
     /** Puts one preference back as Lumiere comes. */
-    fun reset(key: String) {
-        flags[key]?.let { (state, default) -> state.value = default }
-        ints[key]?.let { (state, default) -> state.value = default }
-        store.edit().remove(key).apply()
-    }
+    fun reset(key: String) { choices[key]?.reset() }
 
-    private fun onOff(v: Boolean) = if (v) "On" else "Off"
-
-    /**
-     * The preferences that follow a person between devices, as JSON for the
-     * server. The lamp, the PIN, the screensaver, downloads and the private
-     * libraries chosen by hand stay with the device.
-     */
-    fun exportShared(): org.json.JSONObject {
-        val o = org.json.JSONObject()
-        SHARED.forEach { k ->
-            flags[k]?.let { o.put(k, it.first.value) }
-            ints[k]?.let { o.put(k, it.first.value) }
-        }
-        o.put("tvRowOrder", tvRowOrder.joinToString(","))
-        o.put("tvRowsHidden", tvRowsHidden.joinToString(","))
-        return o
+    /** The preferences that follow a person between devices, as JSON for the server. */
+    fun exportShared(): JSONObject = JSONObject().apply {
+        SHARED.forEach { k -> choices[k]?.let { put(k, it.now) } }
+        put("tvRowOrder", tvRowOrder.joinToString(","))
+        put("tvRowsHidden", tvRowsHidden.joinToString(","))
     }
 
     /** What another device saved, taken in; returns whether anything changed. */
-    fun importShared(o: org.json.JSONObject): Boolean {
-        var changed = false
-        val edit = store.edit()
-        SHARED.forEach { k ->
-            if (!o.has(k)) return@forEach
-            flags[k]?.let { (state, _) ->
-                val v = o.optBoolean(k)
-                if (state.value != v) { state.value = v; edit.putBoolean(k, v); changed = true }
-            }
-            ints[k]?.let { (state, _) ->
-                val v = o.optInt(k)
-                if (state.value != v) { state.value = v; edit.putInt(k, v); changed = true }
-            }
-        }
-        edit.apply()
-        o.optString("tvRowOrder").takeIf { it.isNotBlank() }?.split(',')?.let { if (it != tvRowOrder) { tvRowOrder = it; changed = true } }
-        if (o.has("tvRowsHidden")) o.optString("tvRowsHidden").split(',').filter { it.isNotBlank() }.toSet()
-            .let { if (it != tvRowsHidden) { tvRowsHidden = it; changed = true } }
+    fun importShared(o: JSONObject): Boolean {
+        var changed = SHARED.map { k -> choices[k]?.take(o) == true }.any { it }
+        fun ids(key: String) = o.optString(key).split(',').filter { it.isNotBlank() }
+        ids("tvRowOrder").takeIf { it.isNotEmpty() && it != tvRowOrder }?.let { tvRowOrder = it; changed = true }
+        if (o.has("tvRowsHidden")) ids("tvRowsHidden").toSet().takeIf { it != tvRowsHidden }?.let { tvRowsHidden = it; changed = true }
         return changed
     }
 
-    /** Tells [onChange] whenever a shared preference is set here. */
-    fun watchShared(onChange: () -> Unit) {
-        store.registerOnSharedPreferenceChangeListener(listener(onChange))
-    }
+    /** A shared preference was changed here and the Mac has not taken it yet, so its older copy must not come back over it. */
+    var sharedUnsent: Boolean
+        get() = store.getBoolean("sharedUnsent", false)
+        set(v) = store.edit().putBoolean("sharedUnsent", v).apply()
 
-    private var keep: android.content.SharedPreferences.OnSharedPreferenceChangeListener? = null
-    private fun listener(onChange: () -> Unit) = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
-        if (key in SHARED || key == "tvRowOrder" || key == "tvRowsHidden") onChange()
-    }.also { keep = it }
-
-    companion object {
-        /** Bookkeeping, not choices. */
-        val INTERNAL = setOf("setupDone", "tvTourShown")
-        private val LABELS = mapOf(
-            "playsNext" to "Play the next episode automatically", "videoInBackground" to "Sound with the screen off",
-            "wallpaperColours" to "Colours from the wallpaper", "skipsIntros" to "Skip intros without asking",
-            "subtitlesOn" to "Subtitles on", "animeJapanese" to "Anime in Japanese", "roomRequiresUnlock" to "Private Room asks to unlock",
-            "roomBlocksCapture" to "Private Room hidden from screenshots", "privateFollowsMac" to "Private libraries follow the Mac",
-            "roomUsesOwnTheme" to "Private Room's own theme", "roomBlursCovers" to "Private Room covers blurred",
-            "tvBlursCovers" to "Blur covers on the TV", "downloadsWifiOnly" to "Download on Wi-Fi only",
-            "burnsInSubtitles" to "Burn in subtitles", "subtitleSize" to "Subtitle size", "subtitleStyle" to "Subtitle style",
-            "fillsScreen" to "Fill the screen", "dialogueBoost" to "Dialogue boost", "nightSound" to "Night sound",
-            "focusSound" to "Sound on focus", "libraryColumns" to "Library columns", "episodesOpenPage" to "Episodes open their page",
-            "hidesSpoilers" to "Hide spoilers", "phoneRemote" to "Phone as a remote", "keepAwake" to "Keep the screen on", "remoteTouchpad" to "Swipe pad on the phone's remote", "nightAuto" to "Night mode by itself",
-            "keepNextReady" to "Keep the next episode ready", "skipCountdown" to "Countdown on Skip", "screensaverMinutes" to "Screensaver after (minutes)",
-            "countsMusicPlays" to "Count songs played", "dimsAtNight" to "Dim at night", "reduceMotion" to "Reduce motion", "tvUpNextMerged" to "One Up Next row", "phoneUpNextMerged" to "One Up Next row on the phone",
-            "bannerPreviews" to "Moving previews", "tvTopBar" to "Top bar on TV", "textScale" to "Text size", "showsClock" to "Clock",
-            "filmsWarm" to "Warm picture for films", "compactHome" to "Compact Home", "pictureTone" to "Picture tone",
-            "lampBright" to "Bright lamp", "stillWatchingAfter" to "Ask \u201CStill watching?\u201D after",
-            "roomLockMinutes" to "Private Room locks after (minutes)",
-        )
-
-        /** The name a person knows a preference by. */
-        fun label(key: String) = LABELS[key]
-            ?: key.replace(Regex("([a-z])([A-Z])"), "$1 $2").replaceFirstChar { it.uppercase() }
-
-        val SHARED = listOf("playsNext", "skipsIntros", "stillWatchingAfter", "subtitlesOn", "animeJapanese", "burnsInSubtitles",
-            "subtitleSize", "subtitleStyle", "dialogueBoost", "nightSound", "skipCountdown", "privateFollowsMac", "roomLockMinutes",
-            "roomUsesOwnTheme", "roomBlursCovers", "pictureTone", "tvUpNextMerged", "tvTopBar", "textScale")
-        val TV_ROWS = listOf("continue", "nextup", "finish", "series", "franchise", "pinned", "libraries", "recent", "because", "topfilms", "topseries",
-            "topanime", "genres", "collections", "watched")
-        val TV_ROW_NAMES = mapOf("continue" to "Continue Watching", "nextup" to "Next Up", "finish" to "Finish the Season",
-            "series" to "Continue the Series", "franchise" to "Continue the Franchise", "pinned" to "Your Collections", "libraries" to "Libraries", "recent" to "Recently Added", "topfilms" to "Top 10 Films",
-            "topseries" to "Top 10 Series", "topanime" to "Top 10 Anime", "genres" to "Genres", "watched" to "Watched Lately",
-            "because" to "Because You Watched", "collections" to "Collections")
-    }
-}
-
-/**
- * A saved order of Home's rows, with rows added since it was saved put where they belong:
- * each new one straight after the row it follows in the app's own order (first, when it leads).
- * Appended at the foot, Continue the Franchise sat below everything for anyone who had ever
- * arranged their rows. Pure, so it's tested.
- */
-object RowOrder {
-    fun merged(saved: List<String>, all: List<String>): List<String> {
-        val out = saved.filter { it in all }.toMutableList()
-        all.forEachIndexed { i, key ->
-            if (key in out) return@forEachIndexed
-            val before = all.take(i).lastOrNull { it in out }
-            out.add(if (before == null) 0 else out.indexOf(before) + 1, key)
+    /** Runs [onChange] whenever a shared preference is set here, until the returned stop is called. */
+    fun watchShared(onChange: () -> Unit): () -> Unit {
+        val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+            if (key in SHARED || key == "tvRowOrder" || key == "tvRowsHidden") onChange()
         }
-        return out
+        store.registerOnSharedPreferenceChangeListener(listener)
+        return { store.unregisterOnSharedPreferenceChangeListener(listener) }
+    }
+
+    /** Every switch and choice, for the test that each has a name and each shared one exists. */
+    internal val keys: Set<String> get() = choices.keys
+
+    companion object : OnePerApp<Prefs>({
+        // Some defaults ask how much memory there is.
+        if (Device.totalMb == 0L) Device.detect(it)
+        Prefs(it.getSharedPreferences("lumiere.prefs", Context.MODE_PRIVATE))
+    }) {
+        /** What [rememberTracks] keeps for subtitles turned off. */
+        const val NO_SUBTITLES = "off"
+        /** And for a track that names no language. */
+        const val UNNAMED = "und"
+
+        /** Bookkeeping, not choices. */
+        internal val INTERNAL = setOf("setupDone", "tvTourShown")
+
+        /**
+         * What suits a person anywhere. What suits one screen, its text size and picture tone among them, stays with the device: larger
+         * words for a TV across the room were larger on the phone too.
+         */
+        internal val SHARED = listOf("playsNext", "skipsIntros", "stillWatchingAfter", "subtitlesOn", "animeJapanese", "burnsInSubtitles",
+            "subtitleSize", "subtitleStyle", "dialogueBoost", "nightSound", "skipCountdown", "privateFollowsMac", "roomLockMinutes",
+            "roomUsesOwnTheme", "roomBlursCovers", "tvUpNextMerged")
     }
 }
+
+/** [term] ahead of the searches [before] it. */
+internal fun latestFirst(term: String, before: List<String>): List<String> =
+    (listOf(term) + before.filterNot { it.equals(term, ignoreCase = true) }).take(8)

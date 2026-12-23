@@ -2,7 +2,7 @@
 
 package app.lumiere.android.tv.browse
 
-import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -10,26 +10,22 @@ import androidx.compose.foundation.gestures.BringIntoViewSpec
 import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
 import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -37,7 +33,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.focus.focusRestorer
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
@@ -46,17 +41,16 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.lumiere.android.ui.Palette
+import app.lumiere.android.ui.entered
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-/** The start padding every row and the hero's words share (spec §3, §6). */
+/** The page's margin. */
 val BrowseStart = 48.dp
 
 /**
- * The immersive browse screen (spec): a hero behind a column of rows, all of it
- * driven by D-pad focus. Row 0 drives the hero; leaving Row 0 fades the hero up
- * and away; every other row settles with its top on the 22 % keyline; along a
- * row the focused card stays pinned at the start padding.
+ * Immersive Home, a prototype with made-up titles: a large picture behind rows of cards. The first row's chosen card is
+ * the picture. The row with the remote rests 22 % down the screen, and its chosen card at the page's margin.
  */
 @Composable
 fun ImmersiveBrowse(catalog: Catalog, onOpen: (BrowseItem) -> Unit) {
@@ -65,7 +59,7 @@ fun ImmersiveBrowse(catalog: Catalog, onOpen: (BrowseItem) -> Unit) {
     val list = rememberLazyListState()
     val scope = rememberCoroutineScope()
     val rowZero = remember { FocusRequester() }
-    // The column scrolls only when told (§5); this spec returns 0 so focus alone never moves it.
+    // The rows scroll only when told below, never because the remote moved.
     val noAutoScroll = remember { object : BringIntoViewSpec {
         override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float) = 0f
     } }
@@ -74,8 +68,7 @@ fun ImmersiveBrowse(catalog: Catalog, onOpen: (BrowseItem) -> Unit) {
         val screenH = maxHeight
         val keylinePx = with(LocalDensity.current) { (screenH * 0.22f).toPx() }
 
-        // Row 0's focused card becomes the hero after a 250 ms pause, so scrubbing
-        // along the row neither fetches nor fades for every card it passes (§3).
+        // After a pause, so that a run along the row doesn't fetch and fade a picture for every card it passes.
         val rowZeroIndex = state.focusedIndexPerRow[0] ?: 0
         LaunchedEffect(rows, rowZeroIndex) {
             val item = rows.firstOrNull()?.items?.getOrNull(rowZeroIndex) ?: return@LaunchedEffect
@@ -84,13 +77,12 @@ fun ImmersiveBrowse(catalog: Catalog, onOpen: (BrowseItem) -> Unit) {
         }
         HeroLayer(state.heroItem, visible = state.focusedRow == 0, rows.firstOrNull()?.items, rowZeroIndex)
 
-        // Vertical keyline, driven by focus rather than scroll position (§5).
         LaunchedEffect(state.focusedRow) {
             if (state.focusedRow == 0) list.animateScrollToItem(0)
             else { list.animateScrollToItem(state.focusedRow + 1); list.animateScrollBy(-keylinePx) }
         }
-        // Back from a lower row: to the top, onto the card last chosen in Row 0 (§4).
-        if (state.focusedRow >= 1) androidx.activity.compose.BackHandler {
+        // Back goes to the top first, onto the card last chosen there.
+        if (state.focusedRow >= 1) BackHandler {
             scope.launch { list.animateScrollToItem(0); delay(60); runCatching { rowZero.requestFocus() } }
         }
 
@@ -98,7 +90,7 @@ fun ImmersiveBrowse(catalog: Catalog, onOpen: (BrowseItem) -> Unit) {
             LazyColumn(Modifier.fillMaxSize(), state = list, contentPadding = PaddingValues(bottom = screenH * 0.5f)) {
                 item(key = "hero-spacer") { Spacer(Modifier.height(screenH * 0.58f)) }
                 itemsIndexed(rows, key = { _, r -> r.id }) { r, row ->
-                    // The row above the focused one stays in sight, dimmed to 40 % (§5).
+                    // The row above stays in sight, dimmed.
                     val dim by animateFloatAsState(if (r < state.focusedRow) 0.4f else 1f, tween(300), label = "dim")
                     Column(Modifier.graphicsLayer { alpha = dim }.onFocusChanged { if (it.hasFocus) state.focusedRow = r }
                         .padding(bottom = 6.dp)) {
@@ -114,11 +106,7 @@ fun ImmersiveBrowse(catalog: Catalog, onOpen: (BrowseItem) -> Unit) {
     }
 }
 
-/**
- * A row whose focused card keeps its leading edge on the start padding while the
- * row scrolls beneath it (§6); at the end the row clamps and focus walks on.
- * The spec is provided for this row only, never at the screen's root.
- */
+/** A row that scrolls under its chosen card, which stays at the page's margin until the row's end. */
 @Composable
 fun PinnedLeftRow(row: BrowseRow, startPadding: Dp, modifier: Modifier, onFocus: (Int) -> Unit, onOpen: (BrowseItem) -> Unit) {
     val keylinePx = with(LocalDensity.current) { startPadding.toPx() }
@@ -126,8 +114,8 @@ fun PinnedLeftRow(row: BrowseRow, startPadding: Dp, modifier: Modifier, onFocus:
         override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float) = offset - keylinePx
     } }
     CompositionLocalProvider(LocalBringIntoViewSpec provides pinLeft) {
-        LazyRow(modifier.focusRestorer(),
-            // Room above and below for a 1.1× card and its glow (§7).
+        LazyRow(modifier.entered(),
+            // Room above and below for a lifted card and its glow.
             contentPadding = PaddingValues(start = startPadding, end = startPadding, top = 18.dp, bottom = 12.dp),
             horizontalArrangement = Arrangement.spacedBy(16.dp)) {
             itemsIndexed(row.items, key = { _, it -> it.id }) { i, item ->

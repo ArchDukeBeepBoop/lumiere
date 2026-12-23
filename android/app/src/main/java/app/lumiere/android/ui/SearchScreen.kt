@@ -1,7 +1,10 @@
-@file:OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
-
 package app.lumiere.android.ui
 
+import android.content.Intent
+import android.speech.RecognizerIntent
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
@@ -14,241 +17,163 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Cancel
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalFocusManager
-import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.lumiere.android.AppState
+import app.lumiere.android.GenreCard
 import app.lumiere.android.Screen
 import app.lumiere.android.api.Item
-import app.lumiere.android.api.allGenres
-import app.lumiere.android.api.people
-import app.lumiere.android.api.pictureFor
-import coil.compose.AsyncImage
-import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitAll
-import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.delay
+import app.lumiere.android.api.Server
+import app.lumiere.android.genreCards
+import app.lumiere.android.open
 
-/** The genre tiles, kept between visits: each pictured by one of its titles. */
-private object Categories {
-    var tiles by mutableStateOf<List<Pair<String, Item>>>(emptyList())
-    var forRoom: Boolean? = null
-}
-
-/**
- * Search on a phone, as the Apple TV app's: a large title, iOS's rounded
- * field with the microphone in it, recent searches, and "Browse Categories"
- * — the genres as pictured tiles — until something is typed; then people as
- * circles and Top Results as a list, each row a tap from its page.
- */
+/** The phone's Search tab: earlier searches and the genres until something is typed, then people and titles. */
 @Composable
 fun SearchScreen(state: AppState) {
     val server = state.server ?: return
-    val session = state.session ?: return
-    val context = LocalContext.current
-    val focusManager = LocalFocusManager.current
-    var term by remember { mutableStateOf("") }
-    var results by remember { mutableStateOf<List<Item>>(emptyList()) }
-    var people by remember { mutableStateOf<List<Item>>(emptyList()) }
-    var searching by remember { mutableStateOf(false) }
-    val focus = remember { FocusRequester() }
-
-    LaunchedEffect(term) {
-        if (term.trim().length < 2) { results = emptyList(); people = emptyList(); searching = false; return@LaunchedEffect }
-        searching = true
-        delay(300)
-        results = state.visible(runCatching { server.search(session.userId, term.trim()) }.getOrDefault(emptyList()))
-            .filter { it.id !in state.settings.notInterested }
-            // Shows and films first, as Apple ranks them; then music; episodes last.
-            .sortedBy { when { it.isSeries || it.type == "Movie" -> 0; it.isAlbum -> 1; it.isAudio -> 2; it.isEpisode -> 4; else -> 3 } }
-        people = server.people(term.trim())
-        searching = false
-        delay(1500)
-        // Never from inside the private room: the list shows outside it.
-        if (!state.roomOpen && (results.isNotEmpty() || people.isNotEmpty())) state.settings.rememberSearch(term.trim())
-    }
-    LaunchedEffect(state.roomOpen) {
-        if (Categories.tiles.isNotEmpty() && Categories.forRoom == state.roomOpen) return@LaunchedEffect
-        Categories.tiles = runCatching {
-            coroutineScope {
-                server.allGenres(session.userId).take(16).map { name -> async { name to server.pictureFor(session.userId, null, name) } }
-                    .awaitAll().mapNotNull { (n, p) -> p?.takeIf { !state.hides(it.libraryId) }?.let { n to it } }
-            }
-        }.getOrDefault(emptyList())
-        Categories.forRoom = state.roomOpen
-    }
-
-    val speech = android.content.Intent(android.speech.RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
-        .putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE_MODEL, android.speech.RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-        .putExtra(android.speech.RecognizerIntent.EXTRA_PROMPT, "Say a title, a show or a person")
-    val canSpeak = remember { speech.resolveActivity(context.packageManager) != null }
-    val listen = androidx.activity.compose.rememberLauncherForActivityResult(
-        androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult()) { r ->
-        r.data?.getStringArrayListExtra(android.speech.RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()?.let { term = it }
-    }
-
-    val list = androidx.compose.foundation.lazy.rememberLazyListState()
+    val finder = rememberFinder(state)
+    // The page does without them until they come.
+    val genres = answer("genres", state.privateLibraries) { state.genreCards() }.value.orEmpty()
+    val list = rememberLazyListState()
     Box(Modifier.fillMaxSize().background(Palette.ground)) {
-    LazyColumn(Modifier.fillMaxSize(), state = list, contentPadding = PaddingValues(bottom = 40.dp)) {
-        item { IosLargeTitle("Search") }
-        item {
-            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp).height(40.dp).clip(RoundedCornerShape(10.dp))
-                .background(Palette.surface).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Default.Search, null, tint = Palette.textSecondary, modifier = Modifier.size(20.dp))
-                Spacer(Modifier.width(6.dp))
-                Box(Modifier.weight(1f)) {
-                    if (term.isEmpty()) Text("Shows, Movies, People and More", style = IosType.body, color = Palette.textMuted, maxLines = 1)
-                    BasicTextField(term, { term = it }, singleLine = true, textStyle = IosType.body.copy(color = Palette.textPrimary),
-                        cursorBrush = SolidColor(Palette.accent),
-                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                        keyboardActions = KeyboardActions(onSearch = { focusManager.clearFocus() }),
-                        modifier = Modifier.fillMaxWidth().focusRequester(focus))
+        LazyColumn(Modifier.fillMaxSize(), list, PaddingValues(bottom = 40.dp)) {
+            item { IosLargeTitle("Search") }
+            item { Field(finder) }
+            if (finder.idle) {
+                earlier(finder)
+                categories(genres, server) { state.push(Screen.Genre(it.name)) }
+            } else {
+                if (finder.people.isNotEmpty()) item { People(finder.people, server) { state.open(it) } }
+                if (finder.titles.isNotEmpty()) item {
+                    Text("Top Results", style = IosType.title, color = Palette.textPrimary, modifier = Modifier.padding(start = 16.dp, top = 8.dp, bottom = 4.dp))
                 }
-                if (term.isNotEmpty()) Icon(Icons.Default.Cancel, "Clear", tint = Palette.textMuted,
-                    modifier = Modifier.size(20.dp).clickable { term = "" })
-                else if (canSpeak) Icon(Icons.Default.Mic, "Search by voice", tint = Palette.textSecondary,
-                    modifier = Modifier.size(22.dp).clickable { runCatching { listen.launch(speech) } })
+                items(finder.titles, key = { it.id }) { title -> Result(title, server) { state.open(title) } }
+                finder.problem?.let { item { Unanswered(it, again = finder::again) } }
+                if (finder.nothing) item {
+                    Text("No results for “${finder.term.trim()}”", style = IosType.body, color = Palette.textSecondary, textAlign = TextAlign.Center,
+                        modifier = Modifier.fillMaxWidth().padding(32.dp))
+                }
             }
         }
-        if (term.isBlank()) {
-            if (state.settings.recentSearches.isNotEmpty()) {
-                item {
-                    Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 22.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text("Recent Searches", style = IosType.title, color = Palette.textPrimary, modifier = Modifier.weight(1f))
-                        Text("Clear", style = IosType.body, color = Palette.accent, modifier = Modifier.clickable { state.settings.clearSearches() })
-                    }
-                }
-                items(state.settings.recentSearches.take(6)) { recent ->
-                    Column(Modifier.fillMaxWidth().clickable { term = recent }.padding(start = 16.dp)) {
-                        Row(Modifier.padding(vertical = 11.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Default.Search, null, tint = Palette.textMuted, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(10.dp))
-                            Text(recent, style = IosType.body, color = Palette.accent)
-                        }
-                        HorizontalDivider(thickness = 0.5.dp, color = Palette.border)
-                    }
-                }
-            }
-            if (Categories.tiles.isNotEmpty()) {
-                item { Text("Browse Categories", style = IosType.title, color = Palette.textPrimary,
-                    modifier = Modifier.padding(start = 16.dp, top = 24.dp, bottom = 10.dp)) }
-                Categories.tiles.chunked(2).forEachIndexed { i, pair ->
-                    item(key = "cat-$i") {
-                        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 5.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            pair.forEach { (name, pic) -> CategoryTile(state, name, pic, Modifier.weight(1f)) }
-                            if (pair.size == 1) Spacer(Modifier.weight(1f))
-                        }
-                    }
-                }
-            }
-        } else {
-            if (people.isNotEmpty()) item {
-                LazyRow(contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                    items(people, key = { it.id }) { p ->
-                        Column(Modifier.width(76.dp).iosClick { state.push(Screen.Person(p.id, p.name)) },
-                            horizontalAlignment = Alignment.CenterHorizontally) {
-                            Box(Modifier.size(70.dp).clip(CircleShape).background(Palette.surfaceRaised), contentAlignment = Alignment.Center) {
-                                Text(p.name.split(' ').mapNotNull { it.firstOrNull()?.toString() }.take(2).joinToString(""),
-                                    style = IosType.headline, color = Palette.textSecondary)
-                                p.primaryTag?.let { AsyncImage(server.imageUrl(p.id, "Primary", it, 200), p.name,
-                                    contentScale = ContentScale.Crop, modifier = Modifier.matchParentSize()) }
-                            }
-                            Text(p.name, style = IosType.footnote, color = Palette.textPrimary, maxLines = 2,
-                                overflow = TextOverflow.Ellipsis, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
-                        }
-                    }
-                }
-            }
-            if (results.isNotEmpty()) item {
-                Text("Top Results", style = IosType.title, color = Palette.textPrimary, modifier = Modifier.padding(start = 16.dp, top = 8.dp, bottom = 4.dp))
-            }
-            items(results, key = { it.id }) { r -> ResultRow(state, r) { open(state, r, context) } }
-            if (!searching && term.trim().length >= 2 && results.isEmpty() && people.isEmpty()) item {
-                Text("No results for “${term.trim()}”", style = IosType.body, color = Palette.textSecondary,
-                    modifier = Modifier.fillMaxWidth().padding(32.dp), textAlign = androidx.compose.ui.text.style.TextAlign.Center)
-            }
-        }
-    }
-    IosCollapsedTitle(list, "Search")
+        IosCollapsedTitle(list, "Search")
     }
 }
 
-/** A genre as Apple's category tile: a picture, darkened, its name in bold at the foot. */
 @Composable
-private fun CategoryTile(state: AppState, name: String, pic: Item, modifier: Modifier) {
-    val server = state.server ?: return
-    Box(modifier.aspectRatio(16f / 10f).clip(RoundedCornerShape(10.dp)).background(Palette.surfaceRaised)
-        .iosClick { state.push(Screen.Genre(name)) }) {
-        AsyncImage(server.imageUrl(pic.id, "Backdrop", pic.backdropTag, 420), null, contentScale = ContentScale.Crop,
-            modifier = Modifier.matchParentSize())
+private fun Field(finder: Finder) {
+    val context = LocalContext.current
+    val speech = remember {
+        Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+            .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+            .putExtra(RecognizerIntent.EXTRA_PROMPT, "Say a title, a show or a person")
+    }
+    val canSpeak = remember { speech.resolveActivity(context.packageManager) != null }
+    val listen = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { heard ->
+        heard.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()?.let { finder.term = it }
+    }
+    IosSearchField(finder.term, { finder.term = it }, "Shows, Movies, People and More") {
+        if (canSpeak) Icon(Icons.Default.Mic, "Search by voice", Modifier.size(22.dp).clickable { listen.launch(speech) }, Palette.textSecondary)
+    }
+}
+
+private fun LazyListScope.earlier(finder: Finder) {
+    if (finder.earlier.isEmpty()) return
+    item {
+        Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 22.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text("Recent Searches", style = IosType.title, color = Palette.textPrimary, modifier = Modifier.weight(1f))
+            Text("Clear", style = IosType.body, color = Palette.accent, modifier = Modifier.clickable { finder.forgetEarlier() })
+        }
+    }
+    items(finder.earlier.take(6)) { words ->
+        Column(Modifier.fillMaxWidth().clickable { finder.term = words }.padding(start = 16.dp)) {
+            Row(Modifier.padding(vertical = 11.dp), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
+                Icon(Icons.Default.Search, null, Modifier.size(18.dp), Palette.textMuted)
+                Text(words, style = IosType.body, color = Palette.accent)
+            }
+            HorizontalDivider(thickness = 0.5.dp, color = Palette.border)
+        }
+    }
+}
+
+private fun LazyListScope.categories(genres: List<GenreCard>, server: Server, onOpen: (GenreCard) -> Unit) {
+    if (genres.isEmpty()) return
+    item {
+        Text("Browse Categories", style = IosType.title, color = Palette.textPrimary, modifier = Modifier.padding(start = 16.dp, top = 24.dp, bottom = 10.dp))
+    }
+    items(genres.chunked(2), key = { it.first().name }) { two ->
+        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 5.dp), Arrangement.spacedBy(10.dp)) {
+            two.forEach { genre -> Category(genre, server, Modifier.weight(1f)) { onOpen(genre) } }
+            if (two.size == 1) Spacer(Modifier.weight(1f))
+        }
+    }
+}
+
+@Composable
+private fun Category(genre: GenreCard, server: Server, modifier: Modifier, onClick: () -> Unit) {
+    Box(modifier.aspectRatio(16f / 10f).clip(RoundedCornerShape(10.dp)).background(Palette.surfaceRaised).iosClick(onClick)) {
+        genre.picture?.let { Cover(imageFor(it, server, CardShape.Wide, 420), null, Modifier.matchParentSize()) }
         Box(Modifier.matchParentSize().background(Brush.verticalGradient(0.3f to Color.Transparent, 1f to Color.Black.copy(alpha = 0.8f))))
-        Text(name, style = IosType.headline, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis,
+        Text(genre.name, style = IosType.headline, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis,
             modifier = Modifier.align(Alignment.BottomStart).padding(10.dp))
     }
 }
 
-/** One result as an iOS row: the poster small, the name, what it is; long press for its menu. */
 @Composable
-private fun ResultRow(state: AppState, item: Item, onClick: () -> Unit) {
-    val server = state.server ?: return
-    val square = item.isAlbum || item.isAudio
-    Column(Modifier.fillMaxWidth().combinedClickable(onLongClick = { if (!square) PhoneMenu.item = item }, onClick = onClick)
-        .padding(start = 16.dp)) {
-        Row(Modifier.padding(vertical = 8.dp, horizontal = 0.dp), verticalAlignment = Alignment.CenterVertically) {
-            AsyncImage(if (square) server.imageUrl(item.albumId ?: item.id, "Primary", null, 160) else imageFor(item, server, CardShape.Poster, 160),
-                item.name, contentScale = ContentScale.Crop,
-                modifier = Modifier.width(54.dp).aspectRatio(if (square) 1f else 2f / 3f).clip(RoundedCornerShape(6.dp)).background(Palette.surfaceRaised))
-            Spacer(Modifier.width(12.dp))
-            Column(Modifier.weight(1f).padding(end = 16.dp)) {
-                Text(item.name, style = IosType.headline, color = Palette.textPrimary, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                Text(kind(item), style = IosType.footnote, color = Palette.textSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+private fun People(people: List<Item>, server: Server, onOpen: (Item) -> Unit) {
+    LazyRow(contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+        items(people, key = { it.id }) { person ->
+            Column(Modifier.width(76.dp).iosClick { onOpen(person) }, horizontalAlignment = Alignment.CenterHorizontally) {
+                Portrait(person.name, person.primaryTag?.let { server.imageUrl(person.id, "Primary", it, 200) }, Modifier.size(70.dp), IosType.headline)
+                Text(person.name, style = IosType.footnote, color = Palette.textPrimary, maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
             }
         }
-        HorizontalDivider(Modifier.padding(start = 66.dp), thickness = 0.5.dp, color = Palette.border)
     }
 }
 
-private fun kind(item: Item): String = when {
-    item.isSeries -> listOfNotNull("TV Show", item.year?.toString()).joinToString(" · ")
-    item.isEpisode -> listOfNotNull(item.seriesName, episodeShort(item)).joinToString(" · ")
-    item.isAlbum -> listOfNotNull("Album", item.albumArtist).joinToString(" · ")
-    item.isAudio -> listOfNotNull("Song", item.artists.firstOrNull()).joinToString(" · ")
-    item.type == "Movie" -> listOfNotNull("Movie", item.year?.toString()).joinToString(" · ")
-    else -> item.year?.toString() ?: item.type
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun Result(title: Item, server: Server, onClick: () -> Unit) {
+    val music = title.isAlbum || title.isAudio
+    val menu = LocalCardMenu.current
+    Column(Modifier.fillMaxWidth().combinedClickable(onLongClick = { if (!music) menu?.invoke(title) }, onClick = onClick).padding(start = 16.dp)) {
+        Row(Modifier.padding(vertical = 8.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
+            Cover(if (music) server.imageUrl(title.albumId ?: title.id, "Primary", null, 160) else imageFor(title, server, CardShape.Poster, 160), title.name,
+                Modifier.width(54.dp).aspectRatio(if (music) 1f else CardShape.Poster.ratio).clip(RoundedCornerShape(6.dp)).background(Palette.surfaceRaised))
+            Column(Modifier.weight(1f).padding(end = 16.dp)) {
+                Text(title.name, style = IosType.headline, color = Palette.textPrimary, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text(about(title), style = IosType.footnote, color = Palette.textSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        }
+        HorizontalDivider(Modifier.padding(start = 66.dp), 0.5.dp, Palette.border)
+    }
 }
+
+private fun about(title: Item): String = when {
+    title.isEpisode -> listOfNotNull(title.seriesName, title.episodeLabel)
+    title.isAlbum || title.isAudio -> listOfNotNull(title.kind, title.artistLine.ifEmpty { null })
+    else -> listOfNotNull(title.kind, title.year?.toString())
+}.joinToString(" · ")

@@ -4,7 +4,6 @@ import app.lumiere.android.spatial.StereoDetect.Format
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
-/** First drafted by Hermes (Solar Mini 4), corrected and completed here. */
 class StereoDetectTest {
     private fun of(name: String, w: Int = 1920, h: Int = 1080) = StereoDetect.of(name, w, h)
 
@@ -30,18 +29,18 @@ class StereoDetectTest {
             .forEach { assertEquals(it, Format.FLAT, of(it)) }
     }
 
-    // From the library (2026-11-15): of 48,358 videos, 18 were taken for 3D or a round picture by their words alone.
+    // Eighteen films in a real library were taken for 3D or a round picture by the words in their names.
     @Test fun `regression - french words for "or" and "mad" are not over-under`() {
-        assertEquals(Format.FLAT, of("Pierrot Le Fou", 1448, 1080))
-        assertEquals(Format.FLAT, of("Amour Fou", 1920, 960))
-        assertEquals(Format.FLAT, of("Amour Fou", 720, 416))
-        assertEquals(Format.FLAT, of("Marius ou Fanny"))
-        assertEquals(Format.FLAT, of("Tab Hunter Confidential"))
+        assertEquals(Format.FLAT, of("Jeannot Le Fou", 1448, 1080))
+        assertEquals(Format.FLAT, of("Vent Fou", 1920, 960))
+        assertEquals(Format.FLAT, of("Vent Fou", 720, 416))
+        assertEquals(Format.FLAT, of("Rouge ou Noir"))
+        assertEquals(Format.FLAT, of("Tab and Slot"))
     }
 
     @Test fun `regression - an episode numbered 360 is not a 360 degree picture`() {
-        assertEquals(Format.FLAT, of("One Piece - 360 - Save Me, Hero!! My Enemy Is the Immortal Princess!", 1920, 1080))
-        assertEquals(Format.FLAT, of("Naruto - 116 - 360 Degrees of Vision The Byakugan`s Blind Spot!", 1432, 1080))
+        assertEquals(Format.FLAT, of("Harbour - 360 - The Long Way Round!", 1920, 1080))
+        assertEquals(Format.FLAT, of("Harbour - 116 - 360 Degrees of Trouble", 1432, 1080))
         assertEquals(Format.FLAT, of("360", 1920, 800))
     }
 
@@ -55,7 +54,7 @@ class StereoDetectTest {
     @Test fun aTwoToOne4kPictureIs360() = assertEquals(Format.VR360_MONO, of("Untitled", 3840, 1920))
     @Test fun aSmallTwoToOneIsJustWide() = assertEquals(Format.FLAT, of("Untitled", 1920, 960))
     @Test fun aScopeFilmIsFlat() = assertEquals(Format.FLAT, of("Untitled", 1920, 804))
-    @Test fun tagsWinOverShape() = assertEquals(Format.OU, of("Gravity 3D OU", 3840, 1080))
+    @Test fun tagsWinOverShape() = assertEquals(Format.OU, of("A Film 3D OU", 3840, 1080))
 
     @Test fun eachEyesShape() {
         assertEquals(16f / 9f, StereoDetect.eyeAspect(Format.SBS, 3840, 1080), 0.01f)

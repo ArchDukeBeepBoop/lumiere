@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.PlaylistPlay
 import androidx.compose.material.icons.filled.Animation
@@ -18,49 +19,42 @@ import androidx.compose.material.icons.filled.CollectionsBookmark
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.Movie
-import androidx.compose.material.icons.filled.PhoneAndroid
 import androidx.compose.material.icons.filled.MusicNote
+import androidx.compose.material.icons.filled.PhoneAndroid
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.SettingsRemote
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.Tv
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import app.lumiere.android.AppState
+import app.lumiere.android.Flavor
 import app.lumiere.android.Screen
 import app.lumiere.android.api.Item
 import app.lumiere.android.api.libraryPage
+import app.lumiere.android.downloads.shownDownloads
+import app.lumiere.android.enough
+import app.lumiere.android.isAnime
+import app.lumiere.android.libraries
+import app.lumiere.android.pageOf
+import app.lumiere.android.remote.RemoteClient
 
-/**
- * The phone's Library tab, as the Apple TV app's on an iPhone: the libraries
- * as a grouped list with coloured tiles, then Favourites, Collections,
- * Playlists and Downloaded, then the remote and Settings; under them, what
- * arrived most recently.
- */
+/** The phone's Library tab: the libraries, the lists kept across them, the remote and Settings, then what arrived lately. */
 @Composable
 fun PhoneLibraryScreen(state: AppState) {
     val server = state.server ?: return
     val userId = state.session?.userId ?: return
     val context = LocalContext.current
-    val views = state.visibleViews(state.views).filter { it.collectionType != "boxsets" && it.collectionType != "playlists" }
-    var recent by remember { mutableStateOf<List<Item>>(emptyList()) }
-    LaunchedEffect(views.map { it.id }, state.roomOpen) {
-        recent = runCatching { server.libraryPage(userId, null, 0, 30, "DateCreated", true, types = "Movie,Series") }
-            .getOrDefault(emptyList()).let(state::visible)
-            .filter { it.id !in state.settings.notInterested }.take(18)
-    }
-    val downloads = state.downloads.all.count { !state.hides(it.item.libraryId) }
+    // Left out until it comes: the page is the list above it.
+    val recent = answer("recent", state.privateLibraries, state.settings.notInterested) {
+        state.enough(18) { server.libraryPage(userId, null, 0, it, "DateCreated", true, types = "Movie,Series") }
+    }.value.orEmpty()
+    val downloads = state.shownDownloads().size
     val across = phoneColumns()
 
-    val list = androidx.compose.foundation.lazy.rememberLazyListState()
+    val list = rememberLazyListState()
     Box(Modifier.fillMaxSize().background(Palette.canvas)) {
     LazyColumn(Modifier.fillMaxSize(), state = list, contentPadding = PaddingValues(bottom = 40.dp)) {
         item {
@@ -69,28 +63,27 @@ fun PhoneLibraryScreen(state: AppState) {
             }
         }
         item {
-            IosGroup(views.map { v ->
+            IosGroup(state.libraries.map { v ->
                 val (icon, tile) = libraryLook(v)
-                IosRow(v.name, icon, tile) { state.push(if (v.collectionType == "music") Screen.Music(v) else Screen.Library(v)) }
+                IosRow(v.name, icon, tile) { state.push(pageOf(v)) }
             }, Modifier.padding(top = 8.dp))
         }
         item {
             IosGroup(listOf(
-                IosRow("Favourites", Icons.Default.Star, Color(0xFFFF9F0A)) { state.push(Screen.Favourites) },
-                IosRow("Collections", Icons.Default.CollectionsBookmark, Color(0xFF30B0C7)) { state.push(Screen.Collections) },
-                IosRow("Playlists", Icons.AutoMirrored.Filled.PlaylistPlay, Color(0xFF5E5CE6)) { state.push(Screen.Playlists) },
-                IosRow("On This Phone", Icons.Default.PhoneAndroid, Color(0xFF64D2FF)) { state.push(Screen.OnThisPhone) },
-                IosRow("Downloaded", Icons.Default.Download, Color(0xFF30D158), value = downloads.takeIf { it > 0 }?.toString()) {
+                IosRow("Favourites", Icons.Default.Star, Tint.orange) { state.push(Screen.Favourites) },
+                IosRow("Collections", Icons.Default.CollectionsBookmark, Tint.teal) { state.push(Screen.Collections) },
+                IosRow("Playlists", Icons.AutoMirrored.Filled.PlaylistPlay, Tint.indigo) { state.push(Screen.Playlists) },
+                IosRow(ON_DEVICE, Icons.Default.PhoneAndroid, Tint.sky) { state.push(Screen.OnThisPhone) },
+                IosRow("Downloaded", Icons.Default.Download, Tint.green, value = downloads.takeIf { it > 0 }?.toString()) {
                     state.push(Screen.Downloads)
                 },
             ), Modifier.padding(top = 22.dp))
         }
         item {
             IosGroup(listOfNotNull(
-                // The remote is the phone's alone: the Quest's app has none.
-                if (app.lumiere.android.Flavor.isRemote) IosRow("TV Remote", Icons.Default.SettingsRemote, Color(0xFF636366),
-                    value = app.lumiere.android.remote.RemoteClient.lastTv(context)?.removePrefix("Lumiere on ")) { state.push(Screen.Remote) } else null,
-                IosRow("Settings", Icons.Default.Settings, Color(0xFF8E8E93)) { state.guarded { state.push(Screen.Settings) } },
+                if (Flavor.isRemote) IosRow("TV Remote", Icons.Default.SettingsRemote, Tint.slate,
+                    value = RemoteClient.lastTv(context)?.removePrefix("Lumiere on ")) { state.push(Screen.Remote) } else null,
+                IosRow("Settings", Icons.Default.Settings, Tint.grey) { state.guarded { state.push(Screen.Settings) } },
             ), Modifier.padding(top = 22.dp))
         }
         if (recent.isNotEmpty()) {
@@ -113,19 +106,9 @@ fun PhoneLibraryScreen(state: AppState) {
 
 /** A library's icon and tile colour, by what it holds. */
 private fun libraryLook(view: Item) = when {
-    view.name.contains("anime", true) -> Icons.Default.Animation to Color(0xFFFF9F0A)
-    view.collectionType == "movies" -> Icons.Default.Movie to Color(0xFF0A84FF)
-    view.collectionType == "tvshows" -> Icons.Default.Tv to Color(0xFFBF5AF2)
-    view.collectionType == "music" -> Icons.Default.MusicNote to Color(0xFFFF375F)
-    else -> Icons.Default.Folder to Color(0xFF64D2FF)
-}
-
-/** A genre on the phone: its films and shows, best rated first. */
-@Composable
-fun PhoneGenreScreen(state: AppState, name: String) {
-    val server = state.server ?: return
-    val userId = state.session?.userId ?: return
-    GridScreen(state, name, "Nothing in $name yet.") {
-        server.libraryPage(userId, null, 0, 300, "CommunityRating,SortName", true, genre = name, types = "Movie,Series")
-    }
+    view.isAnime -> Icons.Default.Animation to Tint.orange
+    view.collectionType == "movies" -> Icons.Default.Movie to Tint.blue
+    view.collectionType == "tvshows" -> Icons.Default.Tv to Tint.purple
+    view.collectionType == "music" -> Icons.Default.MusicNote to Tint.pink
+    else -> Icons.Default.Folder to Tint.sky
 }

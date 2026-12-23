@@ -1,17 +1,20 @@
 package app.lumiere.android
 
+import android.content.Context
+import android.hardware.display.DisplayManager
 import android.os.Build
+import android.os.Debug
 import android.os.Process
+import android.view.Display
 import app.lumiere.android.api.Server
+import app.lumiere.android.api.tryTo
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
 /**
- * What the app has been doing, sent to the Mac's server log on request — the
- * only way to see inside a projector the Mac cannot reach over USB. Notes the
- * app makes itself, plus this app's own system log; nothing from other apps,
- * and no titles from a private library (the notes never name them).
+ * What the app has been doing, sent to the Mac's log when asked: nobody can look inside a projector otherwise. It holds
+ * the app's own notes and Android's log of it, never another app's, and names no private title.
  */
 object Diagnostics {
     private val notes = ArrayDeque<String>()
@@ -26,11 +29,22 @@ object Diagnostics {
     @Synchronized
     private fun noted(): List<String> = notes.toList()
 
-    /** How the private room stands — counts only, never names. Set by the activity. */
+    /** How the private room stands: counts only, never names. Set by the activity. */
     var privacy: () -> String = { "privacy unknown" }
 
-    /** How this screen draws: its pixels and density, the display's mode and the modes it offers. */
-    var screen: () -> String = { "screen unknown" }
+    private var app: Context? = null
+
+    fun watch(context: Context) { app = context.applicationContext }
+
+    /** How this screen draws: at the display's own resolution, or smaller and stretched to it. */
+    private fun screen(): String {
+        val app = app ?: return "screen unknown"
+        val m = app.resources.displayMetrics
+        val display = (app.getSystemService(Context.DISPLAY_SERVICE) as DisplayManager).getDisplay(Display.DEFAULT_DISPLAY)
+        fun Display.Mode.words() = "${physicalWidth}x$physicalHeight@${refreshRate.toInt()}"
+        return "screen ${m.widthPixels}x${m.heightPixels} px at ${m.density}x (${m.densityDpi} dpi), display mode " +
+            "${display?.mode?.words()}, offers ${display?.supportedModes?.joinToString { it.words() } ?: "?"}"
+    }
 
     fun report(): String {
         val head = listOf(
@@ -38,7 +52,7 @@ object Diagnostics {
             "app ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})",
             "memory ${Runtime.getRuntime().maxMemory() / 1_048_576} MB heap allowed, " +
                 "${(Runtime.getRuntime().totalMemory() - Runtime.getRuntime().freeMemory()) / 1_048_576} MB in use, " +
-                "${android.os.Debug.getNativeHeapAllocatedSize() / 1_048_576} MB native (pictures and video), " +
+                "${Debug.getNativeHeapAllocatedSize() / 1_048_576} MB native (pictures and video), " +
                 "device ${Device.totalMb} MB${if (Device.lowMemory) ", low-memory mode" else ""}",
             "pictures cached ${imageCacheMb()} MB, reduce motion ${Motion.reduced}",
             screen(),
@@ -55,5 +69,5 @@ object Diagnostics {
     /** Set by the activity: the picture cache's size now, for the report. */
     var imageCacheMb: () -> Long = { 0 }
 
-    suspend fun send(server: Server): Boolean = runCatching { server.postText("Lumiere/Diagnostics", report()) }.isSuccess
+    suspend fun send(server: Server): Boolean = tryTo { server.postText("Lumiere/Diagnostics", report()) }.isSuccess
 }

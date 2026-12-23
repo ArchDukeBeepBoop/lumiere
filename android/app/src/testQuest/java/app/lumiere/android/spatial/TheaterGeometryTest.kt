@@ -19,6 +19,14 @@ class TheaterGeometryTest {
         assertTrue("a two-line PGS ${picture} m in a ${c.heightM} m strip", picture <= c.heightM)
     }
 
+    // The room's captions were one fixed size, whatever Subtitles › Size said.
+    @Test fun `regression - the room's captions follow the player's size`() {
+        assertEquals(30f, CaptionStyle.size(1))
+        assertTrue(CaptionStyle.size(3) > CaptionStyle.size(0))
+        assertEquals(CaptionStyle.size(1), CaptionStyle.size(null))
+        assertEquals(CaptionStyle.SIZES.last(), CaptionStyle.size(9))
+    }
+
     @Test fun aSizeIsAShareOfYourView() {
         val s = TheaterGeometry.room(1920, 1080)
         // Everyone starts at 45° across: at 3 m about 2.5 m wide, a big TV rather than a wall of picture.

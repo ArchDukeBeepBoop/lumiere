@@ -1,24 +1,36 @@
 package app.lumiere.android.api
 
 import android.os.Build
+import app.lumiere.android.BuildConfig
+import app.lumiere.android.Device
+import app.lumiere.android.Flavor
+import java.io.File
+import java.security.MessageDigest
+import java.util.UUID
+import java.util.concurrent.TimeUnit
+import kotlin.coroutines.AbstractCoroutineContextElement
+import kotlin.coroutines.CoroutineContext
+import kotlin.coroutines.coroutineContext
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
+import okhttp3.Call
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
+import okhttp3.ResponseBody
 import org.json.JSONObject
-import java.io.IOException
-import java.util.concurrent.TimeUnit
 
-class ServerError(message: String) : IOException(message)
+/** [s] with only what an HTTP header can carry: OkHttp throws on anything else, and a device can be named anything. */
+internal fun headerSafe(s: String): String = s.filter { it in ' '..'~' && it != '"' }.trim().ifEmpty { "Android" }
 
 /**
- * The Lumiere server, spoken to the way the Mac app speaks to it: Jellyfin's
- * routes and its `MediaBrowser` authorization header. Every call is a suspend
- * function on the IO dispatcher.
+ * The Lumiere server, spoken to the way the Mac app speaks to it: Jellyfin's routes and its `MediaBrowser` authorization header.
  */
 class Server(val baseUrl: String, private val deviceId: String, var token: String? = null) {
 
@@ -26,16 +38,19 @@ class Server(val baseUrl: String, private val deviceId: String, var token: Strin
         .connectTimeout(8, TimeUnit.SECONDS)
         .readTimeout(30, TimeUnit.SECONDS)
         .addInterceptor { chain ->
-            chain.proceed(chain.request().newBuilder().header("Authorization", authorization()).build())
+            val request = chain.request()
+            chain.proceed(if (isOurs(request.url)) request.newBuilder().header("Authorization", authorization()).build() else request)
         }
         .build()
 
-    /** The header every request carries, the token included once signed in. */
+    /** Whether [url] is this server's. Pictures offered by a movie database are fetched with this client too, and must not be handed the token. */
+    internal fun isOurs(url: HttpUrl): Boolean = baseUrl.toHttpUrlOrNull()?.let { it.host == url.host && it.port == url.port } == true
+
+    /** The header every request to the server carries, the token included once signed in. */
     fun authorization(): String {
-        val device = Build.MODEL.replace("\"", "")
         val pairs = mutableListOf(
-            "Client=\"Lumiere Android\"", "Device=\"$device\"",
-            "DeviceId=\"$deviceId\"", "Version=\"0.1.0\"",
+            "Client=\"Lumiere Android\"", "Device=\"${headerSafe(Build.MODEL.orEmpty())}\"",
+            "DeviceId=\"$deviceId\"", "Version=\"${BuildConfig.VERSION_NAME}\"",
         )
         token?.let { pairs += "Token=\"$it\"" }
         return "MediaBrowser " + pairs.joinToString(", ")
@@ -48,17 +63,17 @@ class Server(val baseUrl: String, private val deviceId: String, var token: Strin
         return builder.build()
     }
 
-    suspend fun get(path: String, query: Map<String, String?> = emptyMap()): String {
+    suspend fun get(path: String, query: Map<String, String?> = emptyMap()): String = withContext(Dispatchers.IO) {
         val u = url(path, query)
         val key = SnapshotCache.key(u.toString())
         // From the saved copy only, when asked: Home drawn instantly on open.
-        if (kotlin.coroutines.coroutineContext[CacheOnly.Key] != null) {
-            return SnapshotCache.read(key) ?: throw ServerError("not saved")
-        }
-        val body = call(Request.Builder().url(u).build())
-        if (SnapshotCache.keeps(path)) SnapshotCache.write(key, body)
-        return body
+        if (coroutineContext[CacheOnly.Key] != null) SnapshotCache.read(key) ?: throw ServerError("not saved")
+        else call(Request.Builder().url(u).build()).also { if (SnapshotCache.keeps(path, query)) SnapshotCache.write(key, it) }
     }
+
+    /** An answer read off the main thread as well as fetched there: a page of a library is hundreds of kilobytes. */
+    suspend fun json(path: String, query: Map<String, String?> = emptyMap()): JSONObject = withContext(Dispatchers.IO) { JSONObject(get(path, query)) }
+    suspend fun items(path: String, query: Map<String, String?> = emptyMap()): List<Item> = withContext(Dispatchers.IO) { parseItems(get(path, query)) }
 
     suspend fun post(path: String, body: JSONObject? = null, query: Map<String, String?> = emptyMap()): String {
         val content = (body?.toString() ?: "").toRequestBody("application/json".toMediaType())
@@ -70,25 +85,34 @@ class Server(val baseUrl: String, private val deviceId: String, var token: Strin
     suspend fun postText(path: String, text: String): String =
         call(Request.Builder().url(url(path)).post(text.toRequestBody("text/plain".toMediaType())).build())
 
-    internal suspend fun call(request: Request): String = withContext(Dispatchers.IO) {
-        http.newCall(request).execute().use { response ->
-            val text = response.body?.string() ?: ""
-            if (!response.isSuccessful) {
-                throw ServerError(
-                    when (response.code) {
-                        401 -> "Wrong user name or password, or signed out."
-                        403 -> "The server refused this device. Is it on the same home network?"
-                        else -> "The server answered ${response.code}."
-                    }
-                )
+    internal suspend fun call(request: Request, client: OkHttpClient = http): String = send(request, client) { it.string() }
+
+    /** A small file as it is: a subtitle need not be written in UTF-8. */
+    suspend fun bytes(url: String): ByteArray = send(Request.Builder().url(url).build(), http) { it.bytes() }
+
+    /** A read stops when what asked for it goes away; a change once asked for is always sent. */
+    private suspend fun <T> send(request: Request, client: OkHttpClient, read: (ResponseBody) -> T): T =
+        if (request.method != "GET") withContext(NonCancellable + Dispatchers.IO) { answer(client.newCall(request), read) }
+        else withContext(Dispatchers.IO) {
+            suspendCancellableCoroutine { waiting ->
+                val call = client.newCall(request)
+                waiting.invokeOnCancellation { call.cancel() }
+                waiting.resumeWith(runCatching { answer(call, read) })
             }
-            text
         }
+
+    private fun <T> answer(call: Call, read: (ResponseBody) -> T): T = call.execute().use { response ->
+        if (!response.isSuccessful) throw ServerError(when (response.code) {
+            401 -> "Wrong user name or password, or signed out."
+            403 -> "The server refused this device. Is it on the same home network?"
+            else -> "The server answered ${response.code}."
+        }, response.code)
+        read(response.body!!)
     }
 
     // MARK: sign-in
 
-    suspend fun publicInfo(): JSONObject = JSONObject(get("System/Info/Public"))
+    suspend fun publicInfo(): JSONObject = json("System/Info/Public")
 
     suspend fun signIn(user: String, password: String): Session {
         val reply = JSONObject(post("Users/AuthenticateByName", JSONObject().put("Username", user).put("Pw", password)))
@@ -101,57 +125,33 @@ class Server(val baseUrl: String, private val deviceId: String, var token: Strin
 
     // MARK: browsing
 
-    suspend fun views(userId: String) = parseItems(get("UserViews", mapOf("userId" to userId)))
+    suspend fun views(userId: String) = items("UserViews", mapOf("userId" to userId))
 
-    suspend fun resume(userId: String) = parseItems(
-        get("UserItems/Resume", mapOf("userId" to userId, "MediaTypes" to "Video", "Limit" to "24", "Fields" to FIELDS))
-    )
+    suspend fun resume(userId: String, limit: Int = 24) =
+        items("UserItems/Resume", mapOf("userId" to userId, "MediaTypes" to "Video", "Limit" to "$limit", "Fields" to FIELDS))
 
-    suspend fun nextUp(userId: String) = parseItems(
-        get("Shows/NextUp", mapOf("userId" to userId, "Limit" to "24", "Fields" to FIELDS))
-    )
+    /** The next episode of every show under way, or of [seriesId] alone. */
+    suspend fun nextUp(userId: String, seriesId: String? = null, limit: Int = 24) =
+        items("Shows/NextUp", mapOf("userId" to userId, "SeriesId" to seriesId, "Limit" to "$limit", "Fields" to FIELDS))
 
-    suspend fun latest(userId: String, parentId: String) = parseItems(
-        get("Items/Latest", mapOf("userId" to userId, "ParentId" to parentId, "Limit" to "24", "Fields" to FIELDS))
-    )
+    suspend fun latest(userId: String, parentId: String) =
+        items("Items/Latest", mapOf("userId" to userId, "ParentId" to parentId, "Limit" to "24", "Fields" to FIELDS))
 
-    suspend fun library(userId: String, parentId: String, start: Int, limit: Int, sortBy: String = "SortName",
-                        descending: Boolean = false, search: String? = null) = parseItems(
-        get(
-            "Items", mapOf(
-                "userId" to userId, "ParentId" to parentId, "Recursive" to "true",
-                "IncludeItemTypes" to "Movie,Series,Video,BoxSet", "SortBy" to sortBy,
-                "SortOrder" to if (descending) "Descending" else "Ascending",
-                "StartIndex" to "$start", "Limit" to "$limit", "Fields" to FIELDS,
-                "ExcludeExtras" to "true", "SearchTerm" to search,
-            )
-        )
-    )
+    suspend fun search(userId: String, term: String, limit: Int) = items("Items", mapOf(
+        "userId" to userId, "Recursive" to "true", "SearchTerm" to term, "Limit" to "$limit",
+        "IncludeItemTypes" to "Movie,Series,Episode,Video,MusicAlbum,Audio", "Fields" to FIELDS,
+    ))
 
-    suspend fun search(userId: String, term: String) = parseItems(
-        get(
-            "Items", mapOf(
-                "userId" to userId, "Recursive" to "true", "SearchTerm" to term, "Limit" to "40",
-                "IncludeItemTypes" to "Movie,Series,Episode,Video,MusicAlbum,Audio", "Fields" to FIELDS,
-            )
-        )
-    )
-
-    suspend fun item(userId: String, id: String) = parseItem(JSONObject(get("Users/$userId/Items/$id")))
+    suspend fun item(userId: String, id: String) = parseItem(json("Users/$userId/Items/$id"))
 
     suspend fun seasons(userId: String, seriesId: String) =
-        parseItems(get("Shows/$seriesId/Seasons", mapOf("userId" to userId)))
+        items("Shows/$seriesId/Seasons", mapOf("userId" to userId))
 
-    suspend fun episodes(userId: String, seriesId: String, seasonId: String?) = parseItems(
-        get("Shows/$seriesId/Episodes", mapOf("userId" to userId, "SeasonId" to seasonId, "Fields" to FIELDS))
-    )
+    suspend fun episodes(userId: String, seriesId: String, seasonId: String?) = items("Shows/$seriesId/Episodes", mapOf("userId" to userId, "SeasonId" to seasonId, "Fields" to FIELDS))
 
-    suspend fun children(userId: String, parentId: String) = parseItems(
-        get("Items", mapOf("userId" to userId, "ParentId" to parentId, "SortBy" to "SortName", "Fields" to FIELDS))
-    )
+    suspend fun children(userId: String, parentId: String) = items("Items", mapOf("userId" to userId, "ParentId" to parentId, "SortBy" to "SortName", "Fields" to FIELDS))
 
-    suspend fun segments(itemId: String): List<Segment> =
-        runCatching { parseSegments(get("MediaSegments/$itemId")) }.getOrDefault(emptyList())
+    suspend fun segments(itemId: String): List<Segment> = parseSegments(get("MediaSegments/$itemId"))
 
     suspend fun setPlayed(itemId: String, played: Boolean) {
         val request = Request.Builder().url(url("UserPlayedItems/$itemId"))
@@ -164,32 +164,30 @@ class Server(val baseUrl: String, private val deviceId: String, var token: Strin
     fun streamUrl(itemId: String, mediaSourceId: String?): String =
         url("Videos/$itemId/stream", mapOf("static" to "true", "MediaSourceId" to (mediaSourceId ?: itemId))).toString()
 
-    fun subtitleUrl(itemId: String, mediaSourceId: String?, index: Int, codec: String?): String {
-        val ext = when (codec?.lowercase()) { "subrip", "srt" -> "srt"; "ass", "ssa" -> "ass"; else -> codec ?: "srt" }
-        return url("Videos/$itemId/${mediaSourceId ?: itemId}/Subtitles/$index/Stream.$ext").toString()
-    }
+    fun subtitleUrl(item: Item, stream: MediaStream): String =
+        url("Videos/${item.id}/${item.mediaSourceId ?: item.id}/Subtitles/${stream.index}/Stream.${stream.extension}").toString()
 
-    /** Where a title was left, outside any playback session — the offline ledger's catch-up. */
+    /** Where a title was left, outside any playback session: the ledger catching up. */
     suspend fun reportStopped(itemId: String, positionTicks: Long): Boolean =
-        report("Sessions/Playing/Stopped", itemId, positionTicks, java.util.UUID.randomUUID().toString().replace("-", ""), false)
+        report("Sessions/Playing/Stopped", itemId, positionTicks, UUID.randomUUID().toString().replace("-", ""), false)
 
-    /** True when the server took it. */
-    suspend fun report(path: String, itemId: String, positionTicks: Long, sessionId: String, paused: Boolean): Boolean {
-        return runCatching {
-            post(
-                path, JSONObject()
-                    .put("ItemId", itemId).put("MediaSourceId", itemId)
-                    .put("PositionTicks", positionTicks).put("PlaySessionId", sessionId)
-                    .put("IsPaused", paused).put("CanSeek", true)
-            )
-        }.isSuccess
+    /** Tells the server where a title is. Throws when it was not taken. */
+    suspend fun tell(path: String, itemId: String, positionTicks: Long, sessionId: String, paused: Boolean) {
+        post(path, JSONObject()
+            .put("ItemId", itemId).put("MediaSourceId", itemId)
+            .put("PositionTicks", positionTicks).put("PlaySessionId", sessionId)
+            .put("IsPaused", paused).put("CanSeek", true))
     }
+
+    /** [tell], true when the server took it. */
+    suspend fun report(path: String, itemId: String, positionTicks: Long, sessionId: String, paused: Boolean): Boolean =
+        tryTo { tell(path, itemId, positionTicks, sessionId, paused) }.isSuccess
 
     /** An image URL; images need the token too, which the image loader adds. */
     fun imageUrl(itemId: String, kind: String, tag: String?, maxWidth: Int): String =
-        url("Items/$itemId/Images/$kind", mapOf("tag" to tag, "maxWidth" to "${app.lumiere.android.Device.artWidth(maxWidth)}",
+        url("Items/$itemId/Images/$kind", mapOf("tag" to tag, "maxWidth" to "${Device.artWidth(maxWidth)}",
             // The TV is looked at closely on a big picture: 90, where compression stops showing.
-            "quality" to when { app.lumiere.android.Flavor.tv -> "90"; app.lumiere.android.Device.lowMemory -> "80"; else -> "85" })).toString()
+            "quality" to when { Flavor.tv -> "90"; Device.lowMemory -> "80"; else -> "85" })).toString()
 
     companion object {
         const val FIELDS = "Overview,Genres,MediaSources,MediaStreams,Chapters,ParentId,DateCreated"
@@ -197,32 +195,35 @@ class Server(val baseUrl: String, private val deviceId: String, var token: Strin
 }
 
 /** Run Home's loads against the saved copies, not the network. See SnapshotCache. */
-// Its key is a separate object: an object cannot pass itself to its own
-// constructor (it is still null then), which failed Home on first load.
-object CacheOnly : kotlin.coroutines.AbstractCoroutineContextElement(CacheOnly.Key) {
-    object Key : kotlin.coroutines.CoroutineContext.Key<CacheOnly>
+// Its key is a separate object: an object is still null inside its own constructor, which failed Home on first load.
+object CacheOnly : AbstractCoroutineContextElement(CacheOnly.Key) {
+    object Key : CoroutineContext.Key<CacheOnly>
 }
 
 /**
- * The last answers Home was built from, kept on disk so the next open draws
- * Home at once — tvOS restores an app's last screen the same way — and then
- * refreshes it. Only Home's own questions, and only in the app's private
- * storage.
+ * The last answers Home was built from, kept in the app's private storage so the next open draws Home at once and
+ * then refreshes it. Only Home's own questions.
  */
 object SnapshotCache {
-    var dir: java.io.File? = null
+    var dir: File? = null
     private val kept = listOf("UserViews", "UserItems/Resume", "Shows/NextUp", "Items/Latest", "Lumiere/Private")
 
-    fun keeps(path: String) = path in kept
+    /** Not one show's next episode: a show's page asks for that, and each would be a file of its own. */
+    fun keeps(path: String, query: Map<String, String?>) = path in kept && query["SeriesId"] == null
 
-    fun key(url: String) = java.security.MessageDigest.getInstance("SHA-1").digest(url.toByteArray())
-        .joinToString("") { "%02x".format(it) }
+    fun key(url: String) = MessageDigest.getInstance("SHA-1").digest(url.toByteArray()).joinToString("") { "%02x".format(it) }
 
     fun read(key: String): String? = dir?.resolve(key)?.takeIf { it.exists() }?.readText()
 
+    /** Put in place whole: an answer cut short by the app closing would fail Home's first draw. */
     fun write(key: String, body: String) {
         if (body.length > 400_000) return
-        runCatching { dir?.mkdirs(); dir?.resolve(key)?.writeText(body) }
+        runCatching {
+            val to = dir?.also { it.mkdirs() } ?: return
+            val part = File.createTempFile(key, ".part", to)
+            part.writeText(body)
+            if (!part.renameTo(to.resolve(key))) part.delete()
+        }
     }
 
     fun clear() { dir?.deleteRecursively() }

@@ -33,14 +33,11 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.lumiere.android.ui.Palette
+import coil.Coil
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
 
-/**
- * The hero (spec §3–§4): the focused Row 0 card's backdrop held top right, its
- * words on the plain ground at the left. Shown only while focus is in Row 0;
- * leaving, it fades and rises 40 dp — alpha and translation only, never size.
- */
+/** The chosen card of the first row, large: its picture at the top right and its words at the left. It fades and rises as the remote leaves that row. */
 @Composable
 fun HeroLayer(item: BrowseItem?, visible: Boolean, rowZero: List<BrowseItem>?, focusedIndex: Int) {
     val shown by animateFloatAsState(if (visible) 1f else 0f, tween(300, easing = FastOutSlowInEasing), label = "hero")
@@ -49,14 +46,13 @@ fun HeroLayer(item: BrowseItem?, visible: Boolean, rowZero: List<BrowseItem>?, f
     BoxWithConstraints(Modifier.fillMaxSize().graphicsLayer { alpha = shown; translationY = -(1f - shown) * 40.dp.toPx() }) {
         val artW = with(density) { (maxWidth * 0.85f).roundToPx() }
         val artH = with(density) { (maxHeight * 0.8f).roundToPx() }
-        // The neighbours' backdrops fetched ahead (±2), decoded at the size they are shown (§3, §9).
+        // The pictures of the two cards either side, fetched ahead at the size they are shown.
         LaunchedEffect(focusedIndex, rowZero) {
             rowZero ?: return@LaunchedEffect
             for (d in listOf(1, -1, 2, -2)) rowZero.getOrNull(focusedIndex + d)?.backdrop?.let { url ->
-                coil.Coil.imageLoader(context).enqueue(ImageRequest.Builder(context).data(url).size(artW, artH).build())
+                Coil.imageLoader(context).enqueue(ImageRequest.Builder(context).data(url).size(artW, artH).build())
             }
         }
-        // Larger than the spec's 70 × 65 %, at the user's request: more picture, the words still on the left's ground.
         Box(Modifier.align(Alignment.TopEnd).fillMaxWidth(0.85f).fillMaxHeight(0.8f)) {
             Crossfade(item, animationSpec = tween(400), label = "backdrop") { it ->
                 when {
@@ -66,9 +62,8 @@ fun HeroLayer(item: BrowseItem?, visible: Boolean, rowZero: List<BrowseItem>?, f
                     else -> Placeholder(it, Modifier.fillMaxSize(), large = true)
                 }
             }
-            // Horizontal scrim: the ground colour to clear, over the first 60 % (§3).
+            // It fades into the ground at its left and its foot.
             Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(0f to Palette.canvas, 0.22f to Palette.canvas.copy(alpha = 0.6f), 0.5f to Color.Transparent)))
-            // Vertical scrim: clear to the ground colour over the bottom 35 % (§3).
             Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.7f to Color.Transparent, 1f to Palette.canvas)))
         }
         item?.let { h ->

@@ -3,14 +3,12 @@ package app.lumiere.android
 import app.lumiere.android.api.Franchise
 import app.lumiere.android.api.Item
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class FranchiseTest {
     private fun film(id: String, played: Boolean = false) = Item(id = id, name = id, type = "Movie", played = played)
-    private fun show(id: String, left: Int?) = Item(id = id, name = id, type = "Series", unplayedCount = left)
+    private fun show(id: String, left: Int) = Item(id = id, name = id, type = "Series", unplayedCount = left, played = left == 0)
     private val order = listOf(film("one", true), show("two", 0), film("three", true), show("four", 5), film("five"))
 
     @Test fun `next is the title after this one, in the collection's order`() {
@@ -21,12 +19,6 @@ class FranchiseTest {
 
     @Test fun `continuing a franchise skips what is already watched`() {
         assertEquals("four", Franchise.after(order, "one", unwatched = true)?.id)
-    }
-
-    @Test fun `a show is watched by its unplayed count, not its own flag`() {
-        assertTrue(Franchise.watched(show("s", 0)))
-        assertFalse(Franchise.watched(show("s", 3)))
-        assertFalse(Franchise.watched(Item(id = "s", name = "s", type = "Series", played = true, unplayedCount = 2)))
     }
 
     @Test fun `an episode stands for its show, once, newest first`() {

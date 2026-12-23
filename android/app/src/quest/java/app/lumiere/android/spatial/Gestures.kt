@@ -4,10 +4,8 @@ import android.view.KeyEvent
 import com.meta.spatial.runtime.MicrogestureBits
 
 /**
- * Hands without controllers: the Quest's microgestures, a thumb against the
- * side of the index finger, as the remote. A tap is OK, or play and pause in
- * a film; swipes left and right are the remote's left and right (skipping in
- * a film); forward and back are up and down.
+ * Hands without controllers: a thumb against the side of the index finger as the remote. A tap is play and pause, or
+ * chooses while the player asks something. Swipes left and right skip; forward and back are up and down.
  */
 object Gestures {
     private val TAP = MicrogestureBits.LeftMicrogestureTapThumb or MicrogestureBits.RightMicrogestureTapThumb
@@ -16,8 +14,8 @@ object Gestures {
     private val FORWARD = MicrogestureBits.LeftMicrogestureSwipeForward or MicrogestureBits.RightMicrogestureSwipeForward
     private val BACK = MicrogestureBits.LeftMicrogestureSwipeBack or MicrogestureBits.RightMicrogestureSwipeBack
 
-    fun keysFor(gesture: Int, inPlayer: Boolean): List<Int> = buildList {
-        if (gesture and TAP != 0) add(if (inPlayer) KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE else KeyEvent.KEYCODE_DPAD_CENTER)
+    fun keysFor(gesture: Int, asking: Boolean): List<Int> = buildList {
+        if (gesture and TAP != 0) add(if (asking) KeyEvent.KEYCODE_DPAD_CENTER else KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE)
         if (gesture and LEFT != 0) add(KeyEvent.KEYCODE_DPAD_LEFT)
         if (gesture and RIGHT != 0) add(KeyEvent.KEYCODE_DPAD_RIGHT)
         if (gesture and FORWARD != 0) add(KeyEvent.KEYCODE_DPAD_UP)
@@ -25,8 +23,8 @@ object Gestures {
     }
 
     /**
-     * Whether a thumb's gesture reaches the player: in a film, the first one only brings the
-     * faded bar up (a stray tap used to pause the film as it woke the bar).
+     * Whether a gesture reaches the player. While the bar is faded it only brings the bar, so a stray tap doesn't
+     * pause the film; from a hand that is [carrying] something it isn't meant at all.
      */
-    fun delivers(inFilm: Boolean, barUp: Boolean): Boolean = !inFilm || barUp
+    fun delivers(barUp: Boolean, asking: Boolean, carrying: Boolean): Boolean = !carrying && (barUp || asking)
 }

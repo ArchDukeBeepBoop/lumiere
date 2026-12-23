@@ -1,5 +1,6 @@
 package app.lumiere.android
 
+import app.lumiere.android.ui.CardGlass
 import app.lumiere.android.ui.GlowOrder
 import org.junit.Assert.assertEquals
 import org.junit.Test
@@ -18,9 +19,9 @@ class GlowOrderTest {
 }
 
 class CardGlassTest {
-    private val g = app.lumiere.android.ui.CardGlass
+    private val g = CardGlass
 
-    /** regression: the Quest's poster light was a faint 20 % wash — the Mac's reflective glass wasn't there. */
+    /** regression: the Quest's poster light was a faint 20 % wash, without the Mac's reflective glass. */
     @Test fun `regression - the glass is brighter than the old wash, and the spot follows the pointer`() {
         org.junit.Assert.assertTrue(g.SPOT > 0.2f)
         assertEquals(Pair(1f, 0f), g.spot(1f, -1f))

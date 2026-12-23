@@ -7,20 +7,26 @@ import android.hardware.biometrics.BiometricManager
 import android.hardware.biometrics.BiometricPrompt
 import android.os.Build
 import android.os.CancellationSignal
+import androidx.annotation.RequiresApi
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.ui.platform.LocalContext
 
 /**
- * Opening the private room: the phone's own lock — fingerprint, face or the
- * screen PIN — as the Mac asks for Touch ID or its password. Like the Mac's,
- * this keeps the libraries out of sight on a screen other people can see; it
- * is not encryption, and says so in Settings.
+ * The private room's door: the device's own lock, by finger, face or its PIN. It keeps the libraries off a screen that other
+ * people can see. It is not encryption, and Settings says so.
  */
 object Room {
     const val CONFIRM_REQUEST = 7401
     private var pending: ((Boolean) -> Unit)? = null
 
+    private fun keyguard(context: Context) = context.getSystemService(Context.KEYGUARD_SERVICE) as KeyguardManager
+
+    /** Whether the device has a lock to ask for. A projector has none. */
+    fun hasLock(context: Context): Boolean = keyguard(context).isDeviceSecure
+
     fun unlock(activity: Activity, onResult: (Boolean) -> Unit) {
-        val keyguard = activity.getSystemService(Context.KEYGUARD_SERVICE) as KeyguardManager
-        // A phone with no lock at all has nothing to ask for.
+        val keyguard = keyguard(activity)
         if (!keyguard.isDeviceSecure) return onResult(true)
         when {
             Build.VERSION.SDK_INT >= 30 -> prompt(activity, onResult) {
@@ -28,7 +34,7 @@ object Room {
                     BiometricManager.Authenticators.BIOMETRIC_WEAK or BiometricManager.Authenticators.DEVICE_CREDENTIAL
                 )
             }
-            Build.VERSION.SDK_INT >= 28 -> prompt(activity, onResult) {
+            Build.VERSION.SDK_INT == 29 -> prompt(activity, onResult) {
                 @Suppress("DEPRECATION") setDeviceCredentialAllowed(true)
             }
             else -> {
@@ -41,14 +47,14 @@ object Room {
         }
     }
 
-    /** From the activity's onActivityResult, for the pre-Android 9 path. */
+    /** From the activity's onActivityResult, where Android is older than 10. */
     fun confirmed(ok: Boolean) {
         pending?.invoke(ok)
         pending = null
     }
 
+    @RequiresApi(29)
     private fun prompt(activity: Activity, onResult: (Boolean) -> Unit, allow: BiometricPrompt.Builder.() -> Unit) {
-        if (Build.VERSION.SDK_INT < 28) return
         val prompt = BiometricPrompt.Builder(activity)
             .setTitle("Private room")
             .setSubtitle("Unlock to show your private libraries")
@@ -60,4 +66,26 @@ object Room {
                 override fun onAuthenticationError(code: Int, message: CharSequence) = onResult(false)
             })
     }
+}
+
+/** What the room's door asks with on this device. */
+@Composable
+fun roomDoor(p: Prefs): String {
+    val context = LocalContext.current
+    return doorInWords(remember { Room.hasLock(context) }, p.devicePin.isNotEmpty())
+}
+
+/** With neither, the room opens to anybody whatever the switch says, so the line beside the switch does say it. */
+internal fun doorInWords(hasLock: Boolean, hasPin: Boolean): String = when {
+    hasLock -> "With this device's own lock."
+    hasPin -> "With the PIN you set for this device."
+    else -> "This device has no lock and no PIN is set, so it opens without asking."
+}
+
+/** Into the private room, past the device's lock or the app's own PIN, or out of it. */
+fun AppState.toggleRoom(activity: Activity) = when {
+    roomOpen -> closeRoom()
+    !settings.roomRequiresUnlock -> openRoom()
+    settings.devicePin.isNotEmpty() && !Room.hasLock(activity) -> guarded { openRoom() }
+    else -> Room.unlock(activity) { ok -> if (ok) openRoom() }
 }

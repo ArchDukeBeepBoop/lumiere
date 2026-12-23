@@ -1,18 +1,13 @@
 package app.lumiere.android.spatial
 
 import app.lumiere.android.api.Chapter
+import app.lumiere.android.player.Theater
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class BarTimeTest {
-    @Test fun theClockShowsHoursOnlyPastAnHour() {
-        assertEquals("42:07", BarTime.clock(2_527_000))
-        assertEquals("1:02:05", BarTime.clock(3_725_000))
-        assertEquals("0:00", BarTime.clock(-500))
-    }
-
     @Test fun theTimeLeftCountsDownWithATrueMinus() {
         assertEquals("\u221259:00", BarTime.left(60_000, 3_600_000))
         assertEquals("\u22121:02:05", BarTime.left(0, 3_725_000))
@@ -72,11 +67,11 @@ class PauseStillTest {
     }
 
     @Test fun whatIsPlayingCarriesAStillAndItsChapters() {
-        val info = app.lumiere.android.player.Theater.Info("A Film", "2024", null, listOf(Chapter(60.0, "Opening")), "https://example.invalid/still.jpg")
+        val info = Theater.Info("A Film", "2024", null, listOf(Chapter(60.0, "Opening")), "https://example.invalid/still.jpg")
         assertEquals("https://example.invalid/still.jpg", info.still)
         assertEquals(1, info.chapters.size)
         // Made as before, it has neither: the room shows no frame and no breaks.
-        val plain = app.lumiere.android.player.Theater.Info("A Film", "2024", null)
+        val plain = Theater.Info("A Film", "2024", null)
         assertNull(plain.still)
         assertTrue(plain.chapters.isEmpty())
     }

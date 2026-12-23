@@ -1,78 +1,46 @@
 package app.lumiere.android.api
 
+import java.util.Locale
 import org.json.JSONObject
 
 /** One line of lyrics; [start] in seconds when they are synced. */
 data class LyricLine(val text: String, val start: Double?)
 
-/** Music, lyrics, favourites and editing — the Mac app's routes, the same shapes. */
-
 suspend fun Server.albums(userId: String, libraryId: String, start: Int, limit: Int, sortBy: String = "SortName",
-                          descending: Boolean = false, artistId: String? = null, genre: String? = null) = parseItems(
-    get("Items", mapOf(
-        "userId" to userId, "ParentId" to if (artistId == null) libraryId else null, "Recursive" to "true",
-        "IncludeItemTypes" to "MusicAlbum", "SortBy" to sortBy, "ArtistIds" to artistId, "Genres" to genre,
-        "SortOrder" to if (descending) "Descending" else "Ascending",
-        "StartIndex" to "$start", "Limit" to "$limit",
-    ))
-)
+                          descending: Boolean = false, artistId: String? = null, genre: String? = null) = items("Items", mapOf(
+    "userId" to userId, "ParentId" to if (artistId == null) libraryId else null, "Recursive" to "true",
+    "IncludeItemTypes" to "MusicAlbum", "SortBy" to sortBy, "ArtistIds" to artistId, "Genres" to genre,
+    "SortOrder" to if (descending) "Descending" else "Ascending", "StartIndex" to "$start", "Limit" to "$limit",
+))
 
-suspend fun Server.artists(userId: String, libraryId: String, start: Int, limit: Int) = parseItems(
-    get("Artists/AlbumArtists", mapOf(
-        "userId" to userId, "ParentId" to libraryId, "StartIndex" to "$start", "Limit" to "$limit",
-        "SortBy" to "SortName",
-    ))
-)
+suspend fun Server.artists(userId: String, libraryId: String, start: Int, limit: Int) = items("Artists/AlbumArtists", mapOf(
+    "userId" to userId, "ParentId" to libraryId, "StartIndex" to "$start", "Limit" to "$limit", "SortBy" to "SortName",
+))
 
-/**
- * A music library's artists, most played first and then by how much of each it holds —
- * the Mac's Top 10 Artists. Empty from a server without the route. An artist with no
- * photo carries their newest album's id in [Item.albumId].
- */
-suspend fun Server.topArtists(libraryId: String, limit: Int = 10): List<Item> = runCatching {
-    parseItems(get("Lumiere/Music/TopArtists", mapOf("ParentId" to libraryId, "Limit" to "$limit")))
-}.getOrDefault(emptyList())
+/** The ten artists most played, then most held. One with no photo carries their newest album's id in [Item.albumId]. */
+suspend fun Server.topArtists(libraryId: String): List<Item> =
+    ifThere { items("Lumiere/Music/TopArtists", mapOf("ParentId" to libraryId, "Limit" to "10")) }.orEmpty()
 
 /** A music library's genres; each carries one of its albums in [Item.albumId], for its card. */
-suspend fun Server.musicGenres(userId: String, libraryId: String): List<Item> = parseItems(
-    get("MusicGenres", mapOf("userId" to userId, "ParentId" to libraryId, "Limit" to "500"))
-)
+suspend fun Server.musicGenres(userId: String, libraryId: String) =
+    items("MusicGenres", mapOf("userId" to userId, "ParentId" to libraryId, "Limit" to "500"))
 
 /** Tracks in a library, an album or by an artist, in the order asked for. */
 suspend fun Server.tracks(userId: String, parentId: String?, start: Int, limit: Int, sortBy: List<String>,
-                          descending: Boolean = false, artistId: String? = null) = parseItems(
-    get("Items", mapOf(
-        "userId" to userId, "ParentId" to parentId, "Recursive" to "true", "IncludeItemTypes" to "Audio",
-        "SortBy" to sortBy.joinToString(","), "SortOrder" to if (descending) "Descending" else "Ascending",
-        "StartIndex" to "$start", "Limit" to "$limit", "ArtistIds" to artistId,
-    ))
-)
+                          descending: Boolean = false, artistId: String? = null) = items("Items", mapOf(
+    "userId" to userId, "ParentId" to parentId, "Recursive" to "true", "IncludeItemTypes" to "Audio",
+    "SortBy" to sortBy.joinToString(","), "SortOrder" to if (descending) "Descending" else "Ascending",
+    "StartIndex" to "$start", "Limit" to "$limit", "ArtistIds" to artistId,
+))
 
 fun Server.audioUrl(itemId: String): String =
     url("Audio/$itemId/universal", mapOf("static" to "true", "MediaSourceId" to itemId)).toString()
 
-suspend fun Server.lyrics(itemId: String): List<LyricLine>? = runCatching {
-    parseLyrics(get("Audio/$itemId/Lyrics"))
-}.getOrNull()
+/** A track's lyrics, or null when it has none. */
+suspend fun Server.lyrics(itemId: String): List<LyricLine>? = ifThere { parseLyrics(get("Audio/$itemId/Lyrics")) }
 
 /** Saved beside the track, as the Mac app's Edit Track does. */
-suspend fun Server.saveLyrics(itemId: String, text: String) {
-    postText("Audio/$itemId/Lyrics", text)
-}
-
-suspend fun Server.setFavorite(itemId: String, favorite: Boolean) {
-    if (favorite) post("UserFavoriteItems/$itemId") else delete("UserFavoriteItems/$itemId")
-}
-
-/**
- * Jellyfin's edit contract: the whole item, posted back with the edited keys
- * changed. Read fresh first so nothing the screen never loaded is wiped.
- */
-suspend fun Server.editItem(userId: String, itemId: String, edits: Map<String, Any?>) {
-    val whole = JSONObject(get("Users/$userId/Items/$itemId"))
-    edits.forEach { (k, v) -> whole.put(k, v ?: JSONObject.NULL) }
-    post("Items/$itemId", whole)
-}
+suspend fun Server.saveLyrics(itemId: String, text: String) { postText("Audio/$itemId/Lyrics", text) }
 
 /** Jellyfin's lyrics shape: timed lines, or one string of plain text. */
 fun parseLyrics(body: String): List<LyricLine>? {
@@ -100,14 +68,5 @@ fun currentLyric(lines: List<LyricLine>, position: Double): Int? {
 fun toLrc(lines: List<LyricLine>): String = lines.joinToString("\n") { line ->
     val start = line.start ?: return@joinToString line.text
     val minutes = (start / 60).toInt()
-    "[%02d:%05.2f]%s".format(java.util.Locale.ROOT, minutes, start - minutes * 60, line.text)
-}
-
-/** The item exactly as the server sends it, for a download's offline copy. */
-suspend fun Server.itemJson(userId: String, id: String): JSONObject = JSONObject(get("Users/$userId/Items/$id"))
-
-/** The Mac's private libraries, kept on the server. */
-suspend fun Server.privateLibraries(): Set<String> {
-    val a = JSONObject(get("Lumiere/Private")).optJSONArray("Libraries") ?: return emptySet()
-    return (0 until a.length()).map { a.optString(it) }.filter { it.isNotEmpty() }.toSet()
+    "[%02d:%05.2f]%s".format(Locale.ROOT, minutes, start - minutes * 60, line.text)
 }

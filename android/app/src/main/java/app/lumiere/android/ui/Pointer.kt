@@ -10,15 +10,10 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.pointerInput
+import app.lumiere.android.Flavor
 
-/**
- * The Quest's window has the TV's layout and a pointer. Compose for TV's
- * buttons, chips, pills, surfaces and drawer items answer only a remote's
- * OK — they have no pointer input at all — so a pinch or a trigger on them
- * did nothing, Sign In first. These hear the pointer for them on a Quest
- * and add nothing on the TV (no pointer) or the phone (its own buttons).
- */
-private val pointerAware get() = app.lumiere.android.Flavor.quest
+// The controls of Compose for TV hear only a remote. In the headset they are pointed at, and these hear that for them. On a TV and a phone they do nothing.
+private val pointerAware get() = Flavor.quest
 
 /** A pinch or trigger on this clicks it. */
 @Composable
@@ -28,10 +23,7 @@ fun Modifier.pointerTap(enabled: Boolean = true, onClick: () -> Unit): Modifier 
     return pointerInput(Unit) { detectTapGestures(onTap = { latest() }) }
 }
 
-/**
- * Pointing at this focuses it, as the remote would, so it lights before it's
- * pinched — Horizon OS asks every control to show a hover state.
- */
+/** Pointing at this gives it the remote's focus, so that it lights before it is pinched. */
 @Composable
 fun Modifier.hoverFocuses(): Modifier {
     if (!pointerAware) return this
@@ -46,7 +38,7 @@ fun Modifier.hoverFocuses(): Modifier {
     }
 }
 
-/** Both: lights when pointed at, clicks when pinched. */
+/** For every control of Compose for TV's: lit when pointed at, clicked when pinched, and come back to with its page. */
 @Composable
 fun Modifier.pointable(enabled: Boolean = true, onClick: () -> Unit): Modifier =
-    pointerTap(enabled, onClick).hoverFocuses()
+    pointerTap(enabled, onClick).hoverFocuses().keepsPlace()

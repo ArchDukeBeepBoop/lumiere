@@ -78,7 +78,7 @@ Nothing in this plan is built yet. It goes in the order of section 5, one shippa
 ## 3. Player (industry practice: Apple TV, Netflix, Plex, Infuse)
 
 ### 3.1 What exists
-- **Transport and scrubbing:** a tvOS transport bar (title above it, white bar, time left), a trickplay strip and chapter marks.
+- **Transport and scrubbing:** a tvOS transport bar (title above it, white bar, time left) and chapter marks.
 - **Panels:** the info panel with tabs (Info, Chapters, Audio and Subtitles, Episodes, Speed and Picture), the tvOS playback menu with ticks, and Audio and Subtitles with Find and Fix Timing.
 - **Episodes and endings:** skip intro and credits, the Up Next card, the credits shrink, "Still watching?" and the sleep timer.
 - **Sound and picture:** per-show track memory, per-show subtitle size and fit, night sound and dialogue boost.
@@ -95,7 +95,7 @@ Nothing in this plan is built yet. It goes in the order of section 5, one shippa
 4. **Seeking:**
    - A single Left or Right press jumps 10 s and shows a "−10" or "+10" bubble.
    - Holding steps 10, 30 and 60 s and accelerates (the hold already exists; the tap bubble and the step labels are added).
-   - While scrubbing, the trickplay strip and the time at the thumb stay visible.
+   - While scrubbing, the time and the chapter at the thumb stay visible.
 5. **"Ends at 10:42 PM"** under the time left, as Apple shows it.
 6. **Auto-hide:** the controls hide after 4 s while playing and stay while paused. Any key brings them back without acting, except Play/Pause and Left/Right.
 7. **Play/Pause feedback:** a large ▶ or ❚❚ glyph flashes in the centre for 0.5 s. When paused, a dimmed frame shows the title, the episode and the clock (tvOS pause screen).
@@ -120,7 +120,6 @@ Nothing in this plan is built yet. It goes in the order of section 5, one shippa
 18. **Decoder failure:** fall back automatically to the Mac's conversion (audio already does this; extend it to video for HEVC 10-bit failures seen in the logs).
 19. **Memory:**
     - Clear the image cache on entry (kept).
-    - Hold one trickplay sheet in memory at a time.
     - Tune the buffer by link (kept).
 20. **Reporting:** progress every 10 s (kept), and a final report on every exit path, including a crash.
 

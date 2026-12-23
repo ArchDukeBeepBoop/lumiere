@@ -4,16 +4,17 @@ import android.content.ContentValues
 import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
+import app.lumiere.android.OnePerApp
 import app.lumiere.android.api.Item
+import app.lumiere.android.api.LibraryOrder
+import app.lumiere.android.api.LibraryQuery
+import app.lumiere.android.api.isWatched
 import app.lumiere.android.api.parseItem
 import org.json.JSONObject
 
 /**
- * The phone's own copy of the video libraries: every item as the server sent
- * it, plus the few columns the grid sorts and filters on. Filled once, then
- * kept current by [CacheSync] from the server's change feed — the Mac's
- * arrangement, on the phone. Grids open from it at once, and everything
- * browses with no server in reach.
+ * The device's own copy of the video libraries: every item as the server sent it, and the columns the grid sorts and
+ * filters on. [CacheSync] keeps it current. Grids open from it at once, and everything browses with no server in reach.
  */
 class LibraryCache(context: Context) : SQLiteOpenHelper(context, "library-cache.db", null, 1) {
 
@@ -55,7 +56,7 @@ class LibraryCache(context: Context) : SQLiteOpenHelper(context, "library-cache.
                     put("date_created", o.optString("DateCreated"))
                     put("year", if (o.has("ProductionYear") && !o.isNull("ProductionYear")) o.optInt("ProductionYear") else null)
                     put("last_played", user?.optString("LastPlayedDate")?.ifEmpty { null })
-                    put("played", if (user?.optBoolean("Played") == true) 1 else 0)
+                    put("played", if (isWatched(o)) 1 else 0)
                     put("favorite", if (user?.optBoolean("IsFavorite") == true) 1 else 0)
                     put("position", user?.optLong("PlaybackPositionTicks") ?: 0L)
                     put("extra", if (o.has("ExtraType") && !o.isNull("ExtraType")) 1 else 0)
@@ -86,47 +87,22 @@ class LibraryCache(context: Context) : SQLiteOpenHelper(context, "library-cache.
 
     fun clearLibrary(libraryId: String) = writableDatabase.delete("item", "library_id = ?", arrayOf(libraryId))
 
-    fun count(libraryId: String): Int = readableDatabase.rawQuery(
-        "SELECT count(*) FROM item WHERE library_id = ?", arrayOf(libraryId)).use { it.moveToFirst(); it.getInt(0) }
-
     fun get(id: String): Item? = readableDatabase.rawQuery("SELECT json FROM item WHERE id = ?", arrayOf(id))
         .use { if (it.moveToFirst()) parseItem(JSONObject(it.getString(0))) else null }
 
-    /**
-     * A page of a library's grid, with the grid's own sorts and filters, so
-     * the screen reads the same whether the answer came from here or the server.
-     */
-    fun page(
-        libraryId: String?, start: Int, limit: Int, sortBy: String, descending: Boolean,
-        types: List<String>, genre: String? = null, unwatched: Boolean = false, favourites: Boolean = false,
-        from: String? = null, search: String? = null,
-    ): List<Item> {
-        val where = mutableListOf("extra = 0", "type IN (${types.joinToString(",") { "?" }})")
-        val args = types.toMutableList()
-        libraryId?.let { where += "library_id = ?"; args += it }
-        genre?.let { where += "genres LIKE ?"; args += "%|$it|%" }
-        if (unwatched) where += "played = 0"
-        if (favourites) where += "favorite = 1"
-        from?.let { where += "sort_name >= ?"; args += it.lowercase() }
-        search?.takeIf { it.isNotBlank() }?.let { where += "name LIKE ?"; args += "%$it%" }
-        val column = when (sortBy) {
-            "DateCreated" -> "date_created"
-            "ProductionYear" -> "year"
-            "DatePlayed" -> "last_played"
-            else -> "sort_name"
-        }
-        val order = "$column ${if (descending) "DESC" else "ASC"}, sort_name, id"
-        return readableDatabase.rawQuery(
-            "SELECT json FROM item WHERE ${where.joinToString(" AND ")} ORDER BY $order LIMIT $limit OFFSET $start",
-            args.toTypedArray(),
-        ).use { c -> buildList { while (c.moveToNext()) add(parseItem(JSONObject(c.getString(0)))) } }
+    /** A page of a library's grid, as the Mac would answer [q]; nothing for an order this copy cannot make. */
+    fun page(libraryId: String, start: Int, count: Int, q: LibraryQuery): List<Item> {
+        val (where, args) = conditions(libraryId, q)
+        val order = column(q.sorted) ?: return emptyList()
+        return rows("SELECT json FROM item WHERE $where ORDER BY $order ${if (q.sorted.descending) "DESC" else "ASC"}, sort_name, id " +
+            "LIMIT $count OFFSET $start", *args.toTypedArray())
     }
 
     /** A show's seasons, in order. */
     fun seasons(seriesId: String): List<Item> = rows(
         "SELECT json FROM item WHERE series_id = ? AND type = 'Season' ORDER BY episode, sort_name", seriesId)
 
-    /** A show's episodes — one season's, or all — in order. */
+    /** A show's episodes in order, all of them or one season's. */
     fun episodes(seriesId: String, seasonId: String?): List<Item> =
         if (seasonId == null) rows("SELECT json FROM item WHERE series_id = ? AND type = 'Episode' AND extra = 0 " +
             "ORDER BY season, episode, sort_name", seriesId)
@@ -140,8 +116,31 @@ class LibraryCache(context: Context) : SQLiteOpenHelper(context, "library-cache.
     private fun rows(sql: String, vararg args: String): List<Item> = readableDatabase.rawQuery(sql, args)
         .use { c -> buildList { while (c.moveToNext()) add(parseItem(JSONObject(c.getString(0)))) } }
 
-    /** Continue Watching from the copy: started, not finished, most recent first. */
-    fun resume(limit: Int = 24): List<Item> = readableDatabase.rawQuery(
-        "SELECT json FROM item WHERE position > 0 AND played = 0 AND extra = 0 ORDER BY last_played DESC LIMIT $limit", null,
-    ).use { c -> buildList { while (c.moveToNext()) add(parseItem(JSONObject(c.getString(0)))) } }
+    /** Everything out of it: signed out, or another server. */
+    fun clear() {
+        writableDatabase.delete("item", null, null)
+        writableDatabase.delete("meta", null, null)
+    }
+
+    companion object : OnePerApp<LibraryCache>({ LibraryCache(it) }) {
+        /** The column an order is kept in. The copy has no ratings. */
+        internal fun column(order: LibraryOrder): String? = when (order) {
+            LibraryOrder.Title -> "sort_name"
+            LibraryOrder.Added -> "date_created"
+            LibraryOrder.Released -> "year"
+            LibraryOrder.Watched -> "last_played"
+            LibraryOrder.Rated -> null
+        }
+
+        internal fun conditions(libraryId: String, q: LibraryQuery): Pair<String, List<String>> {
+            val where = mutableListOf("extra = 0", "type IN ('Movie', 'Series', 'Video', 'BoxSet')", "library_id = ?")
+            val args = mutableListOf(libraryId)
+            q.genre?.let { where += "genres LIKE ?"; args += "%|$it|%" }
+            if (q.unwatched) where += "played = 0"
+            if (q.starred) where += "favorite = 1"
+            q.from?.let { where += "sort_name >= ?"; args += it.lowercase() }
+            if (q.named.isNotBlank()) { where += "name LIKE ?"; args += "%${q.named}%" }
+            return where.joinToString(" AND ") to args
+        }
+    }
 }

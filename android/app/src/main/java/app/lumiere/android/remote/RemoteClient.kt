@@ -3,30 +3,31 @@ package app.lumiere.android.remote
 import android.content.Context
 import android.net.nsd.NsdManager
 import android.net.nsd.NsdServiceInfo
+import android.os.Build
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import app.lumiere.android.SavedSession
+import app.lumiere.android.api.tryTo
+import java.io.PrintWriter
+import java.net.InetSocketAddress
+import java.net.Socket
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
-import java.io.BufferedReader
-import java.io.InputStreamReader
-import java.io.PrintWriter
-import java.net.InetSocketAddress
-import java.net.Socket
 
 /** A TV found on the Wi-Fi. */
 data class FoundTv(val name: String, val host: String, val port: Int)
 
 /**
- * The phone's end of the remote: finds Lumiere TVs on the Wi-Fi, pairs once
- * with the code the TV shows, then keeps one connection open while the
- * remote is in use. See [Remote] for the messages.
+ * The phone's end of the remote: finds the TVs on the Wi-Fi, pairs once with the code the TV shows, then keeps one
+ * connection open while the remote is in use. See [Remote] for what is said.
  */
 object RemoteClient {
     enum class Status { Idle, Connecting, NeedsCode, Connected, Failed }
@@ -42,146 +43,156 @@ object RemoteClient {
         private set
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private var socket: Socket? = null
-    private var out: PrintWriter? = null
-    private var reader: Job? = null
+    /** What is typed or pressed is sent in the order it was. */
+    private val inOrder = Dispatchers.IO.limitedParallelism(1)
+
+    private class Line(val socket: Socket, val out: PrintWriter)
+    private var line: Line? = null
+    private var talk: Job? = null
     private var discovery: NsdManager.DiscoveryListener? = null
 
-    private fun prefs(context: Context) = context.getSharedPreferences("lumiere.remote", Context.MODE_PRIVATE)
+    /** "Play on TV", asked before there was a TV to ask: the message, and when it goes stale. */
+    private var waiting: Pair<JSONObject, Long>? = null
 
-    /** The TV this phone last used, to connect to by itself. */
-    fun lastTv(context: Context): String? = prefs(context).getString("last", null)
+    private fun kept(context: Context) = context.getSharedPreferences("lumiere.remote", Context.MODE_PRIVATE)
+
+    /** The TV this phone last used, which it connects to by itself. */
+    fun lastTv(context: Context): String? = kept(context).getString("last", null)
 
     fun discover(context: Context) {
         if (discovery != null) return
-        val nsd = context.getSystemService(Context.NSD_SERVICE) as NsdManager
+        val nsd = context.getSystemService(NsdManager::class.java)
         val listener = object : NsdManager.DiscoveryListener {
-            override fun onServiceFound(info: NsdServiceInfo) {
-                @Suppress("DEPRECATION")
-                nsd.resolveService(info, object : NsdManager.ResolveListener {
-                    override fun onServiceResolved(r: NsdServiceInfo) {
-                        // TVs alone: anything else answering (an older copy on a headset) is passed over.
-                        if (r.attributes["kind"]?.let { String(it) } != "tv") return
-                        val host = r.host?.hostAddress ?: return
-                        val tv = FoundTv(r.serviceName, host, r.port)
-                        scope.launch(Dispatchers.Main) {
-                            found.removeAll { it.name == tv.name }
-                            found += tv
-                            if (status == Status.Idle && tv.name == lastTv(context)) connect(context, tv)
-                        }
-                    }
-                    override fun onResolveFailed(info: NsdServiceInfo, error: Int) {}
-                })
-            }
-            override fun onServiceLost(info: NsdServiceInfo) {
-                scope.launch(Dispatchers.Main) { found.removeAll { it.name == info.serviceName } }
-            }
-            override fun onDiscoveryStarted(type: String) {}
-            override fun onDiscoveryStopped(type: String) {}
+            override fun onServiceFound(info: NsdServiceInfo) = resolve(context, nsd, info)
+            override fun onServiceLost(info: NsdServiceInfo) { scope.launch(Dispatchers.Main) { found.removeAll { it.name == info.serviceName } } }
+            override fun onDiscoveryStarted(type: String) = Unit
+            override fun onDiscoveryStopped(type: String) = Unit
             override fun onStartDiscoveryFailed(type: String, error: Int) { discovery = null }
-            override fun onStopDiscoveryFailed(type: String, error: Int) {}
+            override fun onStopDiscoveryFailed(type: String, error: Int) = Unit
         }
         discovery = listener
-        runCatching { nsd.discoverServices(Remote.SERVICE_TYPE, NsdManager.PROTOCOL_DNS_SD, listener) }
-            .onFailure { discovery = null }
+        tryTo { nsd.discoverServices(Remote.SERVICE_TYPE, NsdManager.PROTOCOL_DNS_SD, listener) }.onFailure { discovery = null }
     }
 
-    fun stopDiscovery(context: Context) {
-        val l = discovery ?: return
+    private fun resolve(context: Context, nsd: NsdManager, info: NsdServiceInfo, tries: Int = 10) {
+        @Suppress("DEPRECATION")
+        nsd.resolveService(info, object : NsdManager.ResolveListener {
+            @Suppress("DEPRECATION")
+            override fun onServiceResolved(it: NsdServiceInfo) {
+                // TVs alone: an older copy of Lumiere on a headset answers too.
+                if (it.attributes["kind"]?.let { kind -> String(kind) } != "tv") return
+                val tv = FoundTv(it.serviceName, it.host?.hostAddress ?: return, it.port)
+                scope.launch(Dispatchers.Main) {
+                    found.removeAll { other -> other.name == tv.name }
+                    found += tv
+                    if (status == Status.Idle && tv.name == lastTv(context)) connect(context, tv)
+                }
+            }
+
+            override fun onResolveFailed(info: NsdServiceInfo, error: Int) {
+                // Before Android 14 only one is looked up at a time, so a second TV waits its turn.
+                if (error == NsdManager.FAILURE_ALREADY_ACTIVE && tries > 0) scope.launch { delay(500); resolve(context, nsd, info, tries - 1) }
+            }
+        })
+    }
+
+    /** The remote is out of sight: the TV is let go, and found again on the way back. Held, it would wake the phone every second of a film. */
+    fun leave(context: Context) {
+        hangUp()
+        status = Status.Idle
+        state = TvState()
+        val listener = discovery ?: return
         discovery = null
-        runCatching { (context.getSystemService(Context.NSD_SERVICE) as NsdManager).stopServiceDiscovery(l) }
+        tryTo { context.getSystemService(NsdManager::class.java).stopServiceDiscovery(listener) }
     }
 
-    /** Opens the connection; asks for the TV's code when this phone has not paired with it. */
+    /** Opens the connection. A phone that has not paired with [to] says nothing, and the TV shows it a code to send. */
     fun connect(context: Context, to: FoundTv) {
-        disconnect()
-        tv = to; problem = null
-        val device = deviceId(context)
-        val token = prefs(context).getString("token:${to.name}", null)
-        status = Status.Connecting
-        open(context, to) { if (token != null) Remote.hello(device, token) else null }
+        tv = to
+        problem = null
+        state = TvState()
+        open(context, to, kept(context).getString("token:${to.name}", null)?.let { Remote.hello(SavedSession(context).deviceId, it) })
     }
 
     /** Sends the code the TV shows. */
     fun pair(context: Context, code: String) {
-        val to = tv ?: return
-        status = Status.Connecting
-        open(context, to) { Remote.pair(code, deviceId(context), android.os.Build.MODEL) }
+        open(context, tv ?: return, Remote.pair(code, SavedSession(context).deviceId, Build.MODEL))
     }
 
-    private fun open(context: Context, to: FoundTv, first: () -> JSONObject?) {
-        reader?.cancel()
-        reader = scope.launch {
-            runCatching {
-                socket?.close()
-                val s = Socket().apply { connect(InetSocketAddress(to.host, to.port), 4000); tcpNoDelay = true }
-                socket = s
-                out = PrintWriter(s.getOutputStream(), true)
-                val hello = first()
-                if (hello == null) { withContext(Dispatchers.Main) { status = Status.NeedsCode }; return@runCatching }
-                out?.println(hello.toString())
-                val lines = BufferedReader(InputStreamReader(s.getInputStream()))
-                while (true) {
-                    val line = lines.readLine() ?: break
-                    val o = runCatching { JSONObject(line) }.getOrNull() ?: continue
-                    withContext(Dispatchers.Main) { receive(context, to, o) }
+    private fun open(context: Context, to: FoundTv, first: JSONObject?) {
+        hangUp()
+        status = Status.Connecting
+        talk = scope.launch {
+            tryTo {
+                Socket().use { socket ->
+                    socket.connect(InetSocketAddress(to.host, to.port), 4_000)
+                    socket.tcpNoDelay = true
+                    val out = PrintWriter(socket.getOutputStream(), true)
+                    // On the main thread, where a TV chosen meanwhile has called this off.
+                    withContext(Dispatchers.Main) {
+                        line = Line(socket, out)
+                        if (first == null) status = Status.NeedsCode
+                    }
+                    first?.let { out.println(it) }
+                    val lines = socket.getInputStream().bufferedReader()
+                    while (true) {
+                        val said = JSONObject(lines.readLine() ?: break)
+                        withContext(Dispatchers.Main) { receive(context, to, said) }
+                    }
                 }
-                withContext(Dispatchers.Main) {
-                    if (status == Status.Connected) { status = Status.Failed; problem = "${to.name} closed the connection." }
-                }
-            }.onFailure {
-                withContext(Dispatchers.Main) {
-                    if (status != Status.NeedsCode) { status = Status.Failed; problem = "Couldn't reach ${to.name}." }
+            }
+            withContext(Dispatchers.Main) {
+                line = null
+                when (status) {
+                    Status.Connected -> { status = Status.Failed; problem = "${to.name} closed the connection." }
+                    Status.Connecting -> { status = Status.Failed; problem = "Couldn't reach ${to.name}." }
+                    else -> Unit
                 }
             }
         }
     }
 
-    private fun receive(context: Context, to: FoundTv, o: JSONObject) {
-        when (o.optString("t")) {
-            "paired" -> prefs(context).edit().putString("token:${to.name}", o.getString("token")).apply()
+    private fun receive(context: Context, to: FoundTv, said: JSONObject) {
+        when (said.optString("t")) {
+            "paired" -> kept(context).edit().putString("token:${to.name}", said.getString("token")).apply()
             "welcome" -> {
                 status = Status.Connected
-                prefs(context).edit().putString("last", to.name).apply()
-                waiting?.let { send(it); waiting = null }
+                kept(context).edit().putString("last", to.name).apply()
+                waiting?.let { (message, until) -> if (System.currentTimeMillis() < until) send(message) }
+                waiting = null
             }
             "refused" -> {
-                // A token the TV no longer knows (it was reset): pair again.
-                prefs(context).edit().remove("token:${to.name}").apply()
-                problem = o.optString("why").ifEmpty { null }
+                // A TV that has forgotten this phone: it pairs again.
+                kept(context).edit().remove("token:${to.name}").apply()
+                problem = said.optString("why").ifEmpty { null }
                 status = Status.NeedsCode
             }
-            "state" -> state = TvState.from(o)
+            "state" -> state = TvState.from(said)
         }
     }
 
-    /** "Play on TV" asked before the connection was up: sent once it is. */
-    private var waiting: JSONObject? = null
-
-    /** Starts [itemId] on the TV, now or as soon as the TV answers. */
+    /** Plays [itemId] on the TV, now or as soon as one is connected. */
     fun playOnTv(itemId: String, start: Double?) {
         val message = Remote.play(itemId, start)
-        if (status == Status.Connected) send(message) else waiting = message
+        if (status == Status.Connected) send(message) else waiting = message to System.currentTimeMillis() + PATIENCE_MS
     }
 
     fun send(message: JSONObject) {
-        if (status != Status.Connected) return
-        scope.launch { runCatching { out?.println(message.toString()) } }
+        val line = line?.takeIf { status == Status.Connected } ?: return
+        scope.launch(inOrder) {
+            line.out.println(message)
+            // Written to nobody: hanging up ends the talk, which says so.
+            if (line.out.checkError()) tryTo { line.socket.close() }
+        }
     }
 
-    fun disconnect() {
-        reader?.cancel(); reader = null
-        val s = socket; socket = null; out = null
-        scope.launch { runCatching { s?.close() } }
-        status = Status.Idle; state = TvState()
+    private fun hangUp() {
+        talk?.cancel()
+        val old = line ?: return
+        line = null
+        scope.launch { tryTo { old.socket.close() } }
     }
 
-    /** Forgets this TV's pairing, as Settings offers. */
-    fun forget(context: Context, name: String) {
-        prefs(context).edit().remove("token:$name").apply { if (lastTv(context) == name) remove("last") }.apply()
-        if (tv?.name == name) disconnect()
-    }
-
-    private fun deviceId(context: Context): String =
-        context.getSharedPreferences("lumiere", Context.MODE_PRIVATE).getString("deviceId", null) ?: "phone"
+    /** Long enough to find the TV and type its code. Later than that, the film would start on someone else. */
+    private const val PATIENCE_MS = 5 * 60_000L
 }

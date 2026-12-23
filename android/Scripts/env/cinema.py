@@ -16,10 +16,10 @@ toward the screen; the origin on the front floor under the screen's middle,
 the screen's face at z = 0. The headset puts the hall round you by the row
 you sit in (CinemaHall on the Quest, which reads cinema.json written here).
 
-Everything is lit as a real hall is — warm sconces washing the panelled walls
+Everything is lit as a real hall is: warm sconces washing the panelled walls
 in scallops, coves glowing in the ceiling's steps, downlights, step lights in
-the aisles, footlights on the drapes — and Cycles bakes it, soft shadows and
-the light bounced off every wall, into a few atlases. The headset draws them
+the aisles, footlights on the drapes. Cycles bakes it, soft shadows and the
+light bounced off every wall, into a few atlases. The headset draws them
 unlit and dims them for a film; lamps and signs are their own materials
 ("lamp:" dims with the house lights, "glow:" stays lit).
 """

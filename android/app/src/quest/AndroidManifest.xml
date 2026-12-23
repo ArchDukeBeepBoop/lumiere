@@ -1,7 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- The Quest's app: a room in passthrough with Lumiere's window placed in it
-     (Meta Spatial SDK), pointed at with the controllers or hands. The window is
-     MainActivity, the same as the phone's and the TV's, drawn as a panel. -->
+<!-- The Quest's app: Lumiere's window in the lobby, and the theater a film opens round you (LumiereSpace). -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools"
     xmlns:horizonos="http://schemas.horizonos/sdk">

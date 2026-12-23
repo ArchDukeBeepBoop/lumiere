@@ -1,4 +1,4 @@
-"""Premium surfaces for the rooms: what a fine cinema or lounge is made of, in Cycles.
+"""The rooms' surfaces in Cycles: velvet, leather, wood, brass, fabric, carpet.
 
 Each is Blender 4's Principled BSDF with the layer that makes the material read as itself: velvet's
 sheen at grazing angles, leather's and lacquer's clear coat catching the lamps, brushed brass's
@@ -420,8 +420,7 @@ def foil(name, color=(0.80, 0.58, 0.20)):
     return m
 
 
-# --- The cabin's second pass (2026-12-20): its first premium render read as a tiled floor under a
-# lacquered ceiling, a fireplace of speckled carpet and pale bread-roll logs. -----------------------
+# --- The cabin's floor, ceiling, stone and logs. ----------------------------------------------------
 
 def _xyz(nt):
     co = nt.nodes.new("ShaderNodeTexCoord")

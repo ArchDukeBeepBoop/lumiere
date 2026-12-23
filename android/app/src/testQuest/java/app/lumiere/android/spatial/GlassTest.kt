@@ -2,28 +2,23 @@ package app.lumiere.android.spatial
 
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import app.lumiere.android.Sources
 import app.lumiere.android.ui.Night
 import app.lumiere.android.ui.Palette
 import app.lumiere.android.ui.RoomTheme
+import app.lumiere.android.ui.TICK_SLOT_DP
+import kotlin.math.pow
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import java.io.File
 
-/**
- * The theater's glass and what is written on it (Glass), read from the numbers and, since no headset
- * runs here, from the panels' own source, as StageWiringTest reads the stage's.
- */
+/** The theater's glass and what is written on it (Glass), from its numbers and the panels' own sources. */
 class GlassTest {
-    private fun source(name: String): String =
-        listOf("src/quest/java/app/lumiere/android/spatial", "app/src/quest/java/app/lumiere/android/spatial")
-            .map { File(it, name) }.first { it.exists() }.readText()
-
     private val panels = listOf("FilmBar.kt", "BarMenu.kt", "PlacePicker.kt", "PauseCard.kt", "BarTime.kt", "Glass.kt")
 
     /** The glass as you see it with a white sky behind it, the hardest ground for light words: its top and its foot. */
-    private fun overWhite(): List<Color> = listOf(Glass.top(Palette.canvas), Glass.foot(Palette.canvas)).map { Glass.over(it, Color.White) }
+    private fun overWhite(): List<Color> = listOf(Glass.top(Palette.canvas), Glass.foot(Palette.canvas)).map { over(it, Color.White) }
 
     private fun eachLook(check: (String) -> Unit) {
         try {
@@ -38,25 +33,25 @@ class GlassTest {
     @Test fun everyWordOnTheGlassReadsWithAWhiteSkyBehindIt() = eachLook { look ->
         for (ground in overWhite()) {
             for ((name, ink) in listOf("textPrimary" to Palette.textPrimary, "textSecondary" to Palette.textSecondary)) {
-                val ratio = Glass.contrast(ink, ground)
+                val ratio = contrast(ink, ground)
                 assertTrue("$name on the glass is $ratio:1 ($look)", ratio >= 4.5)
             }
-            val mark = Glass.contrast(Palette.accent, ground)
+            val mark = contrast(Palette.accent, ground)
             assertTrue("the accent's marks are $mark:1 ($look)", mark >= 3.0)
         }
     }
 
     // Why the next two hold: on the same glass the muted grey and the evening's accent are under 4.5:1 as words.
     @Test fun theMutedGreyAndTheEveningAccentAreTooFaintForWordsOnGlass() {
-        val foot = Glass.over(Glass.foot(Palette.canvas), Color.White)
-        assertTrue(Glass.contrast(Palette.textMuted, foot) < 4.5)
-        try { Night.on = true; assertTrue(Glass.contrast(Palette.accent, foot) < 4.5) } finally { Night.on = false }
+        val foot = over(Glass.foot(Palette.canvas), Color.White)
+        assertTrue(contrast(Palette.textMuted, foot) < 4.5)
+        try { Night.on = true; assertTrue(contrast(Palette.accent, foot) < 4.5) } finally { Night.on = false }
     }
 
-    // "AUDIO" headings and "This place's own" were in the muted grey; Loading, the held time and "You're watching" in the accent.
+    // Headings were in the muted grey, and Loading and the held time in the accent.
     @Test fun `regression - no small words on the theater's glass are in the muted grey or the accent`() {
         for (file in panels) {
-            val text = source(file)
+            val text = Sources.quest(file)
             assertFalse("$file writes in the muted grey", text.contains("color = Palette.textMuted"))
             assertFalse("$file writes in the accent", Regex("""TextStyle\([^)]*color = Palette\.accent""").containsMatchIn(text) ||
                 Regex("""color = if \([^)]*\) Palette\.accent""").containsMatchIn(text))
@@ -68,7 +63,7 @@ class GlassTest {
         // A scrim on a photograph is fixed whatever the palette, as the Mac's onArtwork is.
         val allowed = mapOf("PlacePicker.kt" to setOf("private val SCRIM = Color(0xFF05060C)"))
         for (file in panels) {
-            val literals = source(file).lines().filter { it.contains("Color(0x") }.map { it.trim() }
+            val literals = Sources.quest(file).lines().filter { it.contains("Color(0x") }.map { it.trim() }
                 .filterNot { line -> allowed[file].orEmpty().any { line.contains(it) } }
             assertTrue("$file: $literals", literals.isEmpty())
         }
@@ -76,17 +71,17 @@ class GlassTest {
 
     @Test fun everyPanelOverTheFilmIsTheSameGlass() {
         for (file in listOf("FilmBar.kt", "BarMenu.kt", "PlacePicker.kt", "PauseCard.kt")) {
-            val text = source(file)
+            val text = Sources.quest(file)
             assertTrue("$file isn't on the glass", text.contains(".glass(Glass."))
             assertFalse("$file draws a ground of its own", text.contains("background(Palette.canvas.copy("))
         }
         // The panels that pop up ease in; the bar has its own fade.
-        for (file in listOf("BarMenu.kt", "PlacePicker.kt", "PauseCard.kt")) assertTrue("$file blinks on", source(file).contains(".arrive()"))
+        for (file in listOf("BarMenu.kt", "PlacePicker.kt", "PauseCard.kt")) assertTrue("$file blinks on", Sources.quest(file).contains(".arrive()"))
     }
 
     // An empty tick took no room: the chosen row's words stood a tick's width to the right of the rest.
     @Test fun `regression - a chosen row's words line up with the rows around it`() {
-        val menu = source("BarMenu.kt")
+        val menu = Sources.quest("BarMenu.kt")
         assertFalse(menu.contains("""if (e.on) "✓" else """""))
         assertTrue(menu.contains("TickSlot(e.on, MenuLayout.TICK_DP)"))
         // The slot holds the 20 dp tick with room after it.
@@ -100,15 +95,15 @@ class GlassTest {
     }
 
     @Test fun theGlassIsLighterAtItsTopAsIfLitFromAbove() {
-        val top = Glass.luminance(Glass.over(Glass.top(Palette.canvas), Color.Black))
-        val foot = Glass.luminance(Glass.over(Glass.foot(Palette.canvas), Color.Black))
+        val top = luminance(over(Glass.top(Palette.canvas), Color.Black))
+        val foot = luminance(over(Glass.foot(Palette.canvas), Color.Black))
         assertTrue(top > foot)
         assertTrue(Glass.RIM_TOP > Glass.RIM_FOOT)
     }
 
     @Test fun contrastIsWcags() {
-        assertEquals(21.0, Glass.contrast(Color.White, Color.Black), 0.01)
-        assertEquals(1.0, Glass.contrast(Color.Gray, Color.Gray), 1e-9)
+        assertEquals(21.0, contrast(Color.White, Color.Black), 0.01)
+        assertEquals(1.0, contrast(Color.Gray, Color.Gray), 1e-9)
     }
 
     @Test fun theLightGathersUnderThePointerAndStaysOnTheControl() {
@@ -121,15 +116,28 @@ class GlassTest {
 
 /** The lobby's own menus, read from their source as the theater's are. */
 class LobbyMenuTest {
-    private fun source(path: String): String =
-        listOf("src/main/java/app/lumiere/android/ui", "app/src/main/java/app/lumiere/android/ui")
-            .map { File(it, path) }.first { it.exists() }.readText()
-
     // "✓  " against five spaces: in a proportional font the chosen place's name stood off the others' line.
     @Test fun `regression - the places in the More menu line up whichever is chosen`() {
-        val bar = source("QuestTabBar.kt")
+        val bar = Sources.main("ui/QuestTabBar.kt")
         assertFalse(bar.contains(""""✓  " else "     """"))
         assertTrue(bar.contains("Modifier.width(TICK_SLOT_DP.dp)"))
-        assertTrue(app.lumiere.android.ui.TICK_SLOT_DP >= 18 + 8)
+        assertTrue(TICK_SLOT_DP >= 18 + 8)
     }
+}
+
+/** [c] laid over an opaque [under]. */
+private fun over(c: Color, under: Color): Color = Color(
+    c.red * c.alpha + under.red * (1 - c.alpha), c.green * c.alpha + under.green * (1 - c.alpha),
+    c.blue * c.alpha + under.blue * (1 - c.alpha))
+
+/** WCAG's relative luminance. */
+private fun luminance(c: Color): Double {
+    fun lin(v: Float): Double = if (v <= 0.04045f) v / 12.92 else ((v + 0.055) / 1.055).pow(2.4)
+    return 0.2126 * lin(c.red) + 0.7152 * lin(c.green) + 0.0722 * lin(c.blue)
+}
+
+/** WCAG's contrast ratio between two opaque colours, 1 to 21. */
+private fun contrast(a: Color, b: Color): Double {
+    val (hi, lo) = luminance(a).let { la -> luminance(b).let { lb -> maxOf(la, lb) to minOf(la, lb) } }
+    return (hi + 0.05) / (lo + 0.05)
 }

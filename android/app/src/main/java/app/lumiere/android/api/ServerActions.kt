@@ -1,16 +1,22 @@
 package app.lumiere.android.api
 
+import java.util.UUID
+import okhttp3.Request
 import org.json.JSONArray
 import org.json.JSONObject
 
-/**
- * Everything the Mac's right-click menu does, in the routes the Mac uses —
- * so a long press on the TV can offer the same.
- */
+// What a title's menu and its editor do, in the routes the Mac uses.
+
+suspend fun Server.setFavorite(itemId: String, favorite: Boolean) {
+    if (favorite) post("UserFavoriteItems/$itemId") else delete("UserFavoriteItems/$itemId")
+}
+
+/** The item exactly as the Mac sends it. */
+suspend fun Server.itemJson(userId: String, id: String): JSONObject = json("Users/$userId/Items/$id")
 
 /** Off Continue Watching: the resume point cleared, the title left unwatched. */
 suspend fun Server.hideFromContinueWatching(itemId: String) {
-    report("Sessions/Playing/Stopped", itemId, 0, java.util.UUID.randomUUID().toString().replace("-", ""), false)
+    tell("Sessions/Playing/Stopped", itemId, 0, UUID.randomUUID().toString().replace("-", ""), false)
 }
 
 suspend fun Server.refreshMetadata(itemId: String, replaceAll: Boolean) {
@@ -20,17 +26,14 @@ suspend fun Server.refreshMetadata(itemId: String, replaceAll: Boolean) {
     ))
 }
 
-/** A frame from the file as the picture: the old one dropped, the server takes a new frame. */
-suspend fun Server.useFrameFromFile(itemId: String) {
-    runCatching { delete("Items/$itemId/Images/Primary") }
-    post("Metadata/Frames")
-}
+/** A frame from the file as the picture. The old one stays until the new one is there. */
+suspend fun Server.useFrameFromFile(itemId: String) { slowPost("Lumiere/Items/$itemId/Frame") }
 
 suspend fun Server.removeFromLibrary(itemId: String) { delete("Items/$itemId") }
 
 /** To the Mac's Trash and out of the library. */
 suspend fun Server.deleteFile(itemId: String) {
-    call(okhttp3.Request.Builder().url(url("Items/$itemId", mapOf("permanent" to "true"))).delete().build())
+    call(Request.Builder().url(url("Items/$itemId", mapOf("permanent" to "true"))).delete().build())
 }
 
 suspend fun Server.addToPlaylist(playlistId: String, ids: List<String>) {
@@ -65,12 +68,12 @@ suspend fun Server.identifyApply(itemId: String, c: Candidate) { post("Items/Rem
 
 data class Artwork(val url: String, val width: Int, val provider: String?)
 
-suspend fun Server.remoteArtwork(itemId: String, type: String): List<Artwork> = runCatching {
-    val arr = JSONObject(get("Items/$itemId/RemoteImages", mapOf("type" to type, "limit" to "40"))).optJSONArray("Images") ?: JSONArray()
-    (0 until arr.length()).map { arr.getJSONObject(it) }.map {
+suspend fun Server.remoteArtwork(itemId: String, type: String): List<Artwork> {
+    val arr = json("Items/$itemId/RemoteImages", mapOf("type" to type, "limit" to "40")).optJSONArray("Images") ?: JSONArray()
+    return List(arr.length()) { arr.getJSONObject(it) }.map {
         Artwork(it.optString("Url"), it.optInt("Width"), it.optString("ProviderName").ifEmpty { null })
     }.filter { it.url.isNotEmpty() }
-}.getOrDefault(emptyList())
+}
 
 suspend fun Server.applyArtwork(itemId: String, type: String, url: String) {
     post("Items/$itemId/RemoteImages/Download", null, mapOf("type" to type, "imageUrl" to url))

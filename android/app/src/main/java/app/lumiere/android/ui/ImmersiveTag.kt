@@ -1,13 +1,9 @@
 package app.lumiere.android.ui
 
-/**
- * The tag on a tile in the Quest's window, as Meta's TV app marks immersive
- * titles: 180°, 360° or 3D, read from the title's own words (VR180, 360,
- * SBS, OU…) as whole words, so "Absolution" stays untagged. The theater's
- * StereoDetect goes further, with the picture's shape, once it plays.
- */
+/** What the headset marks a title as, by the words in its name: 180°, 360° or 3D. Whole words only, so "Absolution" stays plain. */
 object ImmersiveTag {
     private val STEREO = setOf("3d", "sbs", "hsbs", "fsbs", "ou", "hou", "tab", "3d-sbs", "half-sbs", "full-sbs", "half-ou")
+    private val LIBRARY = setOf("3d", "vr", "immersive", "180", "360")
 
     fun of(name: String): String? {
         val words = name.lowercase().split(' ', '.', '_', '[', ']', '(', ')', ',').filter { it.isNotEmpty() }
@@ -19,4 +15,7 @@ object ImmersiveTag {
             else -> null
         }
     }
+
+    /** A library of such titles, by its name. */
+    fun isLibrary(name: String): Boolean = name.lowercase().split(' ', '-', '_').any { it in LIBRARY }
 }

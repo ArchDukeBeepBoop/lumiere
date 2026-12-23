@@ -1,17 +1,18 @@
 package app.lumiere.android.spatial
 
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertTrue
-import org.junit.Test
+import java.io.File
 import kotlin.math.abs
 import kotlin.math.atan
 import kotlin.math.sqrt
 import kotlin.math.tan
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
 
 /**
- * The landscapes drawn for both eyes (2026-12-20): the deck at your feet a metre or two off, the film's
- * screen at the place's distance, the water, land or clouds as far off as the sky. A screen over the deck
- * would hide what your eyes see nearer than it, a clash no flat picture had and no screenshot shows.
+ * The landscapes, drawn for both eyes: the deck at your feet a metre or two off, the film's screen at the place's
+ * distance, and the view as far off as the sky. A screen over the deck would hide what your eyes see nearer than it,
+ * a clash no screenshot shows.
  */
 class LandscapeTest {
     private val landscapes = Place.entries.filter { it.group == Place.Group.LANDSCAPES }
@@ -68,7 +69,7 @@ class LandscapeTest {
      * A landscape's pair, the left eye's picture above the right's (Place.stereo), as brightness over the band
      * the screen can cover: [SPAN] either side of straight ahead, from [TOP] above the horizon to [BOTTOM] below.
      */
-    private class Eyes(file: java.io.File) {
+    private class Eyes(file: File) {
         private val perDegree: Double
         private val x0: Int
         private val horizon: Int
@@ -81,7 +82,7 @@ class LandscapeTest {
             // The computer's own JDK reads the picture: Android has no javax.imageio, so it is out of reach when the
             // tests compile, and taken by name when they run. Headless, so reading a picture opens nothing on screen.
             System.setProperty("java.awt.headless", "true")
-            val img = Class.forName("javax.imageio.ImageIO").getMethod("read", java.io.File::class.java).invoke(null, file)
+            val img = Class.forName("javax.imageio.ImageIO").getMethod("read", File::class.java).invoke(null, file)
                 ?: error("$file: not a picture the JDK reads")
             val width = img.javaClass.getMethod("getWidth").invoke(img) as Int
             val height = img.javaClass.getMethod("getHeight").invoke(img) as Int
@@ -122,11 +123,8 @@ class LandscapeTest {
         }
 
         /**
-         * What is near along the line of sight [azimuth]° from straight ahead, from [TOP] above the horizon to
-         * [BOTTOM] below: the heights, in degrees from the horizon, of each block the eyes see best [NEAR_PX] or more
-         * apart (the left eye's view of it further right), nearer than about ten metres, where the nearest screen
-         * stands. As Scripts/env's check measures depth. Asking that a block also match clearly worse unshifted
-         * lost the deck straight ahead, whose boards run across your view and look alike at any shift.
+         * What is near along the line of sight [azimuth]° from straight ahead: the heights, in degrees from the horizon, of each
+         * block the two eyes see [NEAR_PX] or more apart. That is nearer than about ten metres, where the nearest screen stands.
          */
         fun near(azimuth: Double): List<Double> {
             val x = (w / 2 + azimuth * perDegree).toInt() - BLOCK_W / 2

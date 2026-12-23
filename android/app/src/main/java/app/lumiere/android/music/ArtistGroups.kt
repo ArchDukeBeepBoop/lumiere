@@ -3,10 +3,8 @@ package app.lumiere.android.music
 import app.lumiere.android.api.Item
 
 /**
- * One artist as the library should show them: everything credited to them, alone
- * or with guests, under their own name. [item] is the artist shown (named for the
- * primary artist), [ids] every artist entry folded in, and [imageId]/[imageTag]
- * whose picture to draw — their own photo first, then any member's, then an album cover.
+ * An artist with all that is credited to them, alone or with guests. [item] is the artist shown, [ids] every artist entry
+ * that is theirs, and [imageId] and [imageTag] the picture: their own photo, else that of one of the entries, else a cover.
  */
 data class ArtistGroup(val item: Item, val ids: List<String>, val imageId: String?, val imageTag: String?)
 
@@ -21,9 +19,8 @@ object ArtistGroups {
         name.substringBefore(';').replace(featuring, "").trim().trimEnd(',').trim().ifEmpty { name.trim() }
 
     /**
-     * The primary artist's name. A guest list ("Kanye West & JAY-Z") is cut only
-     * when the part before the join is an artist in its own right, so a band's own
-     * name ("Bob Marley & The Wailers", "Chase & Status") is left whole.
+     * The main artist of "Ann North & LEE-Z". The guests are cut off only when what comes before them is an artist in its
+     * own right, so "Ann North & The Sailors" stays whole.
      */
     fun primary(name: String, known: Set<String>): String {
         val l = lead(name)

@@ -1,8 +1,5 @@
 package app.lumiere.android.tv.browse
 
-import app.lumiere.android.ui.pointable
-import app.lumiere.android.ui.hoverFocuses
-
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
@@ -42,21 +39,17 @@ import androidx.tv.material3.Card
 import androidx.tv.material3.CardDefaults
 import androidx.tv.material3.Glow
 import app.lumiere.android.ui.Palette
+import app.lumiere.android.ui.pointable
 import coil.compose.AsyncImage
 
-/** Widths per card kind, chosen so a 1.1× focused card is never clipped by the row (spec §7). */
+/** How wide each kind of card is. */
 fun cardWidth(type: CardType): Dp = when (type) {
     CardType.Landscape -> 236.dp
     CardType.Portrait -> 136.dp
     CardType.Circle -> 112.dp
 }
 
-/**
- * A browse card (spec §7): at rest, art only; focused, 1.1× with a white border
- * and a soft glow, its title and subtitle fading in beneath. Continue Watching
- * keeps its title and a progress bar at all times. The corner radii and the
- * white ring are Apple TV's; the grey ground is the app's.
- */
+/** A card: its picture alone until the remote is on it, then larger, ringed in white, with its title under it. [alwaysShowTitle] for Continue Watching. */
 @Composable
 fun BrowseCard(item: BrowseItem, type: CardType, alwaysShowTitle: Boolean, onFocus: () -> Unit, onClick: () -> Unit,
                modifier: Modifier = Modifier) {

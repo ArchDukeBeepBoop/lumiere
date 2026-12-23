@@ -20,7 +20,7 @@ Each step is written and checked from these points of view. Each role has a sign
 | **Interaction designer (tvOS)** | States, the remote map, focus paths, what each press does | Can someone who has only used an Apple TV operate it without being told? |
 | **Visual and symbol designer** | The symbol set, type, sizes, colour, scrims | Is anything on screen that does not need to be? Is every mark sharp at 3 m? |
 | **Motion designer** | Timings and curves for show, hide, scrub and panels; Reduce Motion | Does anything move that does not explain something? |
-| **Playback engineer** | Media3, seeking accuracy, trickplay memory, buffering, reporting | Does any change cost frames, memory or a report? |
+| **Playback engineer** | Media3, seeking accuracy, buffering, reporting | Does any change cost frames, memory or a report? |
 | **Accessibility reviewer** | Contrast, text size, focus visibility, captions, spoken labels | Can it be used at the back of the room, with captions, half asleep? |
 | **QA on the projector** | The check-list in section 10, run by you on the real device | Does it behave the same on the 100th press as on the first? |
 
@@ -69,12 +69,12 @@ The player is always in exactly one of these states. Every press is defined per 
      - "Ends at 10:42 PM" beside the remaining time, at 60 % white
 3. **Scrubbing.** Left or Right with the bar chosen.
    - The film pauses under a dark veil.
-   - A 16:9 trickplay frame (240 × 135 dp, 10 dp corners) rides above the playhead, with the target time and chapter name under it.
+   - The target time and the chapter's name ride above the playhead. There are no preview pictures, here or on the Mac.
    - The playhead becomes a 2 dp white line through the bar.
    - OK plays from there. Back cancels and returns to where it was, as Apple does.
 4. **Content tabs.** Down from the bar. The bar slides up by 120 dp and a strip of tabs appears under it:
    - **Info:** the poster, synopsis, year, rating, runtime and badges for 4K, HDR, Dolby Vision, Atmos and CC
-   - **Chapters:** only when the file has chapters. A row of 16:9 trickplay cards with names and times
+   - **Chapters:** only when the file has chapters. A row of cards with names and times
    - **Episodes:** for an episode. The season's episodes as 200 dp cards, the current one marked, with a season switch
    - Up returns to the bar; Back returns to Playing.
 5. **Popover menus.** OK on a bar symbol opens a frosted popover above that button, 320 dp wide, as tvOS draws them. Rows have ticks, and sections have small captions.
@@ -197,7 +197,6 @@ The old Info panel pill tabs and the separate Audio & Subtitles sheet are retire
   - With Reduce Motion on (as on the projector), every one of these becomes a 0 ms switch; fades stay at 120 ms so nothing pops harshly.
 - **Hide timing:** 5 s while playing (Apple's), never while paused, scrubbing, or with a tab or popover open.
 - **Memory:**
-  - One trickplay sheet held at a time, decoded at 240 dp.
   - Tab cards load only when the tab opens and are dropped when it closes.
   - The image cache is cleared on entry (kept).
 - **Accuracy:** a seek on release goes to the nearest keyframe on HDDs over the network; the time shown snaps to where the player actually landed.
@@ -220,7 +219,7 @@ Each step is built, tested and published on its own. You check it on the project
 
 1. **Symbols:** `ui/Symbols.kt` and a test that every symbol builds. Swap the Unicode glyphs in the player files first, then app-wide. The banner becomes a vector, with a startup test.
 2. **Transport bar** (new `player/TransportBar.kt`): the bar, times, "Ends at", the title block and the button row. The top bar, centre row, Material slider and centre glyph are removed from the TV branch of `Controls.kt`. The phone branch is untouched.
-3. **Scrubbing:** the trickplay frame over the playhead, the veil, OK to commit and Back to cancel, acceleration on hold.
+3. **Scrubbing:** the time and chapter over the playhead, the veil, OK to commit and Back to cancel, acceleration on hold.
    - **Checkpoint 1:** design-critique and accessibility-review passes on your screenshots.
 4. **Remote map:** section 5 in full, including the Back rules, Play/Pause showing the bar for 2 s, and the skip mark beside the playhead.
 5. **Popovers:** Subtitles, Audio and More (section 7), replacing `TvPlaybackMenu` and the TV use of `TrackSheet`. Track names in Apple's form.

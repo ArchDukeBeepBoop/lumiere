@@ -2,13 +2,12 @@ package app.lumiere.android
 
 import android.app.ActivityManager
 import android.content.Context
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
+import androidx.compose.runtime.mutableStateOf
 import kotlin.math.roundToInt
 
-/**
- * What this device can afford. A projector with 2 GB gets smaller artwork,
- * a smaller picture cache, a shorter read-ahead and calmer animation —
- * Apple's way of keeping the Apple TV app smooth on its oldest boxes.
- */
+/** What this device can afford: one with 2 GB of memory gets smaller pictures, a smaller cache of them, less read ahead and calmer motion. */
 object Device {
     /** Less than 3 GB of memory, or Android's own low-memory flag. */
     var lowMemory = false
@@ -38,12 +37,8 @@ object Device {
     }
 
     /**
-     * Artwork width to ask the server for. Callers give the width a picture fills on a
-     * 1080p TV (two pixels per dp); on the TV that becomes exactly the pixels it fills on
-     * this screen, never wider than the screen. Three fifths of it, as before, left every
-     * picture on the projector stretched and soft — and the projector has the memory.
-     * And at [focusLift]: a chosen card is drawn a tenth larger, and should not be
-     * enlarged pixels the moment it is looked at.
+     * How wide a picture to ask the Mac for, given the width it fills on a 1080p TV at two pixels per dp. On a TV that is
+     * what it fills on this screen, and [focusLift] more, since a chosen card is drawn larger.
      */
     fun artWidth(width: Int): Int = when {
         Flavor.tv -> (width * density / 2f * focusLift).roundToInt().coerceIn(120, screenPx.coerceAtLeast(120))
@@ -53,14 +48,14 @@ object Device {
 
     /** Connected by cable rather than Wi-Fi, checked when asked. */
     val wired: Boolean get() = runCatching {
-        val cm = app?.getSystemService(android.content.Context.CONNECTIVITY_SERVICE) as? android.net.ConnectivityManager
-        cm?.getNetworkCapabilities(cm.activeNetwork)?.hasTransport(android.net.NetworkCapabilities.TRANSPORT_ETHERNET) == true
+        val cm = app?.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+        cm?.getNetworkCapabilities(cm.activeNetwork)?.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) == true
     }.getOrDefault(false)
 }
 
 /** Reduce Motion as it stands, for code with no settings to hand. Set by the activity. */
 object Motion {
-    private val state = androidx.compose.runtime.mutableStateOf(false)
+    private val state = mutableStateOf(false)
     var reduced: Boolean get() = state.value
         set(v) { state.value = v }
     /** An animation's length, or none when motion is reduced. */

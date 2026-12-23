@@ -3,19 +3,11 @@ package app.lumiere.android.spatial
 import com.meta.spatial.core.Pose
 import com.meta.spatial.core.Quaternion
 import com.meta.spatial.core.Vector3
-import kotlin.math.tan
 
 /**
- * The film's screen on a wall of your own room, as a TV is: the walls come
- * from the headset's Space Setup (RoomWalls), and this works out where on
- * one the screen goes. The wall you face takes it, where your gaze meets
- * it; it hangs flush, a few centimetres proud, square to the wall, as big
- * as your chosen size from where you stand but never past the wall's edges,
- * its middle at a comfortable height. Pure, so it's tested without a
- * headset.
- *
- * A wall's plane: its middle and turn ([pose]), and its extent in its own
- * x (along the wall) and y (up), as Space Setup gives them.
+ * Where on a wall of your room (RoomWalls) the screen goes: where your gaze meets it, flush, as large as you chose but
+ * never past the wall's edges, its middle no lower than a TV's. A wall is its middle and turn ([pose]) and its extent
+ * in its own x (along it) and y (up).
  */
 object WallMount {
     data class Wall(val id: String, val pose: Pose, val minX: Float, val maxX: Float, val minY: Float, val maxY: Float) {
@@ -23,7 +15,7 @@ object WallMount {
         val height get() = maxY - minY
         fun along(): Vector3 = pose.q * Vector3(1f, 0f, 0f)
         fun up(): Vector3 = pose.q * Vector3(0f, 1f, 0f)
-        /** Its face toward [eye]: Space Setup's normal, turned round if it points away from the room. */
+        /** Its face toward [eye]: Space Setup's normal may point either way. */
         fun facing(eye: Vector3): Vector3 {
             val n = pose.q * Vector3(0f, 0f, 1f)
             return if ((eye - pose.t).dot(n) < 0f) -n else n
@@ -35,10 +27,10 @@ object WallMount {
     const val PROUD = 0.03f
     /** Clear wall left round the screen. */
     const val MARGIN = 0.08f
-    /** The screen's middle is kept at least this high off the floor (a TV's height), when the wall allows. */
+    /** The screen's middle is at least this high off the floor, where the wall allows. */
     const val LOWEST_MIDDLE = 1.0f
 
-    /** Where a gaze from [eye] along [look] meets [wall], in its own (x, y); null if it misses or looks away. */
+    /** Where a gaze from [eye] along [look] meets [wall], in its own (x, y), or null. */
     fun hit(wall: Wall, eye: Vector3, look: Vector3): Pair<Float, Float>? {
         val n = wall.facing(eye)
         val toward = look.dot(n)
@@ -52,10 +44,8 @@ object WallMount {
     }
 
     /**
-     * The wall your gaze meets nearest of [walls], with where on it; failing
-     * that (Space Setup's walls a little off, or your gaze just past an
-     * edge), the wall you most nearly face, within 40°, at the point on it
-     * nearest your gaze's line.
+     * The wall your gaze meets nearest, with where on it. Failing that, the wall you most nearly face, within 40°:
+     * Space Setup's walls can be a little off.
      */
     fun facing(walls: List<Wall>, eye: Vector3, look: Vector3): Pair<Wall, Pair<Float, Float>>? {
         walls.mapNotNull { w -> hit(w, eye, look)?.let { w to it } }
@@ -77,32 +67,20 @@ object WallMount {
     /** How far [eye] stands from [wall]'s face. */
     fun distance(wall: Wall, eye: Vector3): Float = kotlin.math.abs((eye - wall.pose.t).dot(wall.facing(eye)))
 
-    /**
-     * The screen's width for [degrees] of your view from [distance], at the
-     * film's [aspect], as large as that but no larger than the wall holds.
-     */
-    fun width(wall: Wall, degrees: Float, distance: Float, aspect: Float): Float {
-        val wanted = 2 * distance * tan(Math.toRadians(degrees / 2.0)).toFloat()
-        val byWidth = wall.width - 2 * MARGIN
-        val byHeight = (wall.height - 2 * MARGIN) * aspect
-        return minOf(wanted, byWidth, byHeight).coerceAtLeast(0.3f)
-    }
+    /** The widest screen of [aspect] that [wall] holds. */
+    fun widest(wall: Wall, aspect: Float): Float = minOf(wall.width - 2 * MARGIN, (wall.height - 2 * MARGIN) * aspect).coerceAtLeast(0.3f)
 
-    /**
-     * Where on [wall] the middle of a screen [w] × [h] goes, asked for at
-     * (x, y): the whole screen kept on the wall, its middle no lower than a
-     * TV's where the wall is tall enough.
-     */
-    fun fit(wall: Wall, x: Float, y: Float, w: Float, h: Float, floorY: Float = wall.minY): Pair<Float, Float> {
+    /** Where on [wall] the middle of a screen [w] by [h] goes, asked for at ([x], [y]): the whole screen on the wall. */
+    fun fit(wall: Wall, x: Float, y: Float, w: Float, h: Float): Pair<Float, Float> {
         val loX = wall.minX + MARGIN + w / 2; val hiX = wall.maxX - MARGIN - w / 2
-        val loY = maxOf(wall.minY + MARGIN + h / 2, floorY + LOWEST_MIDDLE)
+        val loY = wall.minY + maxOf(MARGIN + h / 2, LOWEST_MIDDLE)
         val hiY = wall.maxY - MARGIN - h / 2
         val fx = if (loX > hiX) (wall.minX + wall.maxX) / 2 else x.coerceIn(loX, hiX)
         val fy = if (loY > hiY) maxOf(hiY, (wall.minY + wall.maxY) / 2) else y.coerceIn(loY, hiY)
         return fx to fy
     }
 
-    /** The screen's pose at (x, y) on [wall]: a few centimetres proud of it, square to it, upright, facing [eye]. */
+    /** The screen's pose at ([x], [y]) on [wall]: a few centimetres off it, upright, facing [eye]. */
     fun pose(wall: Wall, x: Float, y: Float, eye: Vector3): Pose {
         val n = wall.facing(eye)
         val level = Vector3(-n.x, 0f, -n.z).let { if (it.length() < 1e-3f) Vector3(0f, 0f, 1f) else it.normalize() }

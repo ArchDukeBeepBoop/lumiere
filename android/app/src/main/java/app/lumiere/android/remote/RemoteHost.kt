@@ -1,45 +1,38 @@
 package app.lumiere.android.remote
 
-import androidx.compose.material.icons.filled.PhoneIphone
 import android.content.Context
 import android.net.nsd.NsdManager
 import android.net.nsd.NsdServiceInfo
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.PhoneIphone
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import app.lumiere.android.api.tryTo
+import app.lumiere.android.ui.Notice
+import app.lumiere.android.ui.Tint
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
-import java.io.BufferedReader
-import java.io.InputStreamReader
-import java.io.PrintWriter
-import java.net.ServerSocket
-import java.net.Socket
-import java.security.SecureRandom
-import java.util.concurrent.CopyOnWriteArrayList
 
 /**
- * The TV's end of the phone remote (see [Remote] for the protocol). It listens
- * on the home Wi-Fi and advertises itself; a phone it has never met is shown a
- * four-digit code on the TV and must send it back, and gets a token to use from
- * then on. Nothing is obeyed from a connection that has not paired.
- *
- * What it controls is handed in by the screens: [actions] by the activity, the
- * player's part by the player while it is open, the search field by Search.
+ * The TV's end of the phone remote (see [Remote] for what is said). It is offered on the home Wi-Fi while Settings allows it.
+ * What it controls is handed in: [actions] by the app, [player] by a film while one is open, [typing] by Search.
  */
 object RemoteHost {
-    /** What the TV does for a phone; the activity fills it in. */
+    /** What the TV does for a phone. */
     class Actions(
         val key: (String) -> Unit,
         val play: (itemId: String, start: Double?) -> Unit,
     )
 
-    /** The player's side while a title is open; null otherwise. */
+    /** A film's part. */
     class PlayerHooks(
         val seek: (Double) -> Unit,
         val skip: (Int) -> Unit,
@@ -51,157 +44,103 @@ object RemoteHost {
     var actions: Actions? = null
     var player: PlayerHooks? = null
         set(v) { field = v; pushState() }
-    /** Search's field, while Search is open: what the phone types replaces it. */
+    /** Search's field: what the phone types replaces it. */
     var typing: ((String) -> Unit)? = null
         set(v) { field = v; pushState() }
 
-    /** The code on screen for a phone to send, or null. */
-    var code by mutableStateOf<String?>(null)
-        private set
-
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private var server: ServerSocket? = null
-    private var registration: NsdManager.RegistrationListener? = null
-    private var ticker: Job? = null
-    private val phones = CopyOnWriteArrayList<PrintWriter>()
-    private val random = SecureRandom()
+    private val inOrder = Dispatchers.IO.limitedParallelism(1)
+    private var open: Job? = null
+    @Volatile private var door: RemoteDoor? = null
+    private var pairing by mutableStateOf<Pairing?>(null)
 
-    private fun prefs(context: Context) = context.getSharedPreferences("lumiere.remote.host", Context.MODE_PRIVATE)
+    /** The code on screen for a phone to send. */
+    val code: String? get() = pairing?.code
 
-    /** Starts listening and advertising; once per process. */
+    /** Lets phones in, until [stop]. */
     fun start(context: Context, name: String) {
-        if (server != null) return
+        if (open?.isActive == true) return
         val app = context.applicationContext
-        scope.launch {
-            val s = runCatching { ServerSocket(0) }.getOrNull() ?: return@launch
-            server = s
-            withContext(Dispatchers.Main) { advertise(app, name, s.localPort) }
-            while (!s.isClosed) {
-                val socket = runCatching { s.accept() }.getOrNull() ?: break
-                launch { serve(app, name, socket) }
+        val before = open
+        open = scope.launch {
+            before?.cancelAndJoin()
+            val known = Pairing(app.getSharedPreferences("lumiere.remote.host", Context.MODE_PRIVATE))
+            // Without a network there is nowhere to listen, and this TV is not offered.
+            val door = tryTo { RemoteDoor(this, known, name, ::greet) { said -> withContext(Dispatchers.Main) { obey(said) } } }.getOrElse { return@launch }
+            door.use {
+                this@RemoteHost.door = door
+                pairing = known
+                val listing = offer(app, name, door.port)
+                try {
+                    while (true) { delay(1_000); if (player != null) pushState() }
+                } finally {
+                    withdraw(app, listing)
+                    this@RemoteHost.door = null
+                    pairing = null
+                }
             }
         }
-        ticker = scope.launch { while (true) { delay(1000); if (player != null && phones.isNotEmpty()) pushState() } }
     }
 
-    fun stop(context: Context) {
-        registration?.let { runCatching { (context.getSystemService(Context.NSD_SERVICE) as NsdManager).unregisterService(it) } }
-        registration = null
-        runCatching { server?.close() }
-        server = null
-        ticker?.cancel()
-        phones.clear()
-        code = null
+    /** Hangs up on every phone and lets none in. */
+    fun stop() { open?.cancel() }
+
+    /** Shows a code now, for a phone about to pair. */
+    fun pairNow() { door?.showCode() }
+
+    /** Every phone forgotten, those connected too: each has to pair again. */
+    fun forgetAll() {
+        pairing?.forget()
+        scope.launch { door?.hangUp() }
     }
 
-    /** Every phone forgotten: each must pair again. */
-    fun forgetAll(context: Context) = prefs(context).edit().clear().apply()
-
-    private fun advertise(context: Context, name: String, port: Int) {
-        val nsd = context.getSystemService(Context.NSD_SERVICE) as NsdManager
+    private fun offer(context: Context, name: String, port: Int): NsdManager.RegistrationListener {
         val info = NsdServiceInfo().apply {
             serviceName = name; serviceType = Remote.SERVICE_TYPE; this.port = port
             // Marked as a TV's: a phone lists only these.
             setAttribute("kind", "tv")
         }
-        val listener = object : NsdManager.RegistrationListener {
-            override fun onServiceRegistered(info: NsdServiceInfo) {}
-            override fun onRegistrationFailed(info: NsdServiceInfo, error: Int) {}
-            override fun onServiceUnregistered(info: NsdServiceInfo) {}
-            override fun onUnregistrationFailed(info: NsdServiceInfo, error: Int) {}
+        val listing = object : NsdManager.RegistrationListener {
+            override fun onServiceRegistered(info: NsdServiceInfo) = Unit
+            override fun onRegistrationFailed(info: NsdServiceInfo, error: Int) = Unit
+            override fun onServiceUnregistered(info: NsdServiceInfo) = Unit
+            override fun onUnregistrationFailed(info: NsdServiceInfo, error: Int) = Unit
         }
-        registration = listener
-        runCatching { nsd.registerService(info, NsdManager.PROTOCOL_DNS_SD, listener) }
+        tryTo { context.getSystemService(NsdManager::class.java).registerService(info, NsdManager.PROTOCOL_DNS_SD, listing) }
+        return listing
     }
 
-    private suspend fun serve(context: Context, name: String, socket: Socket) = runCatching {
-        socket.use { s ->
-            s.tcpNoDelay = true
-            val out = PrintWriter(s.getOutputStream(), true)
-            val lines = BufferedReader(InputStreamReader(s.getInputStream()))
-            // A phone that has not paired opens the connection and waits: show the code.
-            // A blocking read ignores coroutine timeouts, so the socket's own timeout decides.
-            s.soTimeout = 1500
-            val first = try { lines.readLine() } catch (_: java.net.SocketTimeoutException) { null }
-            if (first == null) {
-                showCode()
-                s.soTimeout = 120_000
-                runCatching { lines.readLine() }
-                return@use
-            }
-            s.soTimeout = 0
-            if (!admit(context, name, JSONObject(first), out)) return@use
-            phones += out
-            try {
-                pushState()
-                while (true) {
-                    val line = lines.readLine() ?: break
-                    val o = runCatching { JSONObject(line) }.getOrNull() ?: continue
-                    withContext(Dispatchers.Main) { obey(o) }
-                }
-            } finally { phones -= out }
-        }
+    private fun withdraw(context: Context, listing: NsdManager.RegistrationListener) {
+        tryTo { context.getSystemService(NsdManager::class.java).unregisterService(listing) }
     }
 
-    /** Shows a fresh code now, from Settings, for a phone about to pair. */
-    fun pairNow() = showCode()
-
-    private fun showCode() {
-        code = (0 until 4).joinToString("") { random.nextInt(10).toString() }
-        scope.launch { val shown = code; delay(5 * 60_000L); if (code == shown) code = null }
+    private fun greet(phone: String) {
+        Notice.show(phone, "Connected as a remote", Icons.Default.PhoneIphone, Tint.blue)
+        pushState()
     }
 
-    /** A pair with the code on screen, or a hello with a token given before. */
-    private fun admit(context: Context, name: String, o: JSONObject, out: PrintWriter): Boolean {
-        val device = o.optString("device")
-        when (o.optString("t")) {
-            "pair" -> {
-                val shown = code
-                if (shown == null || o.optString("code") != shown || device.isEmpty()) {
-                    out.println(JSONObject().put("t", "refused").put("why", "That code doesn't match the one on the TV.")); return false
-                }
-                val token = ByteArray(24).also { random.nextBytes(it) }.joinToString("") { "%02x".format(it) }
-                prefs(context).edit().putString(device, token).putString("$device.name", o.optString("name")).apply()
-                code = null
-                out.println(JSONObject().put("t", "paired").put("token", token))
-            }
-            "hello" -> {
-                val known = prefs(context).getString(device, null)
-                if (known == null || known != o.optString("token")) {
-                    out.println(JSONObject().put("t", "refused").put("why", "This TV doesn't know this phone any more. Pair again.")); return false
-                }
-            }
-            else -> { out.println(JSONObject().put("t", "refused").put("why", "Pair first.")); return false }
-        }
-        out.println(JSONObject().put("t", "welcome").put("name", name))
-        // A word on the TV that a phone has taken hold — who it is, never silent.
-        val phone = prefs(context).getString("$device.name", null) ?: "A phone"
-        app.lumiere.android.ui.Notice.show(phone, "Connected as a remote",
-            androidx.compose.material.icons.Icons.Default.PhoneIphone, androidx.compose.ui.graphics.Color(0xFF007AFF))
-        return true
-    }
-
-    private fun obey(o: JSONObject) {
-        val p = player
-        when (o.optString("t")) {
-            "key" -> o.optString("key").takeIf { it in Remote.KEYS }?.let { actions?.key?.invoke(it) }
-            "text" -> typing?.invoke(o.optString("text").take(80))
-            "seek" -> p?.seek?.invoke(o.optDouble("seconds", 0.0))
-            "skip" -> p?.skip?.invoke(o.optInt("by"))
-            "audio" -> p?.audio?.invoke(o.optInt("index"))
-            "subtitle" -> p?.subtitle?.invoke(o.optInt("index", -1))
-            "play" -> o.optString("item").takeIf { it.isNotEmpty() }?.let { id ->
-                actions?.play?.invoke(id, if (o.has("start")) o.optDouble("start") else null)
+    private fun obey(said: JSONObject) {
+        when (said.optString("t")) {
+            "key" -> said.optString("key").takeIf { it in Remote.KEYS }?.let { actions?.key?.invoke(it) }
+            "text" -> typing?.invoke(said.optString("text").take(80))
+            "seek" -> player?.seek?.invoke(said.optDouble("seconds", 0.0))
+            "skip" -> player?.skip?.invoke(said.optInt("by"))
+            "audio" -> player?.audio?.invoke(said.optInt("index"))
+            "subtitle" -> player?.subtitle?.invoke(said.optInt("index", -1))
+            "play" -> said.optString("item").takeIf { it.isNotEmpty() }?.let { id ->
+                actions?.play?.invoke(id, if (said.has("start")) said.optDouble("start") else null)
             }
         }
         pushState()
     }
 
-    /** What the TV is doing, to every phone; on change and each second while a title plays. */
+    /** What the TV is doing, told to every phone: on every change, and each second while a film is open. */
     fun pushState() {
-        if (phones.isEmpty()) return
-        val st = (runCatching { player?.state?.invoke() }.getOrNull() ?: TvState()).copy(typing = typing != null)
-        val line = st.json().toString()
-        scope.launch { phones.forEach { runCatching { it.println(line) } } }
+        val door = door?.takeUnless { it.isEmpty } ?: return
+        // One after another, so that an older state never lands on a newer one.
+        scope.launch(inOrder) {
+            // The player answers on the main thread alone. Asked from another, every phone was told that nothing plays.
+            door.tell(withContext(Dispatchers.Main) { (player?.state?.invoke() ?: TvState()).copy(typing = typing != null) })
+        }
     }
 }

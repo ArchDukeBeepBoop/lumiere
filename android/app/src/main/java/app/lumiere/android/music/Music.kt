@@ -1,5 +1,6 @@
 package app.lumiere.android.music
 
+import android.annotation.SuppressLint
 import android.content.Context
 import android.content.Intent
 import androidx.annotation.OptIn
@@ -11,32 +12,52 @@ import androidx.compose.runtime.setValue
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
-import androidx.media3.common.MediaMetadata
+import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import app.lumiere.android.Device
+import app.lumiere.android.Prefs
 import app.lumiere.android.api.Item
 import app.lumiere.android.api.Server
-import app.lumiere.android.api.audioUrl
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
+import app.lumiere.android.api.TICKS_PER_SECOND
+import app.lumiere.android.api.tryTo
+import app.lumiere.android.appScope
+import app.lumiere.android.player.offersPlay
+import app.lumiere.android.ui.Notice
+import app.lumiere.android.widget.NowPlayingWidget
+import java.util.UUID
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import java.util.UUID
+import okhttp3.OkHttpClient
 
 /**
- * The music queue and its one player, shared by every screen and kept alive
- * by [PlaybackService] while the app is in the background — the notification
- * and lock-screen controls come from the session that service holds.
+ * The queue of songs, the Mac's or this phone's own, and the one player they go through, for every screen. [PlaybackService]
+ * keeps it going with the app out of sight and puts it on the lock screen. ExoPlayer answers on the main thread alone.
  */
+@SuppressLint("StaticFieldLeak") // The application's context, which outlives everything.
 @OptIn(UnstableApi::class)
 object Music {
     var player: ExoPlayer? = null
         private set
     var server: Server? = null
+        private set
+
+    var queue by mutableStateOf(SongQueue())
+        private set
+    /** Heard right now. What its button does is [offersPlay]'s to say. */
+    var isPlaying by mutableStateOf(false)
+        private set
+    var offersPlay by mutableStateOf(true)
+        private set
+    var position by mutableDoubleStateOf(0.0)
+        private set
+    var duration by mutableDoubleStateOf(0.0)
         private set
     var shuffle by mutableStateOf(false)
         private set
@@ -44,176 +65,231 @@ object Music {
     var repeat by mutableIntStateOf(Player.REPEAT_MODE_OFF)
         private set
 
-    var queue by mutableStateOf<List<Item>>(emptyList())
-        private set
-    var index by mutableIntStateOf(0)
-        private set
-    var isPlaying by mutableStateOf(false)
-        private set
-    var position by mutableDoubleStateOf(0.0)
-        private set
-    var duration by mutableDoubleStateOf(0.0)
-        private set
-    /** Set while the queue came from a private library, so leaving the app does not cut it off. */
-    var isPlayingFromRoom = false
+    val current: Item? get() = queue.current
 
-    val current: Item? get() = queue.getOrNull(index)
+    /** The songs of the private room: nothing outside the window may name them. */
+    private var roomSongs = emptySet<String>()
+    val isPrivate: Boolean get() = current?.id in roomSongs
 
-    private var ticker: Job? = null
-    private var session = ""
+    private lateinit var app: Context
+    private val main = MainScope()
 
-    fun play(context: Context, server: Server, tracks: List<Item>, start: Int = 0, fromRoom: Boolean = false) {
-        if (tracks.isEmpty()) return
-        // Songs from the phone stop: one thing plays at a time.
-        app.lumiere.android.local.LocalAudio.stop()
-        val player = ensure(context, server)
-        queue = tracks
-        isPlayingFromRoom = fromRoom
-        player.setMediaItems(tracks.map { mediaItem(server, it) }, start.coerceIn(0, tracks.lastIndex), 0)
-        player.prepare()
-        player.play()
-        context.startService(Intent(context, PlaybackService::class.java))
+    fun play(context: Context, server: Server?, songs: List<Item>, start: Int = 0, fromRoom: Boolean = false) {
+        if (songs.isEmpty()) return
+        val p = ready(context, server)
+        roomSongs = if (fromRoom) songs.mapTo(HashSet()) { it.id } else emptySet()
+        val given = SongQueue(songs, start.coerceIn(songs.indices))
+        queue = if (shuffle) given.shuffled() else given
+        p.setMediaItems(queue.songs.map(::mediaItem), queue.at, 0)
+        p.prepare()
+        p.play()
+        app.startService(Intent(app, PlaybackService::class.java))
     }
 
-    fun toggle() = player?.let { if (it.isPlaying) it.pause() else it.play() }
-    fun next() = player?.seekToNextMediaItem()
-    fun previous() = player?.let { if (it.currentPosition > 3000) it.seekTo(0) else it.seekToPreviousMediaItem() }
-    fun seek(seconds: Double) = player?.seekTo((seconds * 1000).toLong())
-    fun jump(to: Int) = player?.let { it.seekTo(to, 0); it.play() }
+    fun toggle() = go { if (offersPlay) play() else pause() }
+    fun next() = go { seekToNextMediaItem() }
+    fun previous() = go { seekToPrevious() }
+    fun seek(seconds: Double) = go { seekTo((seconds * 1000).toLong()) }
+    fun jump(to: Int) = go { seekTo(to, 0); play() }
 
-    fun toggleShuffle() = player?.let { it.shuffleModeEnabled = !it.shuffleModeEnabled; shuffle = it.shuffleModeEnabled }
+    /** A player that has failed waits to be prepared again: any button is another try. */
+    private inline fun go(what: Player.() -> Unit) {
+        val p = player ?: return
+        p.what()
+        if (p.playbackState == Player.STATE_IDLE && queue.songs.isNotEmpty()) p.prepare()
+    }
 
-    fun cycleRepeat() = player?.let {
-        it.repeatMode = when (it.repeatMode) {
+    fun toggleShuffle() {
+        shuffle = !shuffle
+        arrange(if (shuffle) queue.shuffled() else queue.inOrder())
+    }
+
+    fun cycleRepeat() {
+        repeat = when (repeat) {
             Player.REPEAT_MODE_OFF -> Player.REPEAT_MODE_ALL
             Player.REPEAT_MODE_ALL -> Player.REPEAT_MODE_ONE
             else -> Player.REPEAT_MODE_OFF
         }
-        repeat = it.repeatMode
+        player?.repeatMode = repeat
     }
 
-    /** Up Next reordered: a track moved one place, or taken out. */
     fun move(from: Int, to: Int) {
-        val p = player ?: return
-        if (from !in queue.indices || to !in queue.indices) return
-        p.moveMediaItem(from, to)
-        queue = queue.toMutableList().apply { add(to, removeAt(from)) }
-        index = p.currentMediaItemIndex
+        if (from !in queue.songs.indices || to !in queue.songs.indices) return
+        player?.moveMediaItem(from, to)
+        queue = queue.move(from, to)
     }
 
-    fun remove(at: Int) {
-        val p = player ?: return
-        if (at !in queue.indices || at == index) return
-        p.removeMediaItem(at)
-        queue = queue.toMutableList().apply { removeAt(at) }
-        index = p.currentMediaItemIndex
+    fun remove(index: Int) {
+        if (index == queue.at || index !in queue.songs.indices) return
+        player?.removeMediaItem(index)
+        queue = queue.remove(index)
     }
 
-    /** Play this one next, after what is playing. */
-    fun playNext(context: Context, server: Server, track: Item) {
-        val p = player
-        if (p == null || queue.isEmpty()) return play(context, server, listOf(track))
-        val at = index + 1
-        p.addMediaItem(at, mediaItem(server, track))
-        queue = queue.toMutableList().apply { add(at, track) }
+    fun playNext(context: Context, server: Server?, song: Item, fromRoom: Boolean) {
+        if (player == null || queue.songs.isEmpty()) return play(context, server, listOf(song), fromRoom = fromRoom)
+        if (fromRoom) roomSongs = roomSongs + song.id
+        queue = queue.next(song)
+        player?.addMediaItem(queue.at + 1, mediaItem(song))
+    }
+
+    /** The private room shut: its song stops, and those still to come leave the queue. */
+    fun leaveRoom() {
+        if (roomSongs.isEmpty()) return
+        if (isPrivate) return stop()
+        arrange(queue.without(roomSongs))
+        roomSongs = emptySet()
+    }
+
+    /** The player's list put in [to]'s order around the song that is on, which plays through. */
+    private fun arrange(to: SongQueue) {
+        queue = to
+        val p = player?.takeIf { it.mediaItemCount > 0 } ?: return
+        p.removeMediaItems(p.currentMediaItemIndex + 1, p.mediaItemCount)
+        p.removeMediaItems(0, p.currentMediaItemIndex)
+        p.addMediaItems(0, to.songs.take(to.at).map(::mediaItem))
+        p.addMediaItems(to.songs.drop(to.at + 1).map(::mediaItem))
     }
 
     /** When music stops by itself, in millis; null for never. */
     var sleepAt by mutableStateOf<Long?>(null)
+        private set
     private var sleeper: Job? = null
     fun sleepIn(minutes: Int?) {
         sleeper?.cancel()
         sleepAt = minutes?.let { System.currentTimeMillis() + it * 60_000L }
-        if (minutes != null) sleeper = CoroutineScope(Dispatchers.Main).launch { delay(minutes * 60_000L); stop(); sleepAt = null }
+        sleeper = minutes?.let { main.launch { delay(it * 60_000L); stop() } }
     }
 
-    /** Music off: the sound stops, the queue empties, and nothing of it is left on screen. */
+    /** Music off: the queue empties, and nothing of it is left on screen. */
     fun stop() {
-        player?.stop()
-        player?.clearMediaItems()
-        isPlaying = false
+        val p = player ?: return
+        over(heard = false)
+        queue = SongQueue()
+        roomSongs = emptySet()
+        p.stop()
+        p.clearMediaItems()
         position = 0.0
         duration = 0.0
-        queue = emptyList()
-        isPlayingFromRoom = false
-        appContext?.let { app.lumiere.android.widget.NowPlayingWidget.update(it) }
+        sleepIn(null)
+        NowPlayingWidget.update(app)
     }
 
-    private fun mediaItem(server: Server, track: Item) = MediaItem.Builder()
-        .setUri(server.audioUrl(track.id))
-        .setMediaId(track.id)
-        .setMediaMetadata(
-            MediaMetadata.Builder()
-                .setTitle(track.name)
-                .setArtist(track.artists.joinToString(", ").ifEmpty { track.albumArtist })
-                .setAlbumTitle(track.album)
-                .setArtworkUri(android.net.Uri.parse(
-                    server.imageUrl(track.albumId ?: track.id, "Primary", null, 512)))
-                .build()
-        )
-        .build()
+    private fun mediaItem(song: Item): MediaItem = songItem(song, server, private = song.id in roomSongs)
 
-    private var appContext: Context? = null
-
-    private fun ensure(context: Context, server: Server): ExoPlayer {
-        appContext = context.applicationContext
-        if (player != null && this.server === server) return player!!
+    private fun ready(context: Context, server: Server?): ExoPlayer {
+        player?.takeIf { server == null || server === this.server }?.let { return it }
+        app = context.applicationContext
         player?.release()
         this.server = server
-        val built = ExoPlayer.Builder(context.applicationContext)
-            .setMediaSourceFactory(DefaultMediaSourceFactory(OkHttpDataSource.Factory(server.http)))
+        return ExoPlayer.Builder(app)
+            // Songs from the Mac over its signed-in connection, and the phone's own from where they are.
+            .setMediaSourceFactory(DefaultMediaSourceFactory(DefaultDataSource.Factory(app, OkHttpDataSource.Factory(server?.http ?: OkHttpClient()))))
             // Ducks for a notification, pauses for a call or another app.
-            .setAudioAttributes(
-                AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MUSIC).build(),
-                true,
-            )
+            .setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MUSIC).build(), true)
             .setHandleAudioBecomingNoisy(true)
-            .build()
-        built.addListener(object : Player.Listener {
-            override fun onIsPlayingChanged(playing: Boolean) {
-                isPlaying = playing
-                app.lumiere.android.widget.NowPlayingWidget.update(context.applicationContext)
-                report(if (playing) "Sessions/Playing" else "Sessions/Playing/Progress")
+            // Or the phone sleeps with the screen off, and the song stops once what was read ahead runs out.
+            .setWakeMode(C.WAKE_MODE_NETWORK)
+            .build().also {
+                it.repeatMode = repeat
+                it.addListener(events)
+                player = it
             }
-            override fun onMediaItemTransition(item: MediaItem?, reason: Int) {
-                // Moved on because the song ended: it was heard, so it counts as played,
-                // which is what ranks Top 10 Artists. The stop report below comes too late
-                // for that — the position is already the next song's.
-                val finished = current
-                val s = server
-                if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO && finished != null && s != null &&
-                    context.getSharedPreferences("lumiere.prefs", android.content.Context.MODE_PRIVATE)
-                        .getBoolean("countsMusicPlays", true)) {
-                    // Quiet on failure: a missed count only nudges a ranking.
-                    CoroutineScope(Dispatchers.IO).launch { runCatching { s.setPlayed(finished.id, true) } }
-                }
-                report("Sessions/Playing/Stopped")
-                index = built.currentMediaItemIndex
-                app.lumiere.android.widget.NowPlayingWidget.update(context.applicationContext)
-                session = UUID.randomUUID().toString().replace("-", "")
-            }
-        })
-        player = built
-        ticker?.cancel()
-        ticker = CoroutineScope(Dispatchers.Main).launch {
-            while (true) {
-                position = built.currentPosition / 1000.0
-                duration = built.duration.takeIf { it > 0 }?.div(1000.0) ?: 0.0
-                delay(if (app.lumiere.android.Device.lowMemory) 500 else 250)
-            }
-        }
-        return built
     }
 
-    /** Play counts and last-played, as the Mac reports them. */
-    private fun report(path: String) {
+    // MARK: what the player tells
+
+    private val events = object : Player.Listener {
+        override fun onIsPlayingChanged(playing: Boolean) {
+            isPlaying = playing
+            follow(playing)
+            if (playing) began() else report("Sessions/Playing/Progress")
+        }
+
+        /** Once all else about a change has been told. */
+        override fun onEvents(player: Player, events: Player.Events) {
+            if (offersPlay == player.offersPlay) return
+            offersPlay = player.offersPlay
+            NowPlayingWidget.update(app)
+        }
+
+        /** Told of the song that is left before anything else is, with how far it had got. */
+        override fun onPositionDiscontinuity(old: Player.PositionInfo, new: Player.PositionInfo, reason: Int) {
+            val ended = reason == Player.DISCONTINUITY_REASON_AUTO_TRANSITION
+            if (ended || old.windowUid != new.windowUid) over(heard = ended)
+            tick()
+        }
+
+        override fun onMediaItemTransition(item: MediaItem?, reason: Int) {
+            val p = player ?: return
+            queue = queue.at(p.currentMediaItemIndex)
+            tick()
+            if (p.isPlaying) began()
+            NowPlayingWidget.update(app)
+        }
+
+        override fun onPlaybackStateChanged(state: Int) {
+            if (state != Player.STATE_ENDED) return
+            over(heard = true)
+            // The queue is over: back at its first song, waiting, so that Play has something to play.
+            player?.run { pause(); seekTo(0, 0) }
+        }
+
+        override fun onPlayerError(error: PlaybackException) = Notice.failed(when {
+            current?.onPhone == true -> "This song can't be played."
+            error.errorCode == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED ||
+                error.errorCode == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT -> "Couldn't reach the Mac."
+            error.errorCode == PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS -> "The Mac couldn't find this song's file."
+            else -> "This song can't be played here."
+        })
+    }
+
+    private var ticker: Job? = null
+    private fun follow(playing: Boolean) {
+        ticker?.cancel()
+        ticker = if (playing) main.launch { while (true) { tick(); delay(if (Device.lowMemory) 500 else 250) } } else null
+        tick()
+    }
+
+    private fun tick() {
         val p = player ?: return
-        val track = current ?: return
+        position = p.currentPosition / 1000.0
+        duration = if (p.duration > 0) p.duration / 1000.0 else (current?.runtimeTicks ?: 0) / TICKS_PER_SECOND.toDouble()
+    }
+
+    // MARK: what the Mac is told
+
+    /** One playing of one song. */
+    private class Hearing(val song: Item) { val id = UUID.randomUUID().toString().replace("-", "") }
+    private var hearing: Hearing? = null
+
+    private fun began() {
+        val song = current?.takeIf { !it.onPhone } ?: return
+        if (hearing?.song?.id != song.id) hearing = Hearing(song)
+        report("Sessions/Playing")
+    }
+
+    private fun report(path: String) {
+        val h = hearing ?: return
         val s = server ?: return
+        val p = player ?: return
         val ticks = p.currentPosition.coerceAtLeast(0) * 10_000
-        val id = session.ifEmpty { UUID.randomUUID().toString().replace("-", "").also { session = it } }
-        // Read here, on the main thread: ExoPlayer refuses to be asked from any other.
         val paused = !p.isPlaying
-        CoroutineScope(Dispatchers.IO).launch { s.report(path, track.id, ticks, id, paused) }
+        appScope.launch { s.report(path, h.song.id, ticks, h.id, paused) }
+    }
+
+    /**
+     * The song is left. [heard] to its end it counts as played, which is what ranks Top 10 Artists. The place reported is
+     * its start: songs are not resumed, and the server counts anything stopped near its end whatever Settings says.
+     */
+    private fun over(heard: Boolean) {
+        val h = hearing ?: return
+        val s = server ?: return
+        hearing = null
+        val counts = heard && Prefs.of(app).countsMusicPlays
+        appScope.launch {
+            s.report("Sessions/Playing/Stopped", h.song.id, 0, h.id, false)
+            // Quiet when it fails: a count missed only nudges a ranking.
+            if (counts) tryTo { s.setPlayed(h.song.id, true) }
+        }
     }
 }

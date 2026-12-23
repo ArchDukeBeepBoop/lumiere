@@ -47,15 +47,18 @@ class WallMountTest {
         assertEquals("upright", 0f, forward.y, 1e-3f)
     }
 
-    @Test fun itsSizeIsYoursButTheWallHoldsIt() {
-        // 85° from 3 m wants 5.5 m: the 4 m wall holds 3.84 m.
-        assertEquals(4f - 2 * WallMount.MARGIN, WallMount.width(ahead, 85f, 3f, 16f / 9f), 1e-3f)
-        // 55° from 2 m is smaller than the wall: as asked.
-        val small = WallMount.width(ahead, 55f, 2f, 16f / 9f)
-        assertEquals(2 * 2f * kotlin.math.tan(Math.toRadians(27.5)).toFloat(), small, 1e-3f)
+    @Test fun aWallHoldsAScreenInsideItsEdges() {
+        assertEquals(ahead.width - 2 * WallMount.MARGIN, WallMount.widest(ahead, 16f / 9f), 1e-3f)
         // A squarer film is held by the wall's height.
-        val square = WallMount.width(ahead, 115f, 4f, 1.2f)
-        assertTrue("height-bound: $square", square / 1.2f <= ahead.height - 2 * WallMount.MARGIN + 1e-3f)
+        assertEquals((ahead.height - 2 * WallMount.MARGIN) * 1.2f, WallMount.widest(ahead, 1.2f), 1e-3f)
+    }
+
+    // A screen hung at home moved the cinema's, stopped the one in Space being carried, and gave every place TV sizes.
+    @Test fun `regression - a screen hung on your wall belongs to your room alone`() {
+        val hung = ScreenPlace.Mount("ahead", 0f, 0f)
+        assertEquals(hung, ScreenPlace.mountIn(Place.ROOM, hung))
+        for (p in Place.entries - Place.ROOM) assertNull("$p", ScreenPlace.mountIn(p, hung))
+        assertNull(ScreenPlace.mountIn(Place.ROOM, null))
     }
 
     @Test fun theWholeScreenStaysOnTheWallAtATVsHeight() {

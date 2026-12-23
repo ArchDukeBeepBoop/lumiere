@@ -1,11 +1,12 @@
 package app.lumiere.android.spatial
 
 import com.meta.spatial.core.Vector3
+import kotlin.math.acos
+import kotlin.math.atan2
+import kotlin.math.sqrt
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import kotlin.math.atan2
-import kotlin.math.sqrt
 
 /** Leaning back: everything before you tipped up together about your eyes, nothing moved relative to the rest. */
 class ReclineTest {
@@ -40,7 +41,7 @@ class ReclineTest {
     @Test fun theBarStaysUnderTheScreenAsFarBelowItInYourView() {
         fun angleBetween(a: Vector3, b: Vector3): Double {
             val d = (a.x * b.x + a.y * b.y + a.z * b.z) / (len(a) * len(b))
-            return Math.toDegrees(kotlin.math.acos(d.coerceIn(-1f, 1f).toDouble()))
+            return Math.toDegrees(acos(d.coerceIn(-1f, 1f).toDouble()))
         }
         val upright = angleBetween(Recline.at(eye, ahead, 3f, -0.05f, degrees = 0f) - eye,
             Recline.at(eye, ahead, TheaterStage.BAR_M, -TheaterStage.BAR_BELOW_M, degrees = 0f) - eye)

@@ -6,10 +6,8 @@ import org.junit.Assert.fail
 import org.junit.Test
 
 /**
- * What the app draws before its first frame must be a real picture. The
- * launcher icon is an adaptive-icon XML on Android 8+, which neither a
- * <bitmap> nor painterResource can draw — 1.277.1081 crashed at every start
- * because of it, and a crashed app cannot update itself.
+ * What the app draws before its first frame must be a real picture. The launcher's icon is XML from Android 8 on, which neither
+ * a <bitmap> nor painterResource can draw: the app crashed at every start, and a crashed app can't update itself.
  */
 class StartupResourcesTest {
     private val main = File("src/main").takeIf { it.exists() } ?: File("app/src/main")

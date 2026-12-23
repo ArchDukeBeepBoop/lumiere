@@ -1,8 +1,8 @@
 package app.lumiere.android
 
 /**
- * Which of the three apps this is — the phone's, the TV's or the Quest's —
- * fixed when it is built (app/build.gradle.kts), never guessed from the device.
+ * Which of the three apps this is: the phone's, the TV's or the Quest's. Fixed when it is built (app/build.gradle.kts), never
+ * guessed from the device.
  */
 object Flavor {
     val tv = BuildConfig.DEVICE == "tv"

@@ -2,17 +2,20 @@ package app.lumiere.android.cache
 
 import app.lumiere.android.AppState
 import app.lumiere.android.api.Item
+import app.lumiere.android.api.ServerError
+import java.io.IOException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 /**
- * The server's answer, or the phone's copy when the server cannot be reached
- * — a title page, a show's seasons and episodes, a folder's contents.
+ * The server's answer, or the device's copy when none comes: a title page, a show's seasons and episodes, a folder's
+ * contents. "Not found" and "signed out" are answers, and are not covered over with the copy.
  */
 private suspend fun <T> orSaved(fromServer: suspend () -> T, saved: () -> T?): T =
     try {
         fromServer()
-    } catch (e: java.io.IOException) {
+    } catch (e: IOException) {
+        if (e is ServerError && e.code in 400..499) throw e
         withContext(Dispatchers.IO) { saved() } ?: throw e
     }
 

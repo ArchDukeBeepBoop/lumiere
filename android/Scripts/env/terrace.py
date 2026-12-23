@@ -5,7 +5,7 @@
 Round you, wherever you sit (the screen hangs in the air 16 m out, growing
 with the size): a teak deck afloat on the cloud sea (the sky's picture),
 its boards running out a metre before you and stopping there, open to the
-clouds — every sightline to the screen's foot clears it. Beside and behind
+clouds, so every sightline to the screen's foot clears it. Beside and behind
 you: steel posts with taut cable rails, your deep lounge chair and a lounger
 beside it, a low table with two glasses and a carafe, olive trees in tall
 planters, lanterns on the deck, a fire bowl glowing behind you, and a

@@ -1,5 +1,6 @@
 package app.lumiere.android.spatial
 
+import app.lumiere.android.ui.ArtColour
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
@@ -17,8 +18,8 @@ class FilmLightTest {
 
     @Test fun theAverageSkipsBlackAndWhite() {
         val red = (0xFF shl 24) or (200 shl 16) or (40 shl 8) or 40
-        val c = app.lumiere.android.ui.ArtColour.average(intArrayOf(0xFF000000.toInt(), 0xFFFFFFFF.toInt(), red))!!
+        val c = ArtColour.average(intArrayOf(0xFF000000.toInt(), 0xFFFFFFFF.toInt(), red))!!
         assertEquals(200f / 255, c.r, 1e-3f)
-        assertNull(app.lumiere.android.ui.ArtColour.average(intArrayOf(0xFF000000.toInt())))
+        assertNull(ArtColour.average(intArrayOf(0xFF000000.toInt())))
     }
 }

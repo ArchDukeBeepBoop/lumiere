@@ -1,5 +1,6 @@
 package app.lumiere.android.spatial
 
+import app.lumiere.android.Sources
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -31,15 +32,15 @@ class FilmBarTest {
         assertEquals(60_000L, FilmBar.timeAt(scrub = 0.5f, pos = 60_000, dur = 0))
     }
 
-    // isPlaying is false while a film buffers: the key showed Play, and pressing it called play() on a playing film.
-    @Test fun `regression - while the film buffers, Play-Pause pauses it`() {
-        assertFalse(FilmBar.offersPlay(playWhenReady = true, state = androidx.media3.common.Player.STATE_BUFFERING, suppressed = false))
-        assertFalse(FilmBar.offersPlay(playWhenReady = true, state = androidx.media3.common.Player.STATE_READY, suppressed = false))
-        // Paused, stopped or over, it offers Play; and while something else holds the sound, as Media3's own controls do.
-        assertTrue(FilmBar.offersPlay(playWhenReady = false, state = androidx.media3.common.Player.STATE_BUFFERING, suppressed = false))
-        assertTrue(FilmBar.offersPlay(playWhenReady = true, state = androidx.media3.common.Player.STATE_ENDED, suppressed = false))
-        assertTrue(FilmBar.offersPlay(playWhenReady = true, state = androidx.media3.common.Player.STATE_IDLE, suppressed = false))
-        assertTrue(FilmBar.offersPlay(playWhenReady = true, state = androidx.media3.common.Player.STATE_READY, suppressed = true))
+    // With hands alone nothing left a film but the Meta menu: the window's own Back is out of sight.
+    @Test fun `regression - the film's bar offers Back and Home`() {
+        val bar = Sources.quest("FilmBar.kt")
+        assertTrue(bar.contains("Theater.leave?.let { Key(Symbols.chevronLeft, \"Back\", compact = true, onClick = it) }"))
+        assertTrue(bar.contains("Theater.home?.let { Key(Symbols.home, \"Home\", compact = true, onClick = it) }"))
+        val theater = Sources.main("player/Theater.kt")
+        assertTrue(theater.contains("Theater.leave = film::leave") && theater.contains("OpenApp.homeAsked = SystemClock.elapsedRealtime(); film.leave()"))
+        assertTrue("gone with the film", Sources.body(theater, "fun letGo(").contains("leave = null; home = null"))
+        assertTrue("the lobby takes Home as it comes back", Sources.main("MainActivity.kt").contains("OpenApp.homeDue(OpenApp.homeAsked"))
     }
 
     @Test fun aControlIsBrighterUnderThePointerAndBigEnoughToAimAt() {

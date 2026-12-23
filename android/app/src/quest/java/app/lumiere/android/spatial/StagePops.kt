@@ -6,41 +6,58 @@ import com.meta.spatial.core.Pose
 import com.meta.spatial.core.Quaternion
 import com.meta.spatial.core.Vector3
 import com.meta.spatial.runtime.Scene
+import com.meta.spatial.toolkit.Scale
 import com.meta.spatial.toolkit.Transform
 import com.meta.spatial.toolkit.createPanelEntity
 
 /**
- * What pops up over a film, each placed before you as it opens: the player's
- * menus just above the bar's right end (BarMenu), and Where to Watch a little
- * under your eyes (PlacePicker). Each goes when it closes.
+ * What opens over a film: the player's menus (BarMenu), a paused film's card (PauseCard) and Where to Watch
+ * (PlacePicker). Each is made as it opens, laid out from the bar wherever that was carried ([layout]), or from your
+ * eyes before there is a bar, and unmade as it closes.
  */
-class StagePops(private val scene: Scene) {
-    private var menu: Entity? = null
-    private var picker: Entity? = null
-    private var pause: Entity? = null
+class StagePops(private val scene: Scene, private val layout: (HandReach.Spot) -> Pose?) {
+    private class Pop(val panel: Int, val widthM: Float, val heightM: Float, val shown: () -> Boolean, val spot: (HandReach.Mode) -> HandReach.Spot) {
+        var entity: Entity? = null
+        var scale = 1f
+    }
+
+    private val pops = listOf(
+        Pop(R.id.lumiere_menu, BarMenu.WIDTH_M, BarMenu.HEIGHT_M, { BarMenu.kind != null }, HandReach::menu),
+        Pop(R.id.lumiere_pause, PauseCard.WIDTH_M, PauseCard.HEIGHT_M, { PauseCard.shown }, HandReach::pause),
+        Pop(R.id.lumiere_places, PlacePicker.WIDTH_M, PlacePicker.HEIGHT_M, { PlacePicker.open }, HandReach::picker),
+    )
+    /** How you reached when the open ones were placed: hands put down or a controller picked up places them again. */
+    private var placedFor = HandReach.now
 
     fun tick() {
-        // Where to Watch opened from a menu: the menu goes, or it floats in front of the picker's right side.
-        if (PlacePicker.open && BarMenu.kind != null) BarMenu.kind = null
-        if ((BarMenu.kind != null) != (menu != null)) menu = swap(menu, BarMenu.kind != null) { head, ahead ->
-            R.id.lumiere_menu to Recline.at(head, ahead, TheaterStage.MENU_M,
-                -(TheaterStage.BAR_BELOW_M - BarMenu.HEIGHT_M / 2 - 0.08f), FilmBar.WIDTH_M / 2 - BarMenu.WIDTH_M / 2)
-        }
-        // "You're watching" just above the film's bar, where the eye already is (PauseCard).
-        if (PauseCard.shown != (pause != null)) pause = swap(pause, PauseCard.shown) { head, ahead ->
-            R.id.lumiere_pause to Recline.at(head, ahead, TheaterStage.BAR_M,
-                -(TheaterStage.BAR_BELOW_M - FilmBar.WIDTH_M / FilmBar.ASPECT / 2 - PauseCard.HEIGHT_M / 2 - 0.03f))
-        }
-        if (PlacePicker.open != (picker != null)) picker = swap(picker, PlacePicker.open) { head, ahead ->
-            R.id.lumiere_places to Recline.at(head, ahead, TheaterStage.PICKER_M, -TheaterStage.PICKER_BELOW_M)
+        if (placedFor != HandReach.now) { placedFor = HandReach.now; pops.forEach(::unmake) }
+        // Where to Watch takes the whole view: a menu would float in front of it.
+        if (PlacePicker.open && BarMenu.kind != null) BarMenu.close()
+        for (p in pops) {
+            val shown = p.shown()
+            if (shown == (p.entity != null)) continue
+            if (shown) make(p) else unmake(p)
         }
     }
 
-    private fun swap(old: Entity?, show: Boolean, where: (Vector3, Vector3) -> Pair<Int, Vector3>): Entity? {
-        old?.let { runCatching { it.destroy() } }
-        if (!show) return null
-        val head = scene.getViewerPose()
-        val (id, at) = where(head.t, level(head.forward()))
-        return Entity.createPanelEntity(id, Transform(Pose(at, Quaternion.fromDirection((at - head.t).normalize()))))
+    fun open(): List<Entity> = pops.mapNotNull { it.entity }
+
+    /** What's open, for the hand to take hold of: each with its size as seen. */
+    fun parts(): List<Carry.Part> = pops.mapNotNull { p -> p.entity?.let { Carry.Part(it, p.widthM * p.scale, p.heightM * p.scale, Carry.Group.CONTROLS) } }
+
+    private fun make(p: Pop) {
+        val s = p.spot(HandReach.now)
+        val pose = layout(s) ?: run {
+            val head = scene.getViewerPose()
+            val at = Recline.at(head.t, level(head.forward()), s.aheadM, s.upM, s.rightM)
+            Pose(at, Quaternion.fromDirection((at - head.t).normalize()))
+        }
+        p.scale = s.scale
+        p.entity = Entity.createPanelEntity(p.panel, Transform(pose), Scale(Vector3(s.scale)))
+    }
+
+    private fun unmake(p: Pop) {
+        p.entity?.let { runCatching { it.destroy() } }
+        p.entity = null
     }
 }

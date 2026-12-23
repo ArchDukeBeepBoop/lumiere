@@ -1,17 +1,16 @@
 package app.lumiere.android.spatial
 
+import android.util.Log
 import com.meta.spatial.core.Entity
 import com.meta.spatial.core.Pose
+import com.meta.spatial.core.SystemBase
 import com.meta.spatial.core.Vector3
 import com.meta.spatial.toolkit.Transform
 
 /**
- * A screen that keeps its place in a picture round you: a 360° picture is
- * drawn as far off as the sky, so as you lean it comes with you, and a screen
- * standing still in the room slid off the screen drawn in it — a degree for
- * every ten centimetres in the cabin, where the film's screen stands at the
- * drawn one's true distance (Place.stereo). Moved by your head's movement
- * since the screen was made, and never turned, it stays on the drawn one.
+ * Keeps a screen on the one drawn in the picture round you. A 360° picture moves with your head, being as far off as
+ * the sky, so a screen standing still in the room slides off its drawn one as you lean: a degree for every ten
+ * centimetres in the cabin.
  */
 class HeadFollow {
     private var base: Pose? = null
@@ -33,14 +32,11 @@ class HeadFollow {
     }
 }
 
-/**
- * [work] done every frame, from the SDK's own frame loop (the stage's tick is ten times a second).
- * A failure there would stop the app, so it's caught, and told once rather than every frame.
- */
-class EachFrame(private val work: () -> Unit) : com.meta.spatial.core.SystemBase() {
+/** [work] done every frame. A failure in the SDK's frame loop would stop the app, so it's caught, and told once. */
+class EachFrame(private val work: () -> Unit) : SystemBase() {
     private var told = false
 
     override fun execute() {
-        runCatching(work).onFailure { if (!told) { told = true; android.util.Log.w("Lumiere", "each frame", it) } }
+        runCatching(work).onFailure { if (!told) { told = true; Log.w("Lumiere", "each frame", it) } }
     }
 }

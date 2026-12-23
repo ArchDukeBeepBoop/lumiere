@@ -1,115 +1,126 @@
-@file:OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+@file:OptIn(ExperimentalFoundationApi::class)
 
 package app.lumiere.android.downloads
 
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.aspectRatio
-import app.lumiere.android.ui.LButton
-import app.lumiere.android.ui.LTextButton
-import app.lumiere.android.ui.LChip
-import app.lumiere.android.ui.LIconButton
-
-import android.app.DownloadManager
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusDirection
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.unit.dp
 import app.lumiere.android.AppState
 import app.lumiere.android.Screen
+import app.lumiere.android.api.Item
+import app.lumiere.android.ui.CardMarks
+import app.lumiere.android.ui.CardShape
+import app.lumiere.android.ui.Cover
+import app.lumiere.android.ui.Follow
+import app.lumiere.android.ui.LTextButton
 import app.lumiere.android.ui.LocalFormFactor
+import app.lumiere.android.ui.LocalInTvLibrary
+import app.lumiere.android.ui.NothingHere
 import app.lumiere.android.ui.Palette
-import kotlinx.coroutines.delay
+import app.lumiere.android.ui.StartOn
+import app.lumiere.android.ui.TvType
+import app.lumiere.android.ui.imageFor
+import app.lumiere.android.ui.rememberTvScroll
+import app.lumiere.android.ui.sizeInWords
 
-/** What is saved on the phone, what is still arriving, and room to take it off. */
+/** What is saved on this device and what is still coming. */
 @Composable
 fun DownloadsScreen(state: AppState) {
-    val form = LocalFormFactor.current
-    // The phone's and the Quest's: Apple's Downloaded page.
-    if (!form.isTv) { PhoneDownloads(state); return }
+    if (!LocalFormFactor.current.isTv) return PhoneDownloads(state)
+    val gutter = LocalFormFactor.current.gutter
     val downloads = state.downloads
-    var tick by remember { mutableIntStateOf(0) }
-    LaunchedEffect(Unit) { while (true) { delay(1000); tick++ } }
-    val shown = downloads.all.filter { !state.hides(it.item.libraryId) }
-    // A list of lines: it moves only as far as needed, never by a whole page each press.
-    androidx.compose.runtime.CompositionLocalProvider(androidx.compose.foundation.gestures.LocalBringIntoViewSpec provides app.lumiere.android.ui.rememberCalmPageScroll()) {
-    Column(Modifier.fillMaxSize().background(Palette.ground)) {
-        // Inside the TV's Library its band already names the page.
-        if (!app.lumiere.android.ui.LocalInTvLibrary.current) Text("Downloads", style = app.lumiere.android.ui.TvType.title,
-            modifier = Modifier.padding(start = form.gutter.dp, top = 28.dp, bottom = 14.dp))
-        if (downloads.all.isNotEmpty()) {
-            tick.let { }
-            val used = downloads.usedBytes() / 1e9
-            val cap = state.settings.downloadCapGb
-            Text(if (cap > 0) "%.1f GB of %d GB used".format(used, cap) else "%.1f GB used".format(used),
-                style = MaterialTheme.typography.labelMedium,
-                modifier = Modifier.padding(start = form.gutter.dp, end = form.gutter.dp, bottom = 8.dp))
-            if (cap > 0) LinearProgressIndicator(progress = { (used / cap).toFloat().coerceIn(0f, 1f) },
-                modifier = Modifier.fillMaxWidth().padding(horizontal = form.gutter.dp))
-        }
-        if (shown.isEmpty()) {
-            Text("Nothing saved yet. Open a film or episode and choose Download to watch it with no server in reach.",
-                style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(horizontal = form.gutter.dp))
-        }
-        LazyColumn(contentPadding = PaddingValues(bottom = 96.dp)) {
-            items(shown, key = { it.id }) { d ->
-                tick.let { }
-                val status = downloads.status(d)
-                Row(Modifier.fillMaxWidth().padding(horizontal = form.gutter.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    // The title's picture beside it, with a ring while it is still arriving.
-                    state.server?.let { srv -> Box(contentAlignment = Alignment.Center) {
-                        coil.compose.AsyncImage(app.lumiere.android.ui.imageFor(d.item, srv, app.lumiere.android.ui.CardShape.Wide, 240), null,
-                            contentScale = androidx.compose.ui.layout.ContentScale.Crop,
-                            modifier = Modifier.width(if (form.isTv) 160.dp else 112.dp).aspectRatio(16f / 9f)
-                                .background(Palette.surface, androidx.compose.foundation.shape.RoundedCornerShape(8.dp)))
-                        if (status == DownloadManager.STATUS_RUNNING) androidx.compose.material3.CircularProgressIndicator(
-                            progress = { downloads.progress(d) }, color = Palette.accent, strokeWidth = 3.dp, modifier = Modifier.size(36.dp))
-                    } }
-                    Column(Modifier.weight(1f)) {
-                        Text(d.item.seriesName ?: d.item.name, style = MaterialTheme.typography.titleMedium)
-                        if (d.item.seriesName != null) {
-                            Text(listOfNotNull(d.item.episodeLabel, d.item.name).joinToString(" · "),
-                                style = MaterialTheme.typography.labelMedium)
-                        }
-                        when (status) {
-                            DownloadManager.STATUS_SUCCESSFUL -> Text("%.1f GB".format(d.file.length() / 1e9),
-                                style = MaterialTheme.typography.labelMedium)
-                            DownloadManager.STATUS_FAILED -> Text("Failed — remove it and try again",
-                                style = MaterialTheme.typography.labelMedium, color = Palette.accent)
-                            DownloadManager.STATUS_PAUSED, DownloadManager.STATUS_PENDING ->
-                                Text("Waiting for Wi-Fi or the server", style = MaterialTheme.typography.labelMedium)
-                            else -> Box(Modifier.width(200.dp).padding(top = 6.dp)) {
-                                LinearProgressIndicator(progress = { downloads.progress(d) })
-                            }
-                        }
-                    }
-                    if (status == DownloadManager.STATUS_SUCCESSFUL) {
-                        LTextButton(onClick = { state.push(Screen.Player(d.id, null)) }) { Text("Play") }
-                    }
-                    LTextButton(onClick = { downloads.remove(d.id) }) { Text("Remove") }
-                }
+    val shown = state.shownDownloads()
+    val arrivals = arrivalsOf(downloads)
+    val first = remember { FocusRequester() }
+    // Once it is known what can be played: until then a line has only its Remove.
+    StartOn(first, arrivals != null)
+    // A list of lines: it moves only as far as the one chosen needs.
+    CompositionLocalProvider(LocalBringIntoViewSpec provides rememberTvScroll(Follow.Reach)) {
+        Column(Modifier.fillMaxSize().background(Palette.ground)) {
+            if (!LocalInTvLibrary.current) Text("Downloaded", Modifier.padding(start = gutter, top = 28.dp, bottom = 14.dp), style = TvType.title)
+            if (shown.isEmpty()) NothingHere("Nothing saved yet. Hold OK on a film or an episode and choose Download. It then plays without the Mac.")
+            else SpaceUsed(state, Modifier.padding(horizontal = gutter))
+            LazyColumn(contentPadding = PaddingValues(start = gutter, end = gutter, top = 8.dp, bottom = 96.dp)) {
+                items(shown, key = { it.id }) { Line(state, it, arrivals?.get(it.id), if (it === shown.first()) Modifier.focusRequester(first) else Modifier) }
             }
         }
     }
 }
+
+@Composable
+private fun SpaceUsed(state: AppState, modifier: Modifier) {
+    val used = state.downloads.usedBytes()
+    val cap = state.settings.downloadCapGb
+    Column(modifier, Arrangement.spacedBy(8.dp)) {
+        Text(if (cap > 0) "${sizeInWords(used)} of $cap GB used" else "${sizeInWords(used)} used", style = MaterialTheme.typography.labelMedium)
+        if (cap > 0) LinearProgressIndicator({ (used / (cap * 1e9f)).coerceIn(0f, 1f) }, Modifier.fillMaxWidth())
+    }
+}
+
+@Composable
+private fun Line(state: AppState, download: Download, arrival: Arrival?, start: Modifier) {
+    val item = lastLeft(state, download)
+    Row(Modifier.fillMaxWidth().padding(vertical = 10.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
+        Box(Modifier.width(160.dp).aspectRatio(CardShape.Wide.ratio).clip(RoundedCornerShape(8.dp)).background(Palette.surface), Alignment.Center) {
+            Cover(state.server?.let { imageFor(item, it, CardShape.Wide, 320) }, null, Modifier.matchParentSize(), hidden = state.settings.hides(item))
+            CardMarks(item)
+            if (arrival?.stage == Arrival.Stage.Coming) CircularProgressIndicator({ arrival.share }, Modifier.size(36.dp), color = Palette.accent, strokeWidth = 3.dp)
+        }
+        Column(Modifier.weight(1f)) {
+            Text(item.heading, style = MaterialTheme.typography.titleMedium)
+            state.settings.unspoiled(item).episodeLine?.let { Text(it, style = MaterialTheme.typography.labelMedium) }
+            Text(howItIs(item, download, arrival), style = MaterialTheme.typography.labelMedium,
+                color = if (arrival?.stage == Arrival.Stage.Failed) Palette.accent else Color.Unspecified)
+        }
+        val plays = arrival?.saved == true
+        val focus = LocalFocusManager.current
+        if (plays) LTextButton({ state.push(Screen.Player(download.id, null)) }, start) { Text("Play") }
+        // The remote goes on to the next line before this one leaves from under it.
+        LTextButton({ focus.moveFocus(FocusDirection.Down) || focus.moveFocus(FocusDirection.Up); state.letGo(download) }, if (plays) Modifier else start) { Text("Remove") }
+    }
+}
+
+/** The title as this device last left it, Mac or no Mac. */
+@Composable
+internal fun lastLeft(state: AppState, download: Download): Item {
+    state.ledger.version.intValue
+    return state.ledger.apply(download.item, trustServer = false)
+}
+
+internal fun howItIs(item: Item, download: Download, arrival: Arrival?): String = when (arrival?.stage) {
+    null -> ""
+    Arrival.Stage.Saved -> listOfNotNull(if (item.played) "Watched" else item.timeLeft, sizeInWords(download.file.length())).joinToString(" · ")
+    Arrival.Stage.Coming -> "Downloading · ${(arrival.share * 100).toInt()}%"
+    Arrival.Stage.Waiting -> "Waiting for Wi-Fi or the Mac"
+    Arrival.Stage.Failed -> "It didn't finish. Remove it, then download it again."
 }

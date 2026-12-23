@@ -1,5 +1,8 @@
 package app.lumiere.android.spatial
 
+import app.lumiere.android.QuestPlaces
+import app.lumiere.android.R
+import kotlin.math.atan2
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -39,15 +42,15 @@ class PlacesTest {
     }
 
     @Test fun theLightsGoDownForAFilm() {
-        assertEquals(app.lumiere.android.R.drawable.pano_lake_dark, Place.LAKE.pictureFor(true)!!.first)
-        assertEquals(app.lumiere.android.R.drawable.pano_cinema_s0_dark to 1f, Place.CINEMA.pictureFor(true))
+        assertEquals(R.drawable.pano_lake_dark, Place.LAKE.pictureFor(true)!!.first)
+        assertEquals(R.drawable.pano_cinema_s0_dark to 1f, Place.CINEMA.pictureFor(true))
         assertEquals(1f, Place.CINEMA.pictureFor(false)!!.second, 1e-4f)
     }
 
     @Test fun anUnknownNameIsYourRoom() = assertEquals(Place.ROOM, Place.named("PALACE"))
 
     @Test fun theWindowsWhereToWatchOffersTheTheatersPlaces() =
-        assertEquals(Place.entries.map { it.name to it.label }, app.lumiere.android.QuestPlaces.all)
+        assertEquals(Place.entries.map { it.name to it.label }, QuestPlaces.all)
 
     @Test fun thePickersShelvesHoldEveryPlaceOnce() {
         val shelves = PlacePicker.shelves()
@@ -60,9 +63,9 @@ class PlacesTest {
 
     // The film's bar floats nearer than Where to Watch; it sat across the picker's lower third and took the pointer.
     @Test fun `regression - the pointer reaches the place picker's last shelf, clear of the film's bar`() {
-        assertTrue("picker foot ${PlacePicker.footDownDeg()}° vs bar top ${PlacePicker.barTopDownDeg()}°", PlacePicker.reachable())
+        assertTrue("picker foot ${PickerReach.footDownDeg}° vs bar top ${PickerReach.barTopDownDeg}°", PickerReach.isClear)
         // Not so high you crane for its title: its top within 25° of your eye line.
-        val topUp = Math.toDegrees(kotlin.math.atan2(PlacePicker.HEIGHT_M / 2 - TheaterStage.PICKER_BELOW_M, TheaterStage.PICKER_M).toDouble())
+        val topUp = Math.toDegrees(atan2(PlacePicker.HEIGHT_M / 2 - TheaterStage.PICKER_BELOW_M, TheaterStage.PICKER_M).toDouble())
         assertTrue("picker top $topUp° up", topUp <= 25.0)
     }
 
@@ -77,18 +80,17 @@ class PlacesTest {
     }
 
     @Test fun pausedTheCinemaIsItsLitPictureAndPlayingItsDarkOne() {
-        assertEquals(app.lumiere.android.R.drawable.pano_cinema_s0, Place.CINEMA.pictureFor(film = false)!!.first)
-        assertEquals(app.lumiere.android.R.drawable.pano_cinema_s0_dark, Place.CINEMA.pictureFor(film = true)!!.first)
+        assertEquals(R.drawable.pano_cinema_s0, Place.CINEMA.pictureFor(film = false)!!.first)
+        assertEquals(R.drawable.pano_cinema_s0_dark, Place.CINEMA.pictureFor(film = true)!!.first)
         // Space has one picture: nothing to raise.
         assertEquals(Place.SPACE.pictureFor(false), Place.SPACE.pictureFor(true))
     }
 
     @Test fun eachPlaceKeepsItsOwnSeatAndSize() {
-        assertEquals("size.LAKE", app.lumiere.android.QuestPlaces.key("size", Place.LAKE.name))
-        assertTrue(app.lumiere.android.QuestPlaces.key("seat", "LAKE") != app.lumiere.android.QuestPlaces.key("seat", "DARK"))
+        assertEquals("size.LAKE", QuestPlaces.key("size", Place.LAKE.name))
+        assertTrue(QuestPlaces.key("seat", "LAKE") != QuestPlaces.key("seat", "DARK"))
     }
 
-    // The user's ask (2026-11-15): a front, a middle and a back row in the cinema, each drawn from its seat.
     @Test fun theCinemaHasAFrontAMiddleAndABackRow() {
         val rows = Place.CINEMA.rows!!
         assertEquals(listOf("Front", "Middle", "Back"), rows.map { it.label })
@@ -103,9 +105,8 @@ class PlacesTest {
         assertNull(Place.CABIN.rows)
     }
 
-    // Rows came in after the user chose the back row (2026-10-27): it stays where the cinema starts you.
-    @Test fun `regression - the cinema still opens in the back row, whatever seat other places use`() {
-        val q = app.lumiere.android.QuestPlaces
+    @Test fun `regression - the cinema opens in the back row, whatever seat other places use`() {
+        val q = QuestPlaces
         assertEquals(Place.CINEMA.rows!!.lastIndex, Place.CINEMA.defaultSeat)
         assertEquals(Place.CINEMA.drawn, Place.CINEMA.drawnFrom(Place.CINEMA.defaultSeat))
         // Near chosen at the lake (the start for places not yet set) leaves the cinema in its back row ...
@@ -128,4 +129,13 @@ class PlacesTest {
         val (_, fy, _, fh) = PlacePicker.postcardCut(512, 256, stereo = false)
         assertEquals(128f, fy + fh / 2f, 1f)
     }
+}
+
+/** Whether a ray reaches all of Where to Watch: its foot must clear the film's bar, which is nearer and takes the pointer first. Degrees under your eye line. */
+internal object PickerReach {
+    val footDownDeg = down(TheaterStage.PICKER_BELOW_M + PlacePicker.HEIGHT_M / 2, TheaterStage.PICKER_M)
+    val barTopDownDeg = down(TheaterStage.BAR_BELOW_M - FilmBar.WIDTH_M / FilmBar.ASPECT / 2, TheaterStage.BAR_M)
+    val isClear = footDownDeg + 1.5f <= barTopDownDeg
+
+    private fun down(below: Float, ahead: Float) = Math.toDegrees(atan2(below, ahead).toDouble()).toFloat()
 }

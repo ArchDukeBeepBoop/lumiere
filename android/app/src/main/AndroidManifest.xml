@@ -4,6 +4,8 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
     <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
+    <!-- Music goes on with the screen off. -->
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
@@ -13,11 +15,19 @@
     <!-- No touchscreen required: the TV's app is driven by a d-pad, the Quest's by pointers. -->
     <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
     <uses-feature android:name="android.software.leanback" android:required="false" />
+    <!-- Nor Wi-Fi: a TV may be on a cable. Asking for the Wi-Fi permissions would imply it. -->
+    <uses-feature android:name="android.hardware.wifi" android:required="false" />
 
+    <!-- Other apps are hidden from this one unless named: the one that hears a search spoken. -->
+    <queries>
+        <intent><action android:name="android.speech.action.RECOGNIZE_SPEECH" /></intent>
+    </queries>
+
+    <!-- Never backed up: what it keeps is the Mac's token, the PIN and the paired phones' keys. -->
     <application
+        android:allowBackup="false"
         android:label="${appLabel}"
         android:icon="@mipmap/ic_launcher"
-        android:roundIcon="@mipmap/ic_launcher"
         android:banner="@drawable/banner"
         android:theme="@style/Theme.Lumiere"
         android:networkSecurityConfig="@xml/network_security"
@@ -26,6 +36,7 @@
             android:name=".MainActivity"
             android:exported="true"
             android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|smallestScreenSize"
+            android:windowSoftInputMode="adjustResize"
             android:supportsPictureInPicture="true"
             android:launchMode="singleTask">
             <intent-filter>

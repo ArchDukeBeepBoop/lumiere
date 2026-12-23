@@ -1,8 +1,12 @@
 package app.lumiere.android.ui
 
+import android.content.Context
+import android.graphics.drawable.BitmapDrawable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -11,63 +15,41 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.unit.dp
-import androidx.compose.material3.Text
+import coil.Coil
+import coil.request.ImageRequest
 import java.text.DateFormat
 import java.util.Date
+import kotlinx.coroutines.delay
 
-/**
- * tvOS's frosted panels: the picture behind shows through, dimmed, under a
- * fine light edge. Android 11 cannot blur what lies behind a panel, so the
- * frost is translucency rather than blur — the same calm, without the cost.
- */
+/** A panel over the page, in a little of the picture's colour and with a fine light edge. Solid: Android 11 can't blur what is behind it, and its words would show through. */
 fun Modifier.frosted(radius: Int = 18): Modifier = this
-    .background(androidx.compose.ui.graphics.lerp(Palette.surface, Ambient.colour ?: Palette.surface, 0.3f).copy(alpha = 0.82f),
-        RoundedCornerShape(radius.dp))
+    .background(lerp(Palette.surface, Ambient.colour ?: Palette.surface, 0.3f), RoundedCornerShape(radius.dp))
     .border(1.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(radius.dp))
 
-/** The time, top right, as tvOS shows it — on Home and in a paused film. */
+/** The time of day. */
 @Composable
-fun TvClock(state: app.lumiere.android.AppState, modifier: Modifier = Modifier) {
-    if (!state.settings.showsClock) return
+fun TimeNow(modifier: Modifier = Modifier) {
     var now by remember { mutableStateOf(Date()) }
-    LaunchedEffect(Unit) { while (true) { now = Date(); kotlinx.coroutines.delay(15_000) } }
-    Text(DateFormat.getTimeInstance(DateFormat.SHORT).format(now), modifier = modifier,
-        style = androidx.compose.material3.MaterialTheme.typography.titleMedium, color = Color.White.copy(alpha = 0.85f))
+    LaunchedEffect(Unit) { while (true) { now = Date(); delay(15_000) } }
+    Text(DateFormat.getTimeInstance(DateFormat.SHORT).format(now), modifier, style = MaterialTheme.typography.titleMedium, color = Color.White.copy(alpha = 0.85f))
 }
 
-/** The time on its own, for places without the app's state (the paused player's top bar). */
-@Composable
-fun ClockText() {
-    var now by remember { mutableStateOf(Date()) }
-    LaunchedEffect(Unit) { while (true) { now = Date(); kotlinx.coroutines.delay(15_000) } }
-    Text(DateFormat.getTimeInstance(DateFormat.SHORT).format(now),
-        style = androidx.compose.material3.MaterialTheme.typography.titleMedium, color = Color.White.copy(alpha = 0.85f))
-}
-
-/**
- * The film's own colour, for the frosted panels over it — tvOS tints its
- * panels with the picture behind. Taken once per title from a 24-pixel copy of
- * its backdrop: an average, not a frame grab, which the projector can afford.
- */
+/** What frosted panels are tinted with: the colour of the title on the page, or of the film behind. */
 object Ambient {
     var colour by mutableStateOf<Color?>(null)
 
-    suspend fun learn(context: android.content.Context, url: String?) {
+    suspend fun learn(context: Context, url: String?) {
         colour = null
         colour = average(context, url)
     }
 
-    /** The average colour of a picture, from a 24-pixel copy of it. */
-    suspend fun average(context: android.content.Context, url: String?): Color? {
-        if (url == null) return null
-        val result = coil.Coil.imageLoader(context).execute(coil.request.ImageRequest.Builder(context).data(url)
-            .size(24).allowHardware(false).build())
-        val bmp = (result.drawable as? android.graphics.drawable.BitmapDrawable)?.bitmap ?: return null
-        var r = 0L; var g = 0L; var b = 0L; var n = 0
-        for (x in 0 until bmp.width) for (y in 0 until bmp.height) {
-            val p = bmp.getPixel(x, y); r += (p shr 16) and 255; g += (p shr 8) and 255; b += p and 255; n++
-        }
-        return if (n > 0) Color((r / n).toInt(), (g / n).toInt(), (b / n).toInt()) else null
+    /** A picture's own colour, from a copy of it 24 pixels across. */
+    suspend fun average(context: Context, picture: Any?): Color? {
+        if (picture == null) return null
+        val small = Coil.imageLoader(context).execute(ImageRequest.Builder(context).data(picture).size(24).allowHardware(false).build())
+        val bitmap = (small.drawable as? BitmapDrawable)?.bitmap ?: return null
+        return ArtColour.average(bitmap.pixels())?.let { Color(it.r, it.g, it.b) }
     }
 }

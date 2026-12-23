@@ -1,6 +1,10 @@
 package app.lumiere.android.ui
 
+import android.app.Activity
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -8,141 +12,154 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.LockOpen
+import androidx.compose.material.icons.filled.SettingsRemote
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Shadow
-import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.lumiere.android.AppState
+import app.lumiere.android.Flavor
+import app.lumiere.android.Prefs
 import app.lumiere.android.Screen
 import app.lumiere.android.api.Item
-import app.lumiere.android.api.allGenres
-import app.lumiere.android.api.pictureFor
-import app.lumiere.android.api.topRated
-import coil.compose.AsyncImage
-import kotlinx.coroutines.async
-import kotlinx.coroutines.coroutineScope
+import app.lumiere.android.api.Server
+import app.lumiere.android.playing
+import app.lumiere.android.remote.RemoteClient
+import app.lumiere.android.toggleRoom
 
-/** The Mac's extra Home rows on the phone: Top 10s, genres, library art. */
-internal data class PhoneExtras(
-    val topFilms: List<Item> = emptyList(),
-    val topSeries: List<Item> = emptyList(),
-    val topAnime: List<Item> = emptyList(),
-    val genres: List<Pair<String, Item>> = emptyList(),
-    val libraryArt: Map<String, Item?> = emptyMap(),
-)
+private val ROWS = listOf("continue", "nextup", "libraries", "recent", "topfilms", "topseries", "topanime", "genres", "watched")
 
-/** Loaded after the main rows; anything private is already taken out. */
-internal suspend fun loadPhoneExtras(state: AppState, libraries: List<Item>): PhoneExtras {
-    val server = state.server ?: return PhoneExtras()
-    val userId = state.session?.userId ?: return PhoneExtras()
-    return coroutineScope {
-        val anime = libraries.filter { it.name.contains("anime", true) }
-        val films = libraries.filter { it.collectionType == "movies" && it !in anime }
-        val shows = libraries.filter { it.collectionType == "tvshows" && it !in anime }
-        suspend fun top(views: List<Item>, types: String) = views.flatMap { server.topRated(userId, it.id, types) }
-            .sortedByDescending { it.communityRating ?: 0.0 }
-        val f = async { top(films, "Movie") }
-        val s = async { top(shows, "Series") }
-        val a = async { top(anime, "Movie,Series") }
-        val g = async {
-            server.allGenres(userId).take(12).map { name -> async { name to server.pictureFor(userId, null, name) } }
-                .mapNotNull { val (n, p) = it.await(); p?.let { n to p } }
-        }
-        val l = async { libraries.map { v -> async { v.id to server.pictureFor(userId, v.id, null) } }.map { it.await() }.toMap() }
-        PhoneExtras(
-            state.visible(f.await()).take(10), state.visible(s.await()).take(10), state.visible(a.await()).take(10),
-            // A genre is shown only by a picture that may be shown here.
-            g.await().filter { !state.hides(it.second.libraryId) }, l.await(),
-        )
-    }
-}
+/** What the phone makes of Home. In Up Next a title under way plays at once. Any other opens its page. */
+private fun plan(state: AppState) = HomePlan(ROWS, state.settings.phoneUpNextMerged,
+    play = { if (it.positionTicks > 0) playing(it) else Screen.Detail(it.id) }, open = { Screen.Detail(it.id) })
 
-internal fun LazyListScope.phoneTopTens(state: AppState, extras: PhoneExtras, open: (Item) -> Unit) {
-    listOf("Top 10 Films" to extras.topFilms, "Top 10 Series" to extras.topSeries, "Top 10 Anime" to extras.topAnime)
-        .filter { it.second.isNotEmpty() }.forEach { (title, list) ->
-            item(key = title) {
-                PhoneShelf(title) {
-                    itemsIndexed(list, key = { _, it -> it.id }) { i, it -> RankedPoster(it, state, i + 1) { open(it) } }
-                }
-            }
-        }
-}
-
-internal fun LazyListScope.phoneGenres(state: AppState, extras: PhoneExtras) {
-    if (extras.genres.isEmpty()) return
-    item(key = "genres") {
-        PhoneShelf("Genres") {
-            items(extras.genres, key = { it.first }) { (name, pic) -> PictureCard(name, pic, state) { state.push(Screen.Genre(name)) } }
-        }
-    }
-}
-
-/** The libraries as pictured cards, each by one of its own titles. */
+/** Home on a phone: the spotlight under the status bar, and the rows. A bar settles over the top as the page moves, and a pull down asks the Mac again. */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun PhoneLibraries(views: List<Item>, extras: PhoneExtras, state: AppState) {
-    if (views.isEmpty()) return
-    PhoneShelf("Libraries") {
-        items(views, key = { it.id }) { v ->
-            PictureCard(v.name, extras.libraryArt[v.id], state) {
-                state.push(if (v.collectionType == "music") Screen.Music(v) else Screen.Library(v))
-            }
-        }
-    }
-}
-
-@Composable
-private fun PhoneShelf(title: String, content: LazyListScope.() -> Unit) = PhoneRow(title, content = content)
-
-/** A poster with the Top 10's big number beside it. */
-@Composable
-private fun RankedPoster(item: Item, state: AppState, rank: Int, onClick: () -> Unit) {
+internal fun PhoneHome(state: AppState, feed: HomeFeed, asked: HomeTitles) {
     val server = state.server ?: return
-    val width = LocalFormFactor.current.posterWidth
+    val page = homePage(state, asked) { plan(state) }
+    val list = rememberLazyListState()
+    val hero = heroHeight(0.84f)
+    Box(Modifier.fillMaxSize().background(Palette.canvas)) {
+        PullToRefreshBox(feed.asking, feed::again) {
+            LazyColumn(state = list, contentPadding = PaddingValues(bottom = 32.dp)) {
+                item("spotlight") { if (page.spotlight.isEmpty()) Spacer(Modifier.height(120.dp)) else Featured(state, server, page.spotlight, hero) }
+                items(page.rows, key = { it.key }) { row -> PhoneRow(row.title, onMore = row.more?.let { { state.push(it) } }) { cards(state, server, row) } }
+            }
+        }
+        HomeBar(state, list, hero)
+        if (state.roomOpen) Text("Private Room", style = IosType.caption, color = Palette.accent,
+            modifier = Modifier.align(Alignment.TopStart).statusBarsPadding().padding(start = 18.dp, top = 18.dp))
+    }
+}
+
+private fun LazyListScope.cards(state: AppState, server: Server, row: HomeRow) = itemsIndexed(row.cards, key = { _, card -> card.key }) { i, card ->
+    val open = { state.push(card.to()) }
+    val item = card.item
+    when {
+        item == null -> PictureCard(card.name, card.picture, server, Modifier.width(200.dp), onClick = open)
+        row.look == HomeRow.Look.UpNext -> UpNextCard(item, server, item.id in state.settings.watchlist, open)
+        row.look == HomeRow.Look.Ranked -> RankedPoster(item, server, i + 1, open)
+        row.look == HomeRow.Look.Poster && card.caption != null -> ItemCard(item, server, CardShape.Poster, line = card.caption, onClick = open)
+        else -> ItemCard(item, server, if (row.look == HomeRow.Look.Poster) CardShape.Poster else CardShape.Wide, onClick = open)
+    }
+}
+
+/** The bar over the top of Home. It comes as the spotlight goes, and until then only its buttons show, over the picture. */
+@Composable
+private fun HomeBar(state: AppState, list: LazyListState, hero: Dp) {
+    val context = LocalContext.current
+    val shown by barShown(list, hero)
+    val lastTv = remember { RemoteClient.lastTv(context) }
+    IosTopBar(shown, "Home", trailing = {
+        val over = Modifier.background(Color.Black.copy(alpha = 0.35f * (1f - shown)), CircleShape)
+        if (Flavor.isRemote && (lastTv != null || RemoteClient.found.isNotEmpty()))
+            IosCircle(Icons.Default.SettingsRemote, "Remote for the TV", { state.push(Screen.Remote) }, over, 34)
+        if (state.privateLibraries.isNotEmpty())
+            IosCircle(if (state.roomOpen) Icons.Default.LockOpen else Icons.Default.Lock, if (state.roomOpen) "Leave the private room" else "Private room",
+                { (context as? Activity)?.let(state::toggleRoom) }, over, 34, if (state.roomOpen) Palette.accent else Color.White)
+        IosAvatar(state.session?.userName.orEmpty()) { state.guarded { state.push(Screen.Settings) } }
+    })
+}
+
+/** A row under its title. With [onMore] the title opens the whole of it. */
+@Composable
+internal fun PhoneRow(title: String, onMore: (() -> Unit)? = null, content: LazyListScope.() -> Unit) {
+    Column(Modifier.padding(top = 18.dp)) {
+        IosSectionHeader(title, onMore)
+        LazyRow(contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), content = content)
+    }
+}
+
+/** A still with a slim bar for how far it has got, and under it how it goes on, the title and the episode. */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun UpNextCard(item: Item, server: Server, listed: Boolean, onClick: () -> Unit) {
+    val menu = LocalCardMenu.current
+    Column(Modifier.width(272.dp)) {
+        Box(Modifier.fillMaxWidth().aspectRatio(CardShape.Wide.ratio).pressScale().clip(RoundedCornerShape(10.dp))
+            .combinedClickable(remember { MutableInteractionSource() }, null, onLongClick = { menu?.invoke(item) }, onClick = onClick).background(Palette.surface)) {
+            Cover(imageFor(item, server, CardShape.Wide, 640), item.heading, Modifier.matchParentSize(), hidden = Prefs.of(LocalContext.current).hides(item))
+            item.progress?.let {
+                WatchedBar(it, Modifier.align(Alignment.BottomStart).padding(10.dp).fillMaxWidth(0.42f).clip(RoundedCornerShape(50)), Color.White, Color.White.copy(alpha = 0.35f))
+            }
+        }
+        IosCaption(howItGoesOn(item, listed), Modifier.padding(top = 8.dp))
+        Text(item.heading, style = IosType.headline, color = Palette.textPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        item.episodeLine?.let { Text(it, style = IosType.footnote, color = Palette.textSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+    }
+}
+
+/** [listed]: put into Up Next by hand. */
+internal fun howItGoesOn(item: Item, listed: Boolean): String = when {
+    item.positionTicks > 0 -> listOfNotNull("Resume", item.timeLeft).joinToString(" · ")
+    listed -> "Up Next"
+    item.isEpisode && item.indexNumber != 1 -> "Next Episode"
+    else -> "Start Watching"
+}
+
+/** A poster with its number in a Top 10 beside it. */
+@Composable
+private fun RankedPoster(item: Item, server: Server, rank: Int, onClick: () -> Unit) {
     Row(verticalAlignment = Alignment.Bottom) {
-        Text("$rank", style = TextStyle(fontSize = 72.sp, lineHeight = 72.sp, fontWeight = FontWeight.Black,
-            color = Palette.textPrimary.copy(alpha = 0.2f)), modifier = Modifier.padding(end = 2.dp))
-        Column(Modifier.width(width.dp)) {
-            Box(Modifier.fillMaxWidth().aspectRatio(2f / 3f).pressScale().focusCard({}, onClick) { PhoneMenu.item = item }.background(Palette.surface)) {
-                AsyncImage(imageFor(item, server, CardShape.Poster, width * 2), item.name,
-                    contentScale = ContentScale.Crop, modifier = Modifier.matchParentSize())
-            }
-            Spacer(Modifier.height(6.dp))
-            Text(item.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text("$rank", Modifier.padding(end = 2.dp),
+            style = TextStyle(fontSize = 72.sp, lineHeight = 72.sp, fontWeight = FontWeight.Black, color = Palette.textPrimary.copy(alpha = 0.2f)))
+        Column(Modifier.width(LocalFormFactor.current.posterWidth.dp)) {
+            CardPicture(item, server, CardShape.Poster, onClick = onClick)
+            Text(item.heading, Modifier.padding(top = 6.dp), style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
-    }
-}
-
-/** A library or genre, pictured by one of its titles, its name across it. */
-@Composable
-private fun PictureCard(name: String, picture: Item?, state: AppState, onClick: () -> Unit) {
-    val server = state.server ?: return
-    Box(Modifier.width(200.dp).aspectRatio(16f / 9f).pressScale().focusCard(onClick).background(Palette.surfaceRaised),
-        contentAlignment = Alignment.Center) {
-        picture?.let {
-            AsyncImage(server.imageUrl(it.id, "Backdrop", it.backdropTag, 420), null, contentScale = ContentScale.Crop,
-                modifier = Modifier.matchParentSize())
-        }
-        Box(Modifier.matchParentSize().background(Color.Black.copy(alpha = 0.45f)))
-        Text(name, textAlign = TextAlign.Center, maxLines = 2, modifier = Modifier.padding(10.dp),
-            style = TextStyle(fontSize = 18.sp, fontWeight = FontWeight.Bold, color = Color.White,
-                shadow = Shadow(Color.Black, blurRadius = 8f)))
     }
 }

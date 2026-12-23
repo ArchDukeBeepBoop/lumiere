@@ -1,18 +1,18 @@
 package app.lumiere.android.spatial
 
+import app.lumiere.android.Sources
 import com.meta.spatial.core.Pose
 import com.meta.spatial.core.Quaternion
 import com.meta.spatial.core.Vector3
+import java.io.File
+import java.util.Properties
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import java.io.File
-import java.util.Properties
 
 /**
- * The rooms drawn as a pair of pictures, one per eye: the cabin's furniture read as giant from a flat
- * picture (2026-11-15). A pair shown as one picture, or one picture shown as a pair, splits the room
- * across your eyes, so each place's pictures are checked for the shape their kind needs.
+ * The places drawn as a pair of pictures, one per eye. A pair shown as one picture, or one picture shown as a pair,
+ * splits the place across your eyes, so each is checked for the shape its kind needs.
  */
 class StereoRoomTest {
     private fun file(id: Int): File = drawableFile(id)
@@ -35,8 +35,7 @@ class StereoRoomTest {
         error("no frame header in ${file(id)}")
     }
 
-    // The cinema's doors and seats, and the station's sofa and laptop, read as giant too (2026-11-15); so would a
-    // landscape's deck and chairs, and every view round you is drawn for both eyes (2026-12-20).
+    // In a flat picture everything reads as equally far off, so furniture near you looks giant.
     @Test fun everyPlaceWithAViewIsDrawnForBothEyes() {
         assertEquals(Place.entries.filter { it.panorama }.toSet(), Place.STEREO)
         assertTrue("every room with a screen of its own", Place.entries.filter { it.drawn != null }.all { it.stereo })
@@ -56,8 +55,8 @@ class StereoRoomTest {
     /** What Scripts/env wrote of the screen drawn in [picture] as it was made (drawn_screen, PANO_SCREEN_OUT). */
     private fun record(picture: Int): Properties {
         val name = file(picture).nameWithoutExtension
-        val f = listOf("src/testQuest/resources/drawn", "app/src/testQuest/resources/drawn").map { File(it, "$name.properties") }
-            .firstOrNull { it.exists() } ?: error("$name: no record of its drawn screen; put Scripts/env's PANO_SCREEN_OUT beside it")
+        val f = Sources.file("testQuest/resources/drawn/$name.properties")
+        check(f.exists()) { "$name: no record of its drawn screen; put Scripts/env's PANO_SCREEN_OUT beside it" }
         return Properties().apply { f.inputStream().use { load(it) } }
     }
 
@@ -83,7 +82,7 @@ class StereoRoomTest {
     }
 
     // A pair drawn for eyes 64 mm apart shows its wall further off to eyes wider apart, nearer to eyes closer:
-    // a screen at the drawn distance hangs in front of its wall, or sinks into it (the user's words, 2026-11-15).
+    // a screen at the drawn distance hangs in front of its wall, or sinks into it.
     @Test fun `regression - for your eyes the screen sits on its drawn wall, not hung in front of it`() {
         for (seat in seats().filter { it.place.stereo }) {
             val d = seat.drawn

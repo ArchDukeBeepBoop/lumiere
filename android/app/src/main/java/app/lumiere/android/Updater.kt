@@ -9,21 +9,21 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import app.lumiere.android.api.Server
+import java.net.ConnectException
+import java.net.NoRouteToHostException
+import java.net.SocketTimeoutException
+import java.net.UnknownHostException
+import java.security.DigestInputStream
+import java.security.MessageDigest
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.Request
 import org.json.JSONObject
 
 /**
- * Software Update, as tvOS has it: a newer Lumiere, from the Mac. The Mac's
- * build is placed beside the server (Scripts/publish.sh); the app asks for its
- * version and, when newer, fetches it with the signed-in client and hands it
- * to Android's installer, which asks before installing. The projector has no
- * other way to be updated.
- *
- * One [status] for the whole app, so the menu bar, Settings and the recovery
- * screen all say the same thing: checking, up to date, the Mac out of reach,
- * a version ready, how far its download has come, or why it stopped.
+ * A newer Lumiere from the Mac, where Scripts/publish.sh puts it beside the server. The app asks for its version, fetches
+ * a newer one and hands it to Android's installer, which asks before it installs. There is one [status] for the app, so
+ * the menu, Settings and the safe mode all say the same.
  */
 object Updater {
     data class Available(val code: Int, val name: String, val sha256: String = "")
@@ -59,18 +59,10 @@ object Updater {
 
     val busy: Boolean get() = status is Status.Fetching || status is Status.Checking
 
-    /**
-     * Each app fetches only its own build: the TV's where the Mac has always
-     * kept it, the phone's and the Quest's under their own names — so a phone
-     * is never offered the TV's app.
-     */
+    /** Each app fetches only its own build: the TV's where the Mac has always kept it, the others under their own names. */
     private val channel = if (Flavor.tv) "" else "${BuildConfig.DEVICE}/"
 
-    /**
-     * Asks the Mac. Never interrupts a download under way. The Mac having no
-     * copy at all (404) is "up to date"; a refused or unanswered connection is
-     * "out of reach", never mistaken for it.
-     */
+    /** Asks the Mac, unless an update is being fetched. A Mac with no copy of the app answers 404, which is "up to date"; no answer at all is "out of reach". */
     suspend fun check(server: Server): Available? {
         if (status is Status.Fetching || status is Status.Confirming) return ready
         status = Status.Checking
@@ -99,18 +91,16 @@ object Updater {
 
     /** Why the Mac could not be asked, in words. */
     internal fun unreachable(e: Throwable): String = when (e) {
-        is java.net.ConnectException, is java.net.NoRouteToHostException ->
+        is ConnectException, is NoRouteToHostException ->
             "Lumiere on the Mac isn't answering. Is it open, with Local Network allowed in the Mac's Privacy & Security?"
-        is java.net.SocketTimeoutException, is java.net.UnknownHostException ->
+        is SocketTimeoutException, is UnknownHostException ->
             "The Mac didn't answer. Is it awake and on this network?"
         else -> e.message ?: "The Mac couldn't be asked."
     }
 
     /**
-     * Fetches and installs the update. The download is checked against the
-     * SHA-256 the Mac published with it before Android is handed anything: a
-     * cut-off or altered file is refused here, not half-installed. Returns
-     * why it stopped, or null once Android's own confirmation is on screen.
+     * Fetches and installs the update, checked against the SHA-256 the Mac published with it before Android is handed
+     * anything. Returns why it stopped, or null once Android's own confirmation is on screen.
      */
     suspend fun install(context: Context, server: Server): String? {
         if (status is Status.Fetching) return null
@@ -120,51 +110,51 @@ object Updater {
         }
         status = Status.Fetching(update, null)
         val why = withContext(Dispatchers.IO) {
+            val installer = context.packageManager.packageInstaller
+            var id = -1
             runCatching {
-                val installer = context.packageManager.packageInstaller
-                val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL)
-                val id = installer.createSession(params)
+                id = installer.createSession(PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL))
                 installer.openSession(id).use { session ->
-                    server.http.newCall(Request.Builder().url(server.url("Lumiere/Android/${channel}lumiere.apk")).build())
-                        .execute().use { r ->
-                            if (!r.isSuccessful) error("the Mac answered ${r.code}")
-                            val body = r.body!!
-                            val total = body.contentLength()
-                            val digest = java.security.MessageDigest.getInstance("SHA-256")
-                            session.openWrite("lumiere.apk", 0, if (total > 0) total else -1).use { out ->
-                                val input = java.security.DigestInputStream(body.byteStream(), digest)
-                                val buf = ByteArray(64 * 1024)
-                                var done = 0L
-                                var shown = -1
-                                while (true) {
-                                    val n = input.read(buf)
-                                    if (n < 0) break
-                                    out.write(buf, 0, n)
-                                    done += n
-                                    // A step per percent: the bar moves, recomposition stays rare.
-                                    if (total > 0) {
-                                        val pct = (done * 100 / total).toInt()
-                                        if (pct != shown) { shown = pct; status = Status.Fetching(update, pct / 100f) }
-                                    }
-                                }
-                                session.fsync(out)
-                            }
-                            val got = digest.digest().joinToString("") { "%02x".format(it) }
-                            val expected = update.sha256.lowercase()
-                            if (expected.isNotEmpty() && got != expected) {
-                                session.abandon()
-                                error("the download did not match the Mac's copy; nothing was installed")
-                            }
-                        }
-                    val done = PendingIntent.getBroadcast(context, 0, Intent(context, InstallResult::class.java),
-                        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE)
-                    session.commit(done.intentSender)
+                    val got = fetch(server, session) { status = Status.Fetching(update, it) }
+                    if (update.sha256.isNotEmpty() && got != update.sha256.lowercase()) error("The download did not match the Mac's copy. Nothing was installed.")
+                    session.commit(PendingIntent.getBroadcast(context, 0, Intent(context, InstallResult::class.java),
+                        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE).intentSender)
                 }
                 null
-            }.getOrElse { it.message ?: "couldn't fetch the update" }
+            }.getOrElse {
+                // An install session left open keeps its half of the download on the disk.
+                if (id >= 0) runCatching { installer.abandonSession(id) }
+                it.message ?: "The update couldn't be fetched."
+            }
         }
         status = if (why == null) Status.Confirming(update) else Status.Failed(update, why)
         return why
+    }
+
+    /** The Mac's build written into [session]; its SHA-256. [progress] is told each percent. */
+    private fun fetch(server: Server, session: PackageInstaller.Session, progress: (Float) -> Unit): String {
+        val digest = MessageDigest.getInstance("SHA-256")
+        server.http.newCall(Request.Builder().url(server.url("Lumiere/Android/${channel}lumiere.apk")).build()).execute().use { r ->
+            if (!r.isSuccessful) error("The Mac answered ${r.code}.")
+            val body = r.body!!
+            val total = body.contentLength()
+            session.openWrite("lumiere.apk", 0, if (total > 0) total else -1).use { out ->
+                val input = DigestInputStream(body.byteStream(), digest)
+                val buf = ByteArray(64 * 1024)
+                var done = 0L
+                var shown = -1
+                while (true) {
+                    val n = input.read(buf)
+                    if (n < 0) break
+                    out.write(buf, 0, n)
+                    done += n
+                    val pct = if (total > 0) (done * 100 / total).toInt() else shown
+                    if (pct != shown) { shown = pct; progress(pct / 100f) }
+                }
+                session.fsync(out)
+            }
+        }
+        return digest.digest().joinToString("") { "%02x".format(it) }
     }
 
     /** Android's answer, from [InstallResult]. */

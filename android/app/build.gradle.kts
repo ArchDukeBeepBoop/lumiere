@@ -12,17 +12,13 @@ android {
         applicationId = "app.lumiere.android"
         minSdk = 26
         targetSdk = 36
-        // Minutes since 2026, so every build is newer than the one before —
-        // whichever session or copy of the code made it. Commit counts were
-        // tried first and two sessions' counts drifted apart: the phone held 24
-        // and would not take 17.
+        // Minutes since 2026, so every build is newer than the last, whichever copy of the code it is made from.
         val minutes = ((System.currentTimeMillis() / 1000 - 1767225600L) / 60).toInt()
         versionCode = minutes
         versionName = "1.${minutes / 1440}.${minutes % 1440}"
     }
     signingConfigs {
-        // The same key the first installs were signed with, so a release
-        // replaces them in place — sign-in, settings and downloads kept.
+        // The key the first installs were signed with, so that an update keeps the sign-in, settings and downloads.
         create("home") {
             storeFile = file(System.getProperty("user.home") + "/.android/debug.keystore")
             storePassword = "android"
@@ -30,10 +26,7 @@ android {
             keyPassword = "android"
         }
     }
-    // Three apps from one codebase — the phone's, the TV's and the Quest's —
-    // each its own install, each knowing what it is rather than guessing. The
-    // TV keeps the first ID, so the projector, which updates only through the
-    // Mac, carries on in place.
+    // Three apps, each its own install that knows what it is. The TV's keeps the first ID: a projector can only update in place.
     flavorDimensions += "device"
     productFlavors {
         create("phone") {
@@ -52,8 +45,7 @@ android {
             applicationIdSuffix = ".quest"
             manifestPlaceholders["appLabel"] = "Lumiere"
             buildConfigField("String", "DEVICE", "\"quest\"")
-            // The room (Meta Spatial SDK) needs Horizon OS's Android 14; Quest 3 and 3S are arm64,
-            // so other processors' libraries would only add weight. The phone and TV are unchanged.
+            // The Spatial SDK needs Horizon OS's Android 14, and the Quest 3 and 3S are arm64.
             minSdk = 34
             ndk { abiFilters += "arm64-v8a" }
             proguardFile("proguard-quest.pro")
@@ -72,8 +64,7 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
     buildFeatures { compose = true; buildConfig = true }
-    // New lint findings fail the gate (Scripts/check.sh); the ones already here are
-    // recorded in lint-baseline.xml and paid down over time, never added to.
+    // A new lint finding fails the gate (Scripts/check.sh). The baseline holds the older ones, and is never added to.
     lint {
         baseline = file("lint-baseline.xml")
         abortOnError = true
@@ -109,8 +100,7 @@ dependencies {
     implementation("io.github.peerless2012:ass-media:0.3.0-rc03")
     implementation("androidx.profileinstaller:profileinstaller:1.3.1")
 
-    // The Quest's room, window and Theater (Meta Spatial SDK), in the Quest's app alone.
-    // See docs/QUEST_PLAN.md section 0 and app/src/quest.
+    // The theater (Meta Spatial SDK), in the Quest's app alone. See docs/QUEST_PLAN.md section 0.
     val spatial = "0.14.0"
     "questImplementation"("com.meta.spatial:meta-spatial-sdk:$spatial")
     "questImplementation"("com.meta.spatial:meta-spatial-sdk-toolkit:$spatial")
@@ -124,8 +114,7 @@ dependencies {
     testImplementation("org.json:json:20240303")
 }
 
-// The familiar `./gradlew assembleRelease testDebugUnitTest` still works with
-// three apps: this runs each app's unit tests.
+// Each app's unit tests.
 tasks.register("testDebugUnitTest") {
     dependsOn("testPhoneDebugUnitTest", "testTvDebugUnitTest", "testQuestDebugUnitTest")
 }

@@ -1,7 +1,8 @@
 package app.lumiere.android.api
 
-import org.json.JSONArray
-import org.json.JSONObject
+import java.time.Duration
+import java.time.Instant
+import java.time.OffsetDateTime
 
 /** Ticks are Jellyfin's unit: 10,000,000 to the second. */
 const val TICKS_PER_SECOND = 10_000_000L
@@ -22,6 +23,10 @@ data class Item(
     val runtimeTicks: Long? = null,
     val positionTicks: Long = 0,
     val played: Boolean = false,
+    /** How often it has been watched. */
+    val playCount: Int = 0,
+    /** When it was last played, on any device: the server's ISO date. */
+    val lastPlayed: String? = null,
     val unplayedCount: Int? = null,
     val primaryTag: String? = null,
     val backdropTag: String? = null,
@@ -52,7 +57,7 @@ data class Item(
     val studios: List<String> = emptyList(),
     val extraType: String? = null,
     val childCount: Int? = null,
-    /** When it was added to the library, as the server's ISO date — sorts as text. */
+    /** When it was added to the library: the server's ISO date, which sorts as text. */
     val dateCreated: String? = null,
 ) {
     val isAudio get() = type == "Audio"
@@ -69,6 +74,35 @@ data class Item(
             return (positionTicks.toFloat() / total).coerceIn(0f, 1f)
         }
 
+    /** What it is, in a word. */
+    val kind: String?
+        get() = when (type) {
+            "Series" -> "TV Show"
+            "MusicAlbum" -> "Album"
+            "Audio" -> "Song"
+            "Movie", "Episode", "Video" -> type
+            else -> null
+        }
+
+    /** What a title goes by: an episode by its show, anything else by its own name. */
+    val heading: String get() = if (isEpisode) seriesName ?: name else name
+
+    /** "S1 · E4 · Pilot" for an episode, nothing otherwise. */
+    val episodeLine: String? get() = if (isEpisode) listOfNotNull(episodeLabel, name.ifEmpty { null }).joinToString(" · ") else null
+
+    /** Who a song is by: everyone credited on it, else the album's artist. */
+    val artistLine: String get() = artists.joinToString(", ").ifEmpty { albumArtist.orEmpty() }
+
+    /** A song kept on this phone, not on the Mac: its id is where it is. */
+    val onPhone: Boolean get() = id.startsWith("content:") || id.startsWith("file:")
+
+    /** "1 hr 32 min", where its length is known. */
+    val length: String? get() = runtimeTicks?.takeIf { it > 0 }?.let { minutesInWords((it / TICKS_PER_SECOND / 60).coerceAtLeast(1)) }
+
+    /** "35 min left" of a title under way. */
+    val timeLeft: String?
+        get() = if (progress == null) null else minutesInWords((((runtimeTicks ?: 0) - positionTicks) / TICKS_PER_SECOND / 60).coerceAtLeast(1)) + " left"
+
     /** "S1 · E4" for an episode, nothing otherwise. */
     val episodeLabel: String?
         get() {
@@ -78,6 +112,29 @@ data class Item(
             return listOfNotNull(season, episode).joinToString(" · ").ifEmpty { null }
         }
 }
+
+/** "4K" or "HD", else nothing. By its width first: a film with its black bars cut off has lost height, not detail. */
+fun pictureSize(width: Int?, height: Int?): String? = when {
+    (width ?: 0) >= 3400 || (height ?: 0) >= 2000 -> "4K"
+    (width ?: 0) >= 1200 || (height ?: 0) >= 700 -> "HD"
+    else -> null
+}
+
+/** 92 as "1 hr 32 min". */
+fun minutesInWords(total: Long): String = when {
+    total < 60 -> "$total min"
+    total % 60 == 0L -> "${total / 60} hr"
+    else -> "${total / 60} hr ${total % 60} min"
+}
+
+/** "42:10", or "1:42:10" from an hour. */
+fun clock(seconds: Double): String {
+    val s = seconds.toInt().coerceAtLeast(0)
+    return if (s >= 3600) "%d:%02d:%02d".format(s / 3600, s / 60 % 60, s % 60) else "%d:%02d".format(s / 60, s % 60)
+}
+
+/** What is left, "−3:10". */
+fun clockLeft(seconds: Double): String = "−" + clock(seconds)
 
 /** Someone in the cast or crew; [role] is the character for an actor. */
 data class Person(val id: String, val name: String, val role: String?, val type: String?, val imageTag: String?)
@@ -93,7 +150,14 @@ data class MediaStream(
     val width: Int? = null,
     val height: Int? = null,
     val bitDepth: Int? = null,
-)
+    val isHdr: Boolean = false,
+) {
+    /** What a subtitle file of this kind ends in. */
+    val extension: String get() = when (val kind = codec?.lowercase()) { null, "subrip", "srt" -> "srt"; "ass", "ssa" -> "ass"; else -> kind }
+}
+
+/** The subtitles in files of their own beside the video. */
+val Item.sidecars: List<MediaStream> get() = streams.filter { it.type == "Subtitle" && it.isExternal }
 
 data class Chapter(val startSeconds: Double, val name: String?)
 
@@ -108,108 +172,21 @@ data class Session(
     val serverName: String,
 )
 
-private fun JSONObject.str(key: String): String? =
-    if (has(key) && !isNull(key)) optString(key).ifEmpty { null } else null
+/** From here on a title counts as watched, and Play begins it again. */
+const val WATCHED_AT = 0.95
 
-private fun JSONObject.int(key: String): Int? = if (has(key) && !isNull(key)) optInt(key) else null
-private fun JSONObject.long(key: String): Long? = if (has(key) && !isNull(key)) optLong(key) else null
+/** Whether a title left at [ticks] was seen to its end: there is nothing to go on with, whatever the Mac keeps as its place. */
+fun isOver(ticks: Long, runtime: Long?): Boolean = runtime != null && runtime > 0 && ticks > runtime * WATCHED_AT
 
-private fun JSONArray?.objects(): List<JSONObject> =
-    if (this == null) emptyList() else (0 until length()).mapNotNull { optJSONObject(it) }
-
-/** Reads the BaseItem shape. Pure, so it is tested against captured JSON. */
-fun parseItem(o: JSONObject): Item {
-    val user = o.optJSONObject("UserData")
-    val images = o.optJSONObject("ImageTags")
-    val source = o.optJSONArray("MediaSources").objects().firstOrNull()
-    val streams = (o.optJSONArray("MediaStreams") ?: source?.optJSONArray("MediaStreams")).objects()
-    return Item(
-        id = o.optString("Id"),
-        name = o.optString("Name"),
-        type = o.optString("Type"),
-        overview = o.str("Overview"),
-        year = o.int("ProductionYear"),
-        seriesId = o.str("SeriesId"),
-        seriesName = o.str("SeriesName"),
-        seasonId = o.str("SeasonId"),
-        seasonName = o.str("SeasonName"),
-        indexNumber = o.int("IndexNumber"),
-        parentIndexNumber = o.int("ParentIndexNumber"),
-        runtimeTicks = o.long("RunTimeTicks"),
-        positionTicks = user?.optLong("PlaybackPositionTicks") ?: 0,
-        played = user?.optBoolean("Played") ?: false,
-        unplayedCount = user?.int("UnplayedItemCount"),
-        primaryTag = images?.str("Primary"),
-        thumbTag = images?.str("Thumb"),
-        backdropTag = o.optJSONArray("BackdropImageTags")?.optString(0)?.ifEmpty { null },
-        parentBackdropId = o.str("ParentBackdropItemId"),
-        parentBackdropTag = o.optJSONArray("ParentBackdropImageTags")?.optString(0)?.ifEmpty { null },
-        seriesPrimaryTag = o.str("SeriesPrimaryImageTag"),
-        officialRating = o.str("OfficialRating"),
-        communityRating = if (o.has("CommunityRating") && !o.isNull("CommunityRating"))
-            o.optDouble("CommunityRating") else null,
-        genres = o.optJSONArray("Genres")?.let { a -> (0 until a.length()).map { a.optString(it) } }
-            ?: emptyList(),
-        collectionType = o.str("CollectionType"),
-        isFolder = o.optBoolean("IsFolder"),
-        mediaSourceId = source?.str("Id"),
-        streams = streams.map {
-            MediaStream(
-                index = it.optInt("Index"),
-                type = it.optString("Type"),
-                language = it.str("Language"),
-                title = it.str("DisplayTitle") ?: it.str("Title"),
-                codec = it.str("Codec"),
-                isDefault = it.optBoolean("IsDefault"),
-                isExternal = it.optBoolean("IsExternal"),
-                width = it.int("Width"), height = it.int("Height"), bitDepth = it.int("BitDepth"),
-            )
-        },
-        libraryId = o.str("TopParentId"),
-        album = o.str("Album"),
-        albumId = o.str("AlbumId") ?: if (o.optString("Type") == "Audio") o.str("ParentId") else null,
-        albumArtist = o.str("AlbumArtist"),
-        artists = o.optJSONArray("Artists")?.let { a -> (0 until a.length()).map { a.optString(it) } }
-            ?: emptyList(),
-        favorite = user?.optBoolean("IsFavorite") ?: false,
-        parentId = o.str("ParentId"),
-        logoTag = images?.str("Logo"),
-        seriesLogoTag = o.str("ParentLogoImageTag"),
-        people = o.optJSONArray("People").objects().map {
-            Person(it.optString("Id"), it.optString("Name"), it.str("Role"), it.str("Type"), it.str("PrimaryImageTag"))
-        },
-        studios = o.optJSONArray("Studios").objects().map { it.optString("Name") },
-        extraType = o.str("ExtraType"),
-        childCount = o.int("ChildCount"),
-        dateCreated = o.optString("DateCreated").ifEmpty { null },
-        chapters = o.optJSONArray("Chapters").objects().map {
-            Chapter(it.optLong("StartPositionTicks") / TICKS_PER_SECOND.toDouble(), it.str("Name"))
-        },
-    )
-}
-
-/** `{"Items": [...]}` or a bare array, which /Items/Latest answers with. */
-fun parseItems(body: String): List<Item> {
-    val trimmed = body.trimStart()
-    val array = if (trimmed.startsWith("[")) JSONArray(trimmed)
-    else JSONObject(trimmed).optJSONArray("Items")
-    return array.objects().map(::parseItem)
-}
-
-fun parseSegments(body: String): List<Segment> =
-    JSONObject(body).optJSONArray("Items").objects().map {
-        Segment(
-            type = it.optString("Type"),
-            startSeconds = it.optLong("StartTicks") / TICKS_PER_SECOND.toDouble(),
-            endSeconds = it.optLong("EndTicks") / TICKS_PER_SECOND.toDouble(),
-        )
-    }
-
+private val MARKED_3D = Regex("""(?i)(\b3d\b|\bh?sbs\b|\bh?ou\b|half[- ]?sbs)""")
 /** A film in 3D, by the markers its file name or title carries (3D, SBS, OU). */
-val Item.is3D: Boolean get() = Regex("""(?i)(\b3d\b|\bh?sbs\b|\bh?ou\b|half[- ]?sbs)""").containsMatchIn(name)
+val Item.is3D: Boolean get() = MARKED_3D.containsMatchIn(name)
 
-/** Added in the last week and not yet started — Apple's "New" on an Up Next card. */
-val Item.isNew: Boolean get() = !played && positionTicks == 0L && dateCreated?.let {
-    runCatching { java.time.OffsetDateTime.parse(it).toInstant() }.getOrNull()
-        ?.isAfter(java.time.Instant.now().minus(java.time.Duration.ofDays(7)))
-} == true
+/** One of the server's dates. */
+private fun moment(iso: String?): Instant? = iso?.let { runCatching { OffsetDateTime.parse(it).toInstant() }.getOrNull() }
+
+/** Added in the last week and not yet started. */
+val Item.isNew: Boolean get() = !played && positionTicks == 0L && moment(dateCreated)?.isAfter(Instant.now().minus(Duration.ofDays(7))) == true
+
+/** Whether any device has played it since [ms], a time by this one's clock. */
+fun Item.playedSince(ms: Long): Boolean = moment(lastPlayed)?.isAfter(Instant.ofEpochMilli(ms)) == true

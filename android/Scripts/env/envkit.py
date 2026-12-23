@@ -1,10 +1,10 @@
-"""Lumiere's environment kit: the places round you, made as a game's are.
+"""Lumiere's environment kit: the places round you, modelled, and their light baked.
 
-Each place is modelled here in Blender (bpy, run headless), lit with real
-lights, and its light baked into textures with Cycles — soft shadows, light
-pooling under lamps, the bounce off a wall — then exported as glTF for the
-Quest, which draws it unlit and cheaply, dimming it for a film by its
-materials' colour (BakedPlace on the headset).
+Each place is modelled here in Blender (bpy, run headless) and lit with real
+lights. Cycles bakes that light into textures: soft shadows, pools under the
+lamps, the bounce off a wall. It is exported as glTF for the Quest, which
+draws it unlit and cheaply, dimming it for a film by its materials' colour
+(BakedPlace on the headset).
 
 Coordinates are given in the seat's frame the app uses: x to your LEFT, y
 UP, z AHEAD toward the screen (P). The glTF exporter's Y-up conversion turns
@@ -225,8 +225,8 @@ def _mesh_object(name, bm, mat, smooth=False):
 
 
 def profile(name, x0, x1, pts, mat=None, caps=True, floor=-1.0):
-    """A stepped surface — a flight of stairs, a hall's risers and rows — from its profile [pts], (z, y)
-    pairs from front to back, run across from [x0] to [x1]; [caps] closes its ends down to [floor].
+    """A stepped surface, such as a flight of stairs or a hall's rows, from its profile [pts]: (z, y)
+    pairs from front to back, run across from [x0] to [x1]. [caps] closes its ends down to [floor].
     Faces look up and toward the screen, the way the steps are seen."""
     bm = bmesh.new()
     a = [bm.verts.new(P(x0, y, z)) for z, y in pts]
@@ -654,8 +654,8 @@ def pano_sky(sky, yaw_deg=0.0, roll_deg=0.0):
 
 
 def lights_down(level):
-    """The house lights down to [level] for a film: every light and lamp face dimmed, the sky with them;
-    what stays lit (glow: — an exit sign, a step light, a fire and the light it throws) stays as it is."""
+    """The house lights down to [level] for a film: every light and lamp face dimmed, the sky with them.
+    What is named "glow:" (an exit sign, a step light, a fire and the light it throws) stays as it is."""
     for l in bpy.data.lights:
         if not l.name.startswith("glow:"): l.energy *= level
     for m in bpy.data.materials:

@@ -15,12 +15,17 @@ import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Cancel
@@ -29,6 +34,8 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.State
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -37,26 +44,29 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
-/*
- * The phone's look, after the Apple TV app on an iPhone: large bold titles,
- * white capsule buttons, frosted round ones, rows that answer a touch by
- * sinking a little, grouped lists, and small capitals over a card's name.
- */
+// The phone's own controls: large titles, capsule buttons, rows that sink a little under a finger, and grouped lists.
 
-/** iOS's type: tight, heavy titles; quiet captions. */
+/** Its sizes of type. */
 object IosType {
     val largeTitle = TextStyle(fontSize = 32.sp, lineHeight = 38.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.5).sp)
     val title = TextStyle(fontSize = 21.sp, lineHeight = 26.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.3).sp)
@@ -66,14 +76,10 @@ object IosType {
     val footnote = TextStyle(fontSize = 13.sp, lineHeight = 17.sp)
 }
 
-/**
- * Sinks a little under the finger and springs back, as iOS's cards and
- * buttons do. Only watches the touch: taps, long presses and scrolling still
- * go to whatever handles them.
- */
-fun Modifier.pressScale(pressed: Float = 0.96f): Modifier = composed {
+/** Sinks a little under the finger and springs back. It only watches: taps, long presses and scrolling still go where they went. */
+fun Modifier.pressScale(): Modifier = composed {
     var down by remember { mutableStateOf(false) }
-    val scale by animateFloatAsState(if (down) pressed else 1f,
+    val scale by animateFloatAsState(if (down) 0.96f else 1f,
         spring(dampingRatio = 0.55f, stiffness = if (down) 1400f else 500f), label = "press")
     this
         .graphicsLayer { scaleX = scale; scaleY = scale }
@@ -93,7 +99,7 @@ fun Modifier.pressScale(pressed: Float = 0.96f): Modifier = composed {
         }
 }
 
-/** Clickable with the press and a light tick, no ripple — iOS has none. */
+/** Pressed, it sinks and gives a light tick, with no ripple. */
 fun Modifier.iosClick(onClick: () -> Unit): Modifier = composed {
     val haptic = LocalHapticFeedback.current
     this.pressScale().clickable(remember { MutableInteractionSource() }, indication = null) {
@@ -101,46 +107,30 @@ fun Modifier.iosClick(onClick: () -> Unit): Modifier = composed {
     }
 }
 
-/**
- * Apple's capsule button: white with dark words for the main action, a
- * frosted grey for the others.
- */
+/** [LButton] with an icon and a name. */
 @Composable
-fun IosButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, icon: ImageVector? = null,
-              primary: Boolean = true, enabled: Boolean = true) {
-    val fg = if (primary) Color.Black else Color.White
-    Row(modifier.height(48.dp).clip(RoundedCornerShape(12.dp))
-        .background(if (primary) Color.White.copy(alpha = if (enabled) 1f else 0.5f) else Color.White.copy(alpha = 0.16f))
-        .then(if (enabled) Modifier.iosClick(onClick) else Modifier).padding(horizontal = 18.dp),
-        horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
-        icon?.let { Icon(it, null, tint = fg, modifier = Modifier.size(20.dp)); Spacer(Modifier.width(6.dp)) }
-        Text(text, style = IosType.headline, color = fg, maxLines = 1, overflow = TextOverflow.Ellipsis)
+fun IosButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, icon: ImageVector? = null, primary: Boolean = true) =
+    LButton(onClick, modifier.height(48.dp), primary) {
+        icon?.let { Icon(it, null, Modifier.size(20.dp)); Spacer(Modifier.width(6.dp)) }
+        Text(text, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
-}
 
 /** A frosted circle with an icon: "+", "…", the remote, the back chevron over artwork. */
 @Composable
-fun IosCircle(icon: ImageVector, label: String, onClick: () -> Unit, modifier: Modifier = Modifier, size: Int = 44,
-              tint: Color = Color.White, filled: Boolean = false) {
-    Box(modifier.size(size.dp).clip(CircleShape)
-        .background(if (filled) Color.White else Color.White.copy(alpha = 0.16f))
-        .iosClick(onClick), contentAlignment = Alignment.Center) {
-        Icon(icon, label, tint = if (filled) Color.Black else tint, modifier = Modifier.size((size * 0.5f).dp))
+fun IosCircle(icon: ImageVector, label: String, onClick: () -> Unit, modifier: Modifier = Modifier, size: Int = 44, tint: Color = Color.White) {
+    Box(modifier.size(size.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.16f)).iosClick(onClick), contentAlignment = Alignment.Center) {
+        Icon(icon, label, tint = tint, modifier = Modifier.size((size * 0.5f).dp))
     }
 }
 
-/** A row's title in Apple's weight, with a chevron when it opens the whole row. */
+/** A row's title, with a chevron when it opens the whole row. */
 @Composable
-fun IosSectionHeader(title: String, modifier: Modifier = Modifier, subtitle: String? = null, onMore: (() -> Unit)? = null) {
-    Column(modifier.fillMaxWidth().then(if (onMore != null) Modifier.clickable(remember { MutableInteractionSource() }, null, onClick = onMore) else Modifier)
-        .padding(horizontal = LocalFormFactor.current.gutter.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(title, style = IosType.title, color = Palette.textPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f, fill = false))
-            if (onMore != null) Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, "See all", tint = Palette.textSecondary,
-                modifier = Modifier.size(26.dp))
-        }
-        subtitle?.let { Text(it, style = IosType.footnote, color = Palette.textSecondary) }
+fun IosSectionHeader(title: String, onMore: (() -> Unit)? = null) {
+    Row(Modifier.fillMaxWidth().then(if (onMore != null) Modifier.clickable(remember { MutableInteractionSource() }, null, onClick = onMore) else Modifier)
+        .padding(horizontal = LocalFormFactor.current.gutter), verticalAlignment = Alignment.CenterVertically) {
+        Text(title, style = IosType.title, color = Palette.textPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f, fill = false))
+        if (onMore != null) Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, "See all", tint = Palette.textSecondary, modifier = Modifier.size(26.dp))
     }
 }
 
@@ -150,25 +140,20 @@ fun IosCaption(text: String, modifier: Modifier = Modifier, color: Color = Palet
     Text(text.uppercase(), style = IosType.caption, color = color, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = modifier)
 }
 
-/** A screen's large title, with its buttons on the right. */
+/** A phone page's own name, with its buttons on the right. [margin] is 0 in a list that has one. As tall with buttons as without, so every page's stands at one height. */
 @Composable
-fun IosLargeTitle(title: String, modifier: Modifier = Modifier, trailing: @Composable RowScope.() -> Unit = {}) {
-    Row(modifier.fillMaxWidth().padding(start = 16.dp, end = 12.dp, top = 8.dp, bottom = 6.dp),
-        verticalAlignment = Alignment.CenterVertically) {
+fun IosLargeTitle(title: String, margin: Dp = 16.dp, trailing: @Composable RowScope.() -> Unit = {}) {
+    Row(Modifier.fillMaxWidth().padding(start = margin, end = margin, top = 8.dp, bottom = 6.dp).heightIn(min = 38.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(title, style = IosType.largeTitle, color = Palette.textPrimary, modifier = Modifier.weight(1f))
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically, content = trailing)
     }
 }
 
-/**
- * The bar that settles over the top as a page scrolls: clear over artwork,
- * then near-black with the page's name, as iOS's navigation bar does.
- * [shown] from 0 (clear) to 1.
- */
+/** The bar over the top of a page as it scrolls: clear at [shown] 0, and near black with the page's name at 1. */
 @Composable
-fun IosTopBar(shown: Float, title: String, modifier: Modifier = Modifier, underStatusBar: Boolean = true,
+fun IosTopBar(shown: Float, title: String, underStatusBar: Boolean = true,
               leading: @Composable RowScope.() -> Unit = {}, trailing: @Composable RowScope.() -> Unit = {}) {
-    Box(modifier.fillMaxWidth().background(Palette.canvas.copy(alpha = 0.97f * shown))) {
+    Box(Modifier.fillMaxWidth().background(Palette.canvas.copy(alpha = shown))) {
         Row(Modifier.fillMaxWidth().then(if (underStatusBar) Modifier.statusBarsPadding() else Modifier).height(if (underStatusBar) 52.dp else 44.dp)
             .padding(horizontal = 10.dp),
             verticalAlignment = Alignment.CenterVertically) {
@@ -182,123 +167,98 @@ fun IosTopBar(shown: Float, title: String, modifier: Modifier = Modifier, underS
     }
 }
 
-/** One row of a grouped list: a coloured tile, a name, a value, a chevron. */
-data class IosRow(
-    val title: String,
-    val icon: ImageVector? = null,
-    val tile: Color = Color(0xFF2D3150),
-    val value: String? = null,
-    val destructive: Boolean = false,
-    val onClick: () -> Unit,
-)
-
-/** iOS's inset grouped list: rounded together, hairlines between. */
+/** How far the bar over a page has come in, as the foot of the [picture] at its top goes under it. */
 @Composable
-fun IosGroup(rows: List<IosRow>, modifier: Modifier = Modifier, header: String? = null, footer: String? = null) {
-    if (rows.isEmpty()) return
-    Column(modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
-        header?.let { IosCaption(it, Modifier.padding(start = 16.dp, bottom = 6.dp)) }
-        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Palette.surface)) {
-            rows.forEachIndexed { i, r ->
-                Row(Modifier.fillMaxWidth().clickable(onClick = r.onClick).padding(horizontal = 14.dp, vertical = 11.dp),
-                    verticalAlignment = Alignment.CenterVertically) {
-                    r.icon?.let {
-                        Box(Modifier.size(30.dp).clip(RoundedCornerShape(7.dp)).background(r.tile), contentAlignment = Alignment.Center) {
-                            Icon(it, null, tint = Color.White, modifier = Modifier.size(19.dp))
-                        }
-                        Spacer(Modifier.width(12.dp))
-                    }
-                    Text(r.title, style = IosType.body, color = if (r.destructive) Color(0xFFFF453A) else Palette.textPrimary,
-                        modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    r.value?.let { Text(it, style = IosType.body, color = Palette.textSecondary, maxLines = 1) }
-                    Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = Palette.textMuted, modifier = Modifier.size(22.dp))
+fun barShown(list: LazyListState, picture: Dp): State<Float> {
+    val height = with(LocalDensity.current) { picture.toPx() }
+    return remember(list, height) { derivedStateOf {
+        if (list.firstVisibleItemIndex > 0) 1f else ((list.firstVisibleItemScrollOffset - height * 0.55f) / (height * 0.25f)).coerceIn(0f, 1f)
+    } }
+}
+
+/** One row of a grouped list: a coloured tile, a name, a value, a chevron. */
+class IosRow(val title: String, val icon: ImageVector, val tile: Color, val value: String? = null, val onClick: () -> Unit)
+
+/** Rows in one rounded group, with hairlines between them. */
+@Composable
+fun IosGroup(rows: List<IosRow>, modifier: Modifier = Modifier) {
+    Column(modifier.fillMaxWidth().padding(horizontal = 16.dp).clip(RoundedCornerShape(12.dp)).background(Palette.surface)) {
+        rows.forEachIndexed { i, r ->
+            Row(Modifier.fillMaxWidth().clickable(onClick = r.onClick).padding(horizontal = 14.dp, vertical = 11.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(30.dp).clip(RoundedCornerShape(7.dp)).background(r.tile), contentAlignment = Alignment.Center) {
+                    Icon(r.icon, null, tint = Color.White, modifier = Modifier.size(19.dp))
                 }
-                if (i < rows.lastIndex) HorizontalDivider(Modifier.padding(start = if (r.icon != null) 56.dp else 14.dp),
-                    0.5.dp, Palette.border)
+                Spacer(Modifier.width(12.dp))
+                Text(r.title, style = IosType.body, color = Palette.textPrimary, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                r.value?.let { Text(it, style = IosType.body, color = Palette.textSecondary, maxLines = 1) }
+                Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = Palette.textMuted, modifier = Modifier.size(22.dp))
             }
+            if (i < rows.lastIndex) HorizontalDivider(Modifier.padding(start = 56.dp), 0.5.dp, Palette.border)
         }
-        footer?.let { Text(it, style = IosType.footnote, color = Palette.textSecondary, modifier = Modifier.padding(start = 16.dp, top = 6.dp, end = 16.dp)) }
     }
 }
 
-/** The account's initial in a circle, top right, as Apple puts the account there; opens Settings. */
+/** The account's initial in a circle, which opens Settings. */
 @Composable
 fun IosAvatar(name: String, onClick: () -> Unit) {
     Box(Modifier.size(34.dp).clip(CircleShape)
-        .background(androidx.compose.ui.graphics.Brush.linearGradient(listOf(Color(0xFF8E8E93), Color(0xFF48484A))))
+        .background(Brush.linearGradient(listOf(Tint.grey, Tint.slate)))
         .iosClick(onClick), contentAlignment = Alignment.Center) {
         Text(name.trim().firstOrNull()?.uppercase() ?: "•", style = IosType.headline, color = Color.White)
     }
 }
 
-/** iOS's capsule filter: white with dark words when chosen, grey otherwise. */
 @Composable
-fun IosChip(selected: Boolean, label: String, onClick: () -> Unit) {
-    Text(label, style = IosType.footnote.copy(fontWeight = FontWeight.SemiBold), color = if (selected) Color.Black else Palette.textPrimary,
-        maxLines = 1, modifier = Modifier.clip(RoundedCornerShape(50)).background(if (selected) Color.White else Palette.surface)
-            .iosClick(onClick).padding(horizontal = 14.dp, vertical = 7.dp))
-}
+fun IosChip(selected: Boolean, label: String, onClick: () -> Unit) = LChip(selected, onClick, { Text(label, maxLines = 1) })
 
-/** iOS's rounded search field, the magnifier and placeholder inside, a clear button once typed in. */
+/** Where a search is typed, with a cross that clears it. [idle] stands in the cross's place while nothing is typed. */
 @Composable
-fun IosSearchField(value: String, onChange: (String) -> Unit, placeholder: String, modifier: Modifier = Modifier) {
-    Row(modifier.fillMaxWidth().height(38.dp).clip(RoundedCornerShape(10.dp)).background(Palette.surface).padding(horizontal = 8.dp),
-        verticalAlignment = Alignment.CenterVertically) {
-        Icon(androidx.compose.material.icons.Icons.Default.Search, null, tint = Palette.textSecondary, modifier = Modifier.size(19.dp))
-        Spacer(Modifier.width(6.dp))
-        Box(Modifier.weight(1f)) {
+fun IosSearchField(value: String, onChange: (String) -> Unit, placeholder: String, idle: @Composable () -> Unit = {}) {
+    val focus = LocalFocusManager.current
+    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp).height(40.dp).clip(RoundedCornerShape(10.dp)).background(Palette.surface)
+        .padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Icon(Icons.Default.Search, null, Modifier.size(20.dp), Palette.textSecondary)
+        Box(Modifier.weight(1f).padding(start = 6.dp)) {
             if (value.isEmpty()) Text(placeholder, style = IosType.body, color = Palette.textMuted, maxLines = 1)
-            androidx.compose.foundation.text.BasicTextField(value, onChange, singleLine = true,
-                textStyle = IosType.body.copy(color = Palette.textPrimary),
-                cursorBrush = androidx.compose.ui.graphics.SolidColor(Palette.accent), modifier = Modifier.fillMaxWidth())
+            BasicTextField(value, onChange, Modifier.fillMaxWidth(), singleLine = true, textStyle = IosType.body.copy(color = Palette.textPrimary),
+                cursorBrush = SolidColor(Palette.accent), keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                keyboardActions = KeyboardActions(onSearch = { focus.clearFocus() }))
         }
-        if (value.isNotEmpty()) Icon(androidx.compose.material.icons.Icons.Default.Cancel, "Clear", tint = Palette.textMuted,
-            modifier = Modifier.size(19.dp).clickable { onChange("") })
+        if (value.isNotEmpty()) Icon(Icons.Default.Cancel, "Clear", Modifier.size(20.dp).clickable { onChange("") }, Palette.textMuted) else idle()
     }
 }
 
-/**
- * The small title iOS shows once a page's large title has scrolled away:
- * put over a page whose first item is its [IosLargeTitle].
- */
+/** The page's name at the top once its [IosLargeTitle] has scrolled away. */
 @Composable
-fun IosCollapsedTitle(list: androidx.compose.foundation.lazy.LazyListState, title: String) {
-    val shown by androidx.compose.runtime.remember { androidx.compose.runtime.derivedStateOf {
+fun IosCollapsedTitle(list: LazyListState, title: String) {
+    val shown by remember { derivedStateOf {
         if (list.firstVisibleItemIndex > 0) 1f else (list.firstVisibleItemScrollOffset / 90f).coerceIn(0f, 1f)
     } }
     if (shown > 0f) IosTopBar(shown, title, underStatusBar = false)
 }
 
-/** As [IosCollapsedTitle], for a grid. */
-@Composable
-fun IosCollapsedTitle(grid: androidx.compose.foundation.lazy.grid.LazyGridState, title: String, threshold: Int = 0) {
-    val shown by androidx.compose.runtime.remember { androidx.compose.runtime.derivedStateOf {
-        if (grid.firstVisibleItemIndex > threshold) 1f else (grid.firstVisibleItemScrollOffset / 90f).coerceIn(0f, 1f) * (if (threshold == 0) 1f else 0f)
-    } }
-    if (shown > 0f) IosTopBar(shown, title, underStatusBar = false)
-}
-
-/** Posters across a phone grid: three, as iOS; more in a wide window — the Quest's, or a phone on its side. */
+/** How many posters go across: three, or more on a phone on its side. */
 @Composable
 fun phoneColumns(): Int {
-    val w = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp
+    val w = LocalConfiguration.current.screenWidthDp
     return if (w < 600) 3 else (w / 150).coerceAtLeast(4)
 }
 
-/** A full-bleed picture's height: [ratio] of the width on a phone held upright, never more than most of a wide window. */
+/** The height of a picture as wide as the page: [ratio] of the width, but never more than most of a wide window. */
 @Composable
-fun heroHeight(ratio: Float): androidx.compose.ui.unit.Dp {
-    val c = androidx.compose.ui.platform.LocalConfiguration.current
+fun heroHeight(ratio: Float): Dp {
+    val c = LocalConfiguration.current
     return minOf(c.screenWidthDp / ratio, c.screenHeightDp * 0.78f).dp
 }
 
-/** iOS's segmented control: a grey track, the chosen segment raised in a lighter grey. */
+/** A few choices side by side in one track, the chosen one raised. */
 @Composable
 fun IosSegmented(options: List<String>, selected: Int, onPick: (Int) -> Unit, modifier: Modifier = Modifier) {
     Row(modifier.fillMaxWidth().height(34.dp).clip(RoundedCornerShape(9.dp)).background(Palette.surface).padding(2.dp)) {
         options.forEachIndexed { i, o ->
             Box(Modifier.weight(1f).fillMaxWidth().height(30.dp).clip(RoundedCornerShape(7.dp))
-                .background(if (i == selected) Color(0xFF3D4266) else Color.Transparent)
+                .background(if (i == selected) Palette.chosen else Color.Transparent)
                 .clickable(remember { MutableInteractionSource() }, null) { onPick(i) }, contentAlignment = Alignment.Center) {
                 Text(o, style = IosType.footnote.copy(fontWeight = FontWeight.SemiBold), color = Palette.textPrimary, maxLines = 1)
             }
@@ -306,7 +266,7 @@ fun IosSegmented(options: List<String>, selected: Int, onPick: (Int) -> Unit, mo
     }
 }
 
-/** Apple Music's grey capsule with words in the accent: Play, Shuffle. */
+/** A grey button with its words in the accent: Play, Shuffle. */
 @Composable
 fun IosTintedButton(text: String, icon: ImageVector, onClick: () -> Unit, modifier: Modifier = Modifier) {
     Row(modifier.height(46.dp).clip(RoundedCornerShape(12.dp)).background(Palette.surface).iosClick(onClick),

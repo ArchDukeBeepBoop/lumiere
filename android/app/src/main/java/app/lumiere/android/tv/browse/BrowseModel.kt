@@ -6,15 +6,15 @@ import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 
-/** How a row draws its cards (spec §8). The pivot is the same for every kind. */
+/** How a row draws its cards. */
 enum class CardType { Landscape, Portrait, Circle }
 
-/** One card's worth of a title, as the browse screen needs it — nothing server-shaped. */
+/** What a card and the picture behind the rows need of a title. */
 data class BrowseItem(
     val id: String,
     val title: String,
     val subtitle: String? = null,
-    /** "PG-13 · 2021 · Drama · 1h 52m" — one line under the hero's title. */
+    /** "PG-13 · 2021 · Drama · 1h 52m" */
     val meta: String? = null,
     val synopsis: String? = null,
     /** Card art for this row's card type; null draws the local placeholder. */
@@ -33,19 +33,15 @@ data class BrowseRow(
     val title: String,
     val cardType: CardType,
     val items: List<BrowseItem>,
-    /** Continue Watching keeps its titles and progress showing on every card (spec §7). */
     val alwaysShowTitle: Boolean = false,
 )
 
-/** Where rows come from: the sample catalog now, the Lumiere server after review (spec §10). */
+/** Where the rows come from: the made-up catalog for now. */
 interface Catalog {
     suspend fun rows(): List<BrowseRow>
 }
 
-/**
- * Six rows of fifteen, mixing card kinds, with no network and no real titles —
- * art is drawn locally from each item's hue (spec §10, step 1).
- */
+/** Six rows of made-up titles, each with a colour in place of a picture. */
 object FakeCatalog : Catalog {
     private val names = listOf("Northern Lights", "The Quiet Year", "Paper Harbour", "Glass Orchard", "Low Tide",
         "Signal Fires", "Saltwater", "The Long Room", "Copper Sky", "Field Notes", "Winter Line", "Open Water",
@@ -75,10 +71,10 @@ object FakeCatalog : Catalog {
     )
 }
 
-/** What the screen remembers about focus (spec §2). */
+/** Where the remote is, and was in each row. */
 class BrowseState {
     var focusedRow by mutableIntStateOf(0)
     val focusedIndexPerRow = mutableStateMapOf<Int, Int>()
-    /** The Row 0 card the hero shows, settled after the debounce. */
+    /** The card whose picture is behind the rows. */
     var heroItem by mutableStateOf<BrowseItem?>(null)
 }

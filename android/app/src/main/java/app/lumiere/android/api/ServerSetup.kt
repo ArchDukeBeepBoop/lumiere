@@ -1,5 +1,7 @@
 package app.lumiere.android.api
 
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -26,24 +28,13 @@ enum class LibraryKind(val raw: String, val title: String, val note: String) {
     }
 }
 
-/** Whether this server is new and waiting for its first account. */
-suspend fun Server.needsFirstAccount(): Boolean =
-    runCatching { JSONObject(get("Lumiere/Setup")).optBoolean("NeedsAccount") }.getOrDefault(false)
-
-/** Makes the server's first account and signs in with it. */
-suspend fun Server.createFirstAccount(user: String, password: String): Session {
-    val reply = JSONObject(post("Lumiere/Setup/Account", JSONObject().put("Username", user).put("Password", password)))
-    val token = reply.getString("AccessToken")
-    val u = reply.getJSONObject("User")
-    this.token = token
-    val name = runCatching { publicInfo().optString("ServerName") }.getOrDefault("Lumiere")
-    return Session(baseUrl, u.getString("Id"), u.optString("Name"), token, name)
-}
+/** Whether this server is new and waiting for its first account. An older one doesn't say. */
+suspend fun Server.needsFirstAccount(): Boolean = ifThere { json("Lumiere/Setup") }?.optBoolean("NeedsAccount") == true
 
 suspend fun Server.libraries(): List<ServerLibrary> {
-    val list = JSONObject(get("Lumiere/Libraries")).optJSONArray("Libraries") ?: JSONArray()
-    return (0 until list.length()).map { i ->
-        val o = list.getJSONObject(i)
+    val list = json("Lumiere/Libraries").optJSONArray("Libraries") ?: JSONArray()
+    // Collections and playlists are listed too. They are made of what is in the others, and have no folders to choose or remove.
+    return (0 until list.length()).map { list.getJSONObject(it) }.filter { it.optString("CollectionType") !in setOf("boxsets", "playlists") }.map { o ->
         val folders = o.optJSONArray("Folders") ?: JSONArray()
         ServerLibrary(
             o.getString("Id"), o.optString("Name"), o.optString("CollectionType"),
@@ -57,10 +48,6 @@ suspend fun Server.createLibrary(name: String, kind: LibraryKind, paths: List<St
     post("Lumiere/Libraries", JSONObject().put("Name", name).put("CollectionType", kind.raw).put("Paths", JSONArray(paths)))
 }
 
-suspend fun Server.setLibraryKind(id: String, kind: LibraryKind) {
-    post("Lumiere/Libraries/$id", JSONObject().put("CollectionType", kind.raw))
-}
-
 suspend fun Server.removeLibrary(id: String) { delete("Lumiere/Libraries/$id") }
 
 suspend fun Server.addLibraryFolder(id: String, path: String) {
@@ -71,21 +58,29 @@ suspend fun Server.removeLibraryFolder(id: String, folderId: String) { delete("L
 
 /** The folders inside [path] on the server; with none, the usual starting places. */
 suspend fun Server.browse(path: String?): Pair<String?, List<FolderEntry>> {
-    val o = JSONObject(get("Lumiere/Browse", mapOf("path" to path)))
+    val o = json("Lumiere/Browse", mapOf("path" to path))
     val list = o.optJSONArray("Folders") ?: JSONArray()
     val parent = o.optString("Parent").takeIf { it.isNotBlank() && path != null }
     return parent to (0 until list.length()).map { list.getJSONObject(it).let { e -> FolderEntry(e.optString("Name"), e.optString("Path")) } }
 }
 
-/** The private libraries, kept on the server so every device follows them. */
-suspend fun Server.setPrivateLibraries(ids: Set<String>) {
+private val changingRooms = Mutex()
+
+/**
+ * Puts library [id] in the Private Room or takes it out, for every device, and gives the whole list after. The server takes only
+ * the whole list, so it is asked for first and one change waits for the last: what else is private has to stay so.
+ */
+suspend fun Server.setPrivate(id: String, on: Boolean): Set<String> = changingRooms.withLock {
+    val ids = privateLibraries().let { if (on) it + id else it - id }
     post("Lumiere/Private", JSONObject().put("Libraries", JSONArray(ids.sorted())))
+    ids
 }
 
 /** The movie database key, kept by the server. */
 suspend fun Server.setMetadataKey(token: String) {
     post("Metadata/Key", JSONObject().put("Token", token))
-    runCatching { post("Metadata/Run") }
+    // The server looks things up by itself later if this doesn't reach it.
+    tryTo { post("Metadata/Run") }
 }
 
 suspend fun Server.changePassword(current: String, new: String) {

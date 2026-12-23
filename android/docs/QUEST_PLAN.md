@@ -32,7 +32,7 @@ Stages, each a build the headset installs and checks:
   - **Wall mount, from the first try (2026-10-28).** The screen didn't sit flat on the wall: "the angles are all wrong". And Hang on Your Wall, inside the player's More menu, wasn't found ("there is no button for it").
     - It gets its own button: on the transport, and later on the handset.
     - Before it ships again, log the wall's pose, Space Setup's plane axes and the screen's computed pose in the headset, and compare them with what's seen. The suspects are `RoomWalls.worldPose` (the parent chain) and `WallMount.pose`'s facing.
-    - Until then it's switched off (`TheaterStage.WALL_MOUNT`), and a mount already saved is ignored.
+    - Done since: it is TV Mode, a button on the film's bar (`TvMode`, `WallMount`, `RoomWalls`).
 - **Screen size (done 2026-10-28):** 35°–85° of your view, starting at 45° (85° was too big), in the player's More menu and remembered.
 
 Then steps 2–8 below, applied to the merged app.
@@ -69,6 +69,7 @@ Then steps 2–8 below, applied to the merged app.
   - **The bar's time line (`BarTime`):** elapsed time at the line's left, time left at its right with a true minus, figures of one width, the buffered range ahead of the fill, a break where each chapter begins, and the chapter's name while scrubbing. A speaker key mutes and unmutes.
   - **Controls light where the pointer is**, as visionOS does (`Pointed.glareAt`); every menu keeps a tick slot so chosen rows line up.
   - **The landscapes in stereo:** every 360° view is a pair now (`Place.STEREO`), so a deck, chair or lantern reads at its own size instead of giant. A landscape's screen stands at the place's own distance (14, 16 or 18 m, scaled with your eyes) instead of six times that (`FAR`, gone): behind the deck, in front of the water, land or clouds, which the pair draws as far off as the sky. Outside your room a screen is never taller than 62° either, as in it. A phone's video at the largest size had stood 117° tall, and in the Near seat even at the default size it reached down over the deck, which is nearer than the screen. `LandscapeTest` measures each pair's depth the way `Scripts/env`'s check does and fails if any screen, for any film shape, size or seat, covers something nearer than itself.
+  - **Hands (2026-12-23):** one finger presses, a closed hand carries the bar and what opens over it, and the screen where it floats. Fists are read from OpenXR (`src/quest/native/fingers.c`), since the SDK tells an app only a hand's pinches. Proven on the headset for the bar: 11 fists of 13. The screen is still to be tried.
 
 The newest spatial build (`79dc793`, five seat pictures per room) crashed at start. Its code change was only to the self-test, so the cause isn't visible from the source. The merged build's Breadcrumbs and crash log will name it if it recurs.
 

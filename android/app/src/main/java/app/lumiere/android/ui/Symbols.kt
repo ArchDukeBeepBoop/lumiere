@@ -1,5 +1,10 @@
 package app.lumiere.android.ui
 
+import androidx.compose.foundation.layout.size
+import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalContentColor
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
@@ -7,15 +12,12 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.PathBuilder
 import androidx.compose.ui.graphics.vector.path
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.foundation.layout.size
 
 /**
- * Lumiere's symbols, one family as Apple's SF Symbols are one: a 24-unit grid,
- * a 2-unit stroke with round caps and joins, solid shapes where a mark is "on".
- * Drawn in code, so they are sharp at any size and there is nothing to load or
- * decode. `Icon(..., tint = …)` colours them; the colour drawn here is ignored.
- * Sizes: 16 dp beside text, 20 dp in buttons, 28 dp in alerts (TV_PLAYER_PLAN §6).
+ * The app's symbols: drawn on a grid of 24 with lines 2 thick and round ends, and solid where a mark is on. An Icon's
+ * tint colours them. 16 dp beside words, 20 dp in buttons, 28 dp in alerts.
  */
 object Symbols {
     private fun symbol(name: String, block: ImageVector.Builder.() -> Unit): ImageVector =
@@ -138,6 +140,13 @@ object Symbols {
     val check = symbol("check") { line(2.4f) { moveTo(5f, 12.5f); lineTo(10f, 17.5f); lineTo(19f, 7f) } }
     val chevronRight = symbol("chevronRight") { line(2.4f) { moveTo(9f, 5f); lineTo(16f, 12f); lineTo(9f, 19f) } }
     val chevronDown = symbol("chevronDown") { line(2.4f) { moveTo(5f, 9f); lineTo(12f, 16f); lineTo(19f, 9f) } }
+    val chevronLeft = symbol("chevronLeft") { line(2.4f) { moveTo(15f, 5f); lineTo(8f, 12f); lineTo(15f, 19f) } }
+    /** A house: its roof, its walls and a door. */
+    val home = symbol("home") {
+        line { moveTo(3.5f, 11.5f); lineTo(12f, 4f); lineTo(20.5f, 11.5f)
+            moveTo(6f, 9.5f); lineTo(6f, 20f); lineTo(18f, 20f); lineTo(18f, 9.5f)
+            moveTo(10f, 20f); lineTo(10f, 15f); lineTo(14f, 15f); lineTo(14f, 20f) }
+    }
     val close = symbol("close") { line(2.4f) { moveTo(6f, 6f); lineTo(18f, 18f); moveTo(18f, 6f); lineTo(6f, 18f) } }
     private fun PathBuilder.star() {
         moveTo(12f, 3f); lineTo(14.6f, 8.8f); lineTo(21f, 9.4f); lineTo(16.1f, 13.6f); lineTo(17.6f, 20f)
@@ -159,12 +168,11 @@ object Symbols {
 
     /** Every symbol, for the test that each one builds. */
     val all get() = listOf(play, pause, next, previous, skipBack, skipForward, subtitles, audio, more, chapters, episodes, info,
-        speed, picture, tone, sleep, phone, stats, check, chevronRight, chevronDown, close, star, starOutline, note, sort, download,
+        speed, picture, tone, sleep, phone, stats, check, chevronRight, chevronDown, chevronLeft, home, close, star, starOutline, note, sort, download,
         volume, volumeLow, volumeOff)
 }
 
 /** A symbol beside text: 16 dp, in the text's colour unless told otherwise. */
-@androidx.compose.runtime.Composable
-fun Mark(symbol: ImageVector, modifier: androidx.compose.ui.Modifier = androidx.compose.ui.Modifier, size: androidx.compose.ui.unit.Dp = 16.dp,
-         tint: Color = androidx.compose.material3.LocalContentColor.current) =
-    androidx.compose.material3.Icon(symbol, null, androidx.compose.ui.Modifier.then(modifier).then(androidx.compose.ui.Modifier.size(size)), tint = tint)
+@Composable
+fun Mark(symbol: ImageVector, modifier: Modifier = Modifier, size: Dp = 16.dp, tint: Color = LocalContentColor.current) =
+    Icon(symbol, null, modifier.size(size), tint = tint)

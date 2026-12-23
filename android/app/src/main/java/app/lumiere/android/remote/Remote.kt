@@ -4,10 +4,8 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 /**
- * The phone-as-remote protocol, shared by both ends. The TV advertises
- * itself on the home Wi-Fi (NSD, [SERVICE_TYPE]) and listens on a TCP port;
- * each side sends one JSON object per line. The Mac's server is not
- * involved: it has no remote-control routes.
+ * What a phone and a TV say to each other. The TV offers itself on the home Wi-Fi ([SERVICE_TYPE]) and listens on a TCP port;
+ * each side sends one JSON object a line. The Mac has no part in it.
  *
  * Phone → TV
  *   {"t":"pair","code":"1234","device":"<phone id>","name":"Galaxy S24+"}  first time, the code the TV shows
@@ -16,8 +14,8 @@ import org.json.JSONObject
  *   {"t":"text","text":"..."}                 replaces what is typed in the focused search field
  *   {"t":"seek","seconds":123.0}              to a place in what is playing
  *   {"t":"skip","by":10}                      seconds, negative for back
- *   {"t":"audio","index":2}                   an audio stream index, as in the item's streams
- *   {"t":"subtitle","index":3}                a subtitle stream index, -1 for off
+ *   {"t":"audio","index":2}                   one of the state's audio tracks, by its index
+ *   {"t":"subtitle","index":3}                one of its subtitles, or -1 for off
  *   {"t":"play","item":"<id>","start":0.0}    open the player on the TV; start omitted to resume
  *
  * TV → phone
@@ -53,9 +51,8 @@ data class TvTrack(val index: Int, val label: String, val selected: Boolean) {
 }
 
 /**
- * What the TV is doing. [itemId] null when nothing plays. [isPrivate] when it
- * comes from the private room: the phone then shows only that something is
- * playing, never what — the phone may be in other hands.
+ * What the TV is doing. [itemId] is null when nothing plays. Of a title from the private room ([isPrivate]) the phone is told
+ * only that something plays: it may be in other hands.
  */
 data class TvState(
     val itemId: String? = null,

@@ -1,52 +1,62 @@
 package app.lumiere.android.player
 
-import android.graphics.Color
 import android.graphics.Typeface
 import androidx.annotation.OptIn
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.CaptionStyleCompat
 import androidx.media3.ui.PlayerView
 import app.lumiere.android.Prefs
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.padding
-import androidx.compose.ui.unit.dp
 
-/**
- * Plain subtitles (SRT and the like) as films set them: white, with a dark
- * outline or shadow and no box — Android's caption default of white on a
- * black slab was the "black background" on every subtitle. Styled anime
- * subtitles are drawn by libass and keep their own look.
- */
+/** The settings' look for plain subtitles: white, outlined, shadowed or on a dark box. Styled ones keep the look they were made with. */
 @OptIn(UnstableApi::class)
 object SubtitleStyle {
-    fun apply(view: PlayerView, prefs: Prefs) {
-        val sub = view.subtitleView ?: return
+    private const val SHADOW = 1
+    private const val BOX = 2
+
+    /** How tall the words are, of the picture's height. */
+    private fun tall(size: Int): Float = listOf(0.045f, 0.056f, 0.068f, 0.08f).getOrElse(size) { 0.056f }
+
+    /** [raised] lifts them clear of the TV's transport. */
+    fun apply(view: PlayerView, prefs: Prefs, raised: Boolean) {
+        view.resizeMode = if (prefs.fillsScreen) AspectRatioFrameLayout.RESIZE_MODE_ZOOM else AspectRatioFrameLayout.RESIZE_MODE_FIT
+        val subtitles = view.subtitleView ?: return
         val edge = when (prefs.subtitleStyle) {
-            1 -> CaptionStyleCompat.EDGE_TYPE_DROP_SHADOW
-            2 -> CaptionStyleCompat.EDGE_TYPE_NONE
+            SHADOW -> CaptionStyleCompat.EDGE_TYPE_DROP_SHADOW
+            BOX -> CaptionStyleCompat.EDGE_TYPE_NONE
             else -> CaptionStyleCompat.EDGE_TYPE_OUTLINE
         }
-        val background = if (prefs.subtitleStyle == 2) Color.argb(170, 0, 0, 0) else Color.TRANSPARENT
-        sub.setStyle(CaptionStyleCompat(Color.WHITE, background, Color.TRANSPARENT, edge, Color.BLACK,
+        val behind = if (prefs.subtitleStyle == BOX) Color.Black.copy(alpha = 0.66f) else Color.Transparent
+        subtitles.setStyle(CaptionStyleCompat(Color.White.toArgb(), behind.toArgb(), Color.Transparent.toArgb(), edge, Color.Black.toArgb(),
             Typeface.create("sans-serif-medium", Typeface.NORMAL)))
-        sub.setApplyEmbeddedStyles(true)
-        sub.setApplyEmbeddedFontSizes(false)
-        sub.setFractionalTextSize(when (prefs.subtitleSize) { 0 -> 0.045f; 2 -> 0.068f; 3 -> 0.08f; else -> 0.056f })
-        sub.setBottomPaddingFraction(prefs.subtitleLift)
-        view.resizeMode = if (prefs.fillsScreen) androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_ZOOM
-            else androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_FIT
+        subtitles.setApplyEmbeddedStyles(true)
+        subtitles.setApplyEmbeddedFontSizes(false)
+        subtitles.setFractionalTextSize(tall(prefs.subtitleSize))
+        subtitles.setBottomPaddingFraction(if (raised) maxOf(prefs.subtitleLift, 0.30f) else prefs.subtitleLift)
     }
-}
 
-/** A sample subtitle line in the chosen size and look, shown while choosing them. */
-@androidx.compose.runtime.Composable
-internal fun SubtitleSample(size: Int, look: Int, modifier: androidx.compose.ui.Modifier) {
-    val sp = listOf(18f, 22f, 28f, 34f).getOrElse(size) { 22f }
-    val style = androidx.compose.ui.text.TextStyle(fontSize = androidx.compose.ui.unit.TextUnit(sp, androidx.compose.ui.unit.TextUnitType.Sp),
-        fontWeight = androidx.compose.ui.text.font.FontWeight.Medium, color = androidx.compose.ui.graphics.Color.White,
-        shadow = if (look == 2) null else androidx.compose.ui.graphics.Shadow(androidx.compose.ui.graphics.Color.Black,
-            blurRadius = if (look == 0) 3f else 10f))
-    androidx.compose.material3.Text("This is how subtitles will look.", style = style,
-        modifier = if (look == 2) modifier.then(androidx.compose.ui.Modifier.background(androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.75f))
-            .padding(horizontal = 10.dp, vertical = 4.dp)) else modifier)
+    /** A line in one of the sizes and looks, shown while choosing them. [scale]: how large the picture under it is, beside the screen. */
+    @Composable
+    fun Sample(size: Int, look: Int, modifier: Modifier, scale: Float = 1f) {
+        // A film is watched with the screen on its side.
+        val screen = LocalConfiguration.current.let { minOf(it.screenWidthDp, it.screenHeightDp) }.dp
+        val height = with(LocalDensity.current) { (screen * tall(size) * scale).toSp() }
+        Text("This is how subtitles will look.",
+            if (look == BOX) modifier.background(Color.Black.copy(alpha = 0.66f)).padding(horizontal = 10.dp, vertical = 4.dp) else modifier,
+            style = TextStyle(fontSize = height, lineHeight = height * 1.2f, fontWeight = FontWeight.Medium, color = Color.White,
+                shadow = if (look == BOX) null else Shadow(Color.Black, blurRadius = if (look == SHADOW) 10f else 3f)))
+    }
 }

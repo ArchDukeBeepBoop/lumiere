@@ -1,28 +1,30 @@
 package app.lumiere.android.ui
 
-import kotlinx.coroutines.launch
-import app.lumiere.android.api.shuffleFrom
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.material.icons.filled.Shuffle
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.itemsIndexed
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Shuffle
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -30,165 +32,72 @@ import androidx.compose.ui.unit.dp
 import app.lumiere.android.AppState
 import app.lumiere.android.Screen
 import app.lumiere.android.api.Item
+import app.lumiere.android.api.LibraryOrder
+import app.lumiere.android.api.LibraryQuery
+import app.lumiere.android.api.Server
 import app.lumiere.android.api.genres
-import app.lumiere.android.api.libraryPage
 import kotlinx.coroutines.delay
 
-private enum class Order(val label: String, val sortBy: String, val descending: Boolean) {
-    Title("A–Z", "SortName", false),
-    Added("Recently Added", "DateCreated", true),
-    Year("Year", "ProductionYear", true),
-    Watched("Recently Watched", "DatePlayed", true),
-}
-
-/**
- * A library's titles in a grid, a page at a time as it scrolls — some
- * libraries here hold thousands of rows, and the first page should not wait
- * on the last.
- */
+/** A library on the phone: its name with Shuffle beside it, a search field, the filters, and three posters across. The TV's is TvLibraryScreen. */
 @Composable
 fun LibraryScreen(state: AppState, view: Item) {
     val server = state.server ?: return
-    val session = state.session ?: return
-    val form = LocalFormFactor.current
-    val items = remember(view.id) { mutableStateListOf<Item>() }
-    var order by remember { mutableStateOf(Order.Title) }
-    var filter by remember { mutableStateOf("") }
-    var exhausted by remember { mutableStateOf(false) }
-    var loading by remember { mutableStateOf(false) }
-    var generation by remember { mutableStateOf(0) }
-    var genres by remember { mutableStateOf<List<String>>(emptyList()) }
-    var genre by remember { mutableStateOf<String?>(null) }
-    var unwatched by remember { mutableStateOf(false) }
-    var favourites by remember { mutableStateOf(false) }
-    var letter by remember { mutableStateOf<String?>(null) }
-    LaunchedEffect(view.id) { genres = server.genres(session.userId, view.id) }
-
-    // The phone's copy answers the same question, for an instant first page
-    // and for when the server cannot be reached. See LibraryCache.
-    fun fromCopy(start: Int) = runCatching {
-        state.cache.page(view.id, start, 60, if (letter != null) "SortName" else order.sortBy,
-            if (letter != null) false else order.descending, listOf("Movie", "Series", "Video", "BoxSet"),
-            genre, unwatched, favourites, letter, filter)
-    }.getOrDefault(emptyList())
-
-    suspend fun loadMore(gen: Int) {
-        if (loading || exhausted) return
-        loading = true
-        val first = items.isEmpty()
-        if (first) {
-            val saved = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { fromCopy(0) }
-            if (gen == generation && saved.isNotEmpty()) items += saved
-        }
-        val start = if (first) 0 else items.size
-        val page = runCatching {
-            if (filter.isNotBlank()) server.library(session.userId, view.id, start, 60, order.sortBy,
-                order.descending, filter)
-            else server.libraryPage(session.userId, view.id, start, 60,
-                if (letter != null) "SortName" else order.sortBy, if (letter != null) false else order.descending,
-                genre, unwatched, favourites, letter)
-        }.getOrElse { kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { fromCopy(start) }.let { saved ->
-            // Offline: the first page is already the copy's.
-            if (first) items.toList() else saved
-        } }
-        if (gen == generation) {
-            if (first) items.clear()
-            items += page.filter { new -> items.none { it.id == new.id } }
-            exhausted = page.size < 60
-        }
-        loading = false
+    val userId = state.session?.userId ?: return
+    val shelf = shelfOf(state, server, userId, view.id)
+    val genres = answer("genres") { server.genres(userId, view.id) }.value.orEmpty()
+    var typed by rememberSaveable { mutableStateOf(shelf.query.named) }
+    LaunchedEffect(typed) {
+        if (typed.trim() == shelf.query.named) return@LaunchedEffect
+        delay(350)
+        shelf.ask(shelf.query.copy(named = typed.trim()))
     }
-
-    LaunchedEffect(view.id, order, filter, genre, unwatched, favourites, letter) {
-        delay(if (filter.isEmpty()) 0 else 350)
-        generation++
-        items.clear()
-        exhausted = false
-        loading = false
-        loadMore(generation)
-    }
-
     Column(Modifier.fillMaxSize().background(Palette.ground)) {
-        val scope = androidx.compose.runtime.rememberCoroutineScope()
-        // A random title from here, playing at once.
-        val shuffle: () -> Unit = { scope.launch {
-            runCatching { server.shuffleFrom(session.userId, view) }.getOrNull()?.let { state.push(Screen.Player(it.id, 0.0)) }
-        } }
-        if (form.isTv) {
-            Text(view.name, style = MaterialTheme.typography.headlineLarge,
-                modifier = Modifier.padding(start = form.gutter.dp, top = 16.dp, end = form.gutter.dp))
-            Row(
-                Modifier.fillMaxWidth().padding(horizontal = form.gutter.dp, vertical = 8.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Order.entries.forEach { o ->
-                    LChip(selected = order == o && letter == null, onClick = { order = o; letter = null },
-                        label = { Text(o.label) })
-                }
-                LChip(unwatched, { unwatched = !unwatched }, { Text("Unwatched") })
-                LChip(favourites, { favourites = !favourites }, { Text("Favourites") })
-                LChip(false, shuffle, { Text("Shuffle") })
-            }
-        } else {
-            // On a phone, as iOS: a large title with Shuffle beside it, the search field, then the filters in a scrolling row.
-            IosLargeTitle(view.name) {
-                IosCircle(androidx.compose.material.icons.Icons.Default.Shuffle, "Shuffle", shuffle, size = 34)
-            }
-            IosSearchField(filter, { filter = it }, "Search ${view.name}", Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
-            androidx.compose.foundation.lazy.LazyRow(contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Order.entries.forEach { o -> item { IosChip(order == o && letter == null, o.label) { order = o; letter = null } } }
-                item { IosChip(unwatched, "Unwatched") { unwatched = !unwatched } }
-                item { IosChip(favourites, "Favourites") { favourites = !favourites } }
-            }
-        }
-        if (genres.isNotEmpty()) {
-            androidx.compose.foundation.lazy.LazyRow(
-                contentPadding = PaddingValues(horizontal = form.gutter.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                item { if (form.isTv) LChip(genre == null, { genre = null }, { Text("All genres") }) else IosChip(genre == null, "All Genres") { genre = null } }
-                items(genres.size) { i ->
-                    val g = genres[i]
-                    if (form.isTv) LChip(genre == g, { genre = if (genre == g) null else g }, { Text(g) })
-                    else IosChip(genre == g, g) { genre = if (genre == g) null else g }
-                }
-            }
-        }
+        IosLargeTitle(view.name) { IosCircle(Icons.Default.Shuffle, "Shuffle", { state.shuffle(view) }, size = 34) }
+        IosSearchField(typed, { typed = it }, "Search ${view.name}")
+        Filters(shelf.query, genres, shelf::ask)
         Row(Modifier.weight(1f)) {
-        LazyVerticalGrid(
-            modifier = Modifier.weight(1f),
-            columns = if (form.isTv) GridCells.Adaptive(form.posterWidth.dp) else GridCells.Fixed(phoneColumns()),
-            contentPadding = if (form.isTv) PaddingValues(start = form.gutter.dp, end = form.gutter.dp, top = form.gutter.dp, bottom = form.gutter.dp + TvSpace.foot) else PaddingValues(start = 16.dp, end = 4.dp, top = 8.dp, bottom = 96.dp),
-            horizontalArrangement = Arrangement.spacedBy(if (form.isTv) 14.dp else 10.dp),
-            verticalArrangement = Arrangement.spacedBy(18.dp),
-        ) {
-            itemsIndexed(items, key = { _, item -> item.id }) { index, item ->
-                if (index >= items.size - 20) LaunchedEffect(items.size) { loadMore(generation) }
-                ItemCard(item, server, CardShape.Poster, fill = !form.isTv) {
-                    state.push(Screen.Detail(item.id))
-                }
-            }
-        }
-            AlphabetStrip(letter) { letter = it }
+            Posters(state, server, shelf, Modifier.weight(1f))
+            Letters(shelf.query.from) { shelf.ask(shelf.query.copy(from = it)) }
         }
     }
 }
 
-/** A–Z down the side: a letter jumps the grid to titles from there on. */
 @Composable
-private fun AlphabetStrip(current: String?, onPick: (String?) -> Unit) {
-    androidx.compose.foundation.lazy.LazyColumn(
-        Modifier.padding(end = 4.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        val letters = listOf("#") + ('A'..'Z').map { it.toString() }
-        items(letters.size) { i ->
-            val l = letters[i]
-            Text(l, style = MaterialTheme.typography.labelMedium,
-                color = if (l == current || (l == "#" && current == null)) Palette.accent else Palette.textSecondary,
-                modifier = Modifier.focusCard { onPick(if (l == "#") null else l) }.padding(horizontal = 6.dp, vertical = 2.dp))
+private fun Filters(q: LibraryQuery, genres: List<String>, ask: (LibraryQuery) -> Unit) {
+    LazyRow(contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        items(LibraryOrder.entries) { o -> IosChip(q.sorted == o && q.from == null, o.label) { ask(q.copy(order = o, from = null)) } }
+        item { IosChip(q.unwatched, "Unwatched") { ask(q.copy(unwatched = !q.unwatched)) } }
+        item { IosChip(q.starred, "Favourites") { ask(q.copy(starred = !q.starred)) } }
+    }
+    if (genres.isNotEmpty()) LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        item { IosChip(q.genre == null, "All Genres") { ask(q.copy(genre = null)) } }
+        items(genres) { g -> IosChip(q.genre == g, g) { ask(q.copy(genre = g.takeIf { it != q.genre })) } }
+    }
+}
+
+@Composable
+private fun Posters(state: AppState, server: Server, shelf: LibraryShelf, modifier: Modifier) {
+    val pages = shelf.pages
+    // A new question starts from the top. The same one is come back to where it was left.
+    val grid = key(shelf.query) { rememberLazyGridState() }
+    ReadOn(pages, grid)
+    LazyVerticalGrid(GridCells.Fixed(phoneColumns()), modifier, grid, PaddingValues(start = 16.dp, end = 4.dp, top = 8.dp, bottom = 96.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {
+        items(pages.rows, key = { it.id }) { item ->
+            ItemCard(item, server, CardShape.Poster, fill = true) { state.push(Screen.Detail(item.id)) }
+        }
+        line { Foot(pages, "Nothing here with these choices.") }
+    }
+}
+
+/** A–Z down the side: a letter jumps to the titles from there on. */
+@Composable
+private fun Letters(current: String?, onPick: (String?) -> Unit) {
+    LazyColumn(Modifier.padding(end = 4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        items(listOf(null) + ('A'..'Z').map { it.toString() }) { letter ->
+            Text(letter ?: "#", style = MaterialTheme.typography.labelMedium,
+                color = if (letter == current) Palette.accent else Palette.textSecondary,
+                modifier = Modifier.clickable { onPick(letter) }.padding(horizontal = 6.dp, vertical = 2.dp))
         }
     }
 }

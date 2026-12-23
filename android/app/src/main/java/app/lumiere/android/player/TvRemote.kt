@@ -2,14 +2,14 @@ package app.lumiere.android.player
 
 import android.view.KeyEvent
 
-/**
- * The TV player's remote as a table (TV_PLAYER_PLAN §5): given where the player
- * is and which key went down, what should happen. Pure, so every row of the
- * plan's table is tested without a screen; [PlayerOverlay] carries the act out.
- */
+/** The TV player's remote as a table: where the player is and which key went down give what happens. Pure, so every row is tested; [Transport] carries it out. */
 internal object TvRemote {
-    /** Where the player is: transport showing, which zone has the remote, scrubbing or not. */
-    data class At(val visible: Boolean, val zone: Int, val scrubbing: Boolean, val buttons: Int)
+    /**
+     * Whether the transport shows, what of it the remote is on ([zone]: -1 the bar, else one of the [buttons]), and whether it
+     * is [scrubbing]. [offered]: Skip Intro or Up Next is on the picture. [unseen]: the Quest's theater, where the transport's
+     * window is out of sight and nothing shows a scrub.
+     */
+    data class At(val visible: Boolean, val zone: Int, val scrubbing: Boolean, val buttons: Int, val offered: Boolean = false, val unseen: Boolean = false)
 
     sealed interface Act {
         data object Show : Act
@@ -22,6 +22,9 @@ internal object TvRemote {
         data class Scrub(val forward: Boolean) : Act
         data class Skip(val seconds: Int) : Act
         data class Zone(val zone: Int) : Act
+        /** What is offered: taken, or turned down. */
+        data object Take : Act
+        data object TurnDown : Act
         data object Leave : Act
         data object Tabs : Act
         data object Menu : Act
@@ -35,6 +38,7 @@ internal object TvRemote {
     fun back(at: At): Act = when {
         at.scrubbing -> Act.Cancel
         at.zone >= 0 -> Act.Zone(-1)
+        at.offered -> Act.TurnDown
         // A stray Back never ends the film: with nothing showing, it shows the transport.
         !at.visible -> Act.Show
         else -> Act.Leave
@@ -45,7 +49,7 @@ internal object TvRemote {
         KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER -> when {
             repeat > 0 -> Act.Nothing
             at.scrubbing -> Act.Commit
-            !at.visible -> Act.PauseAndShow
+            !at.visible -> if (at.offered) Act.Take else Act.PauseAndShow
             at.zone >= 0 -> Act.Press(at.zone)
             else -> Act.Toggle
         }
@@ -58,7 +62,7 @@ internal object TvRemote {
             val forward = code == KeyEvent.KEYCODE_DPAD_RIGHT
             when {
                 at.zone >= 0 -> Act.Zone((at.zone + if (forward) 1 else -1).coerceIn(0, (at.buttons - 1).coerceAtLeast(0)))
-                at.scrubbing || at.visible || repeat > 0 -> Act.Scrub(forward)
+                !at.unseen && (at.scrubbing || at.visible || repeat > 0) -> Act.Scrub(forward)
                 // A tap with nothing showing: ten seconds, marked beside the playhead.
                 else -> Act.Skip(if (forward) 10 else -10)
             }

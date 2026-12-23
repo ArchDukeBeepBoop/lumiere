@@ -8,7 +8,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
 
-/** The plan's remote table (TV_PLAYER_PLAN §5), row by row. */
+/** The TV player's remote, row by row. */
 class TvRemoteTest {
     private val clean = At(visible = false, zone = -1, scrubbing = false, buttons = 4)
     private val bar = clean.copy(visible = true)
@@ -44,6 +44,23 @@ class TvRemoteTest {
         assertEquals(Act.Leave, TvRemote.back(bar))
         assertEquals(Act.Zone(-1), TvRemote.back(buttons))
         assertEquals(Act.Cancel, TvRemote.back(scrub))
+    }
+
+    /** regression: Back while Skip Intro or Up Next was counting down left the film. */
+    @Test fun `regression - Back turns down what is offered, and OK takes it`() {
+        val offered = clean.copy(offered = true)
+        assertEquals(Act.Take, TvRemote.down(KEYCODE_DPAD_CENTER, 0, offered))
+        assertEquals(Act.TurnDown, TvRemote.back(offered))
+        assertEquals("with the transport up as well", Act.TurnDown, TvRemote.back(bar.copy(offered = true)))
+        assertEquals("OK is the transport's while it shows", Act.Toggle, TvRemote.down(KEYCODE_DPAD_CENTER, 0, bar.copy(offered = true)))
+        assertEquals("a scrub comes first", Act.Cancel, TvRemote.back(scrub.copy(offered = true)))
+        assertEquals("left and right still skip", Act.Skip(10), TvRemote.down(KEYCODE_DPAD_RIGHT, 0, offered))
+    }
+
+    /** regression: in the Quest's theater a second push of the stick began a scrub that nobody could see, and the film stood still. */
+    @Test fun `regression - out of sight, left and right always skip`() {
+        for (at in listOf(clean, bar)) for (repeat in listOf(0, 3))
+            assertEquals(Act.Skip(-10), TvRemote.down(KEYCODE_DPAD_LEFT, repeat, at.copy(unseen = true)))
     }
 
     @Test fun scrubbingGathersPaceAndOtherKeysAreNotThePlayers() {
