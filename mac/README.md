@@ -8,7 +8,8 @@ see the [top-level README](../README.md) for the whole picture.
 ## Requirements
 
 - macOS 15 or later
-- Homebrew's mpv to build (`brew install mpv`); the bundled app carries its own copy
+- mpv and FFmpeg to build with: `./Scripts/media/build.sh` makes them from source, or use
+  Homebrew's. The bundled app carries its own copies, `ffprobe` and `ffmpeg` included
 
 ## Building
 
@@ -49,11 +50,11 @@ asset catalog to hold the icon for us.
 `bundle.sh` assembles `build/Lumiere.app` by hand — layout, `Info.plist`, dylib
 relocation and ad-hoc signing — because without Xcode there is no `xcodebuild` to do it.
 The `release` argument additionally runs `Scripts/vendor-dylibs.sh`, which copies libmpv
-and every Homebrew library it transitively links into `Contents/Frameworks` and rewrites
+and every library it transitively links into `Contents/Frameworks` and rewrites
 the install names to `@rpath`.
 
-Building from source does require Homebrew's mpv (`brew install mpv`), since the headers
-are read from `/usr/local/opt/mpv/include`. Running the bundled app does not.
+`Scripts/media/sources.txt` pins every media library by version, checksum and address, and
+`Scripts/scan.sh` says when a newer release is out. mpv's headers are in `Sources/CMPV/mpv`.
 
 ## Playback
 

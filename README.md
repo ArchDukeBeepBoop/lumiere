@@ -29,17 +29,22 @@ network.
 
 ## Getting started
 
-1. **Build and start the server** (Go 1.27+, `ffmpeg`/`ffprobe` on the path):
+1. **Build the media libraries** (cmake, meson, ninja, nasm and pkg-config). This downloads mpv, FFmpeg and what they need from their own projects, checks each against its checksum, and builds them into `~/.lumiere/media`:
+   ```bash
+   ./mac/Scripts/media/build.sh
+   ```
+   With Homebrew's `mpv` and `ffmpeg` installed you can skip this; Homebrew has no newer builds for Intel Macs.
+2. **Build and start the server** (Go 1.27+; it finds the `ffmpeg` and `ffprobe` built above):
    ```bash
    cd server && go build -o lumiered ./cmd/lumiered && ./lumiered
    ```
    It listens on `127.0.0.1:8098` and keeps its database in `~/Library/Application Support/LumiereServer`. Or build `control/` (`./Scripts/bundle.sh release && ./Scripts/install.sh`), which carries the server and starts it at login.
-2. **Build the Mac app** (Command Line Tools; `brew install mpv`):
+3. **Build the Mac app** (Command Line Tools):
    ```bash
    cd mac && ./Scripts/install.sh
    ```
-3. **Open Lumiere.** It finds the server, asks you to create your account, and walks you through adding your libraries.
-4. **Phone and TV:** in the Mac app, turn on Settings › Library › Server Schedule › *Share on my home network*, then build the Android app (`cd android && ./gradlew assembleRelease`) and install it. It finds the server on your Wi-Fi, and the same guide runs there.
+4. **Open Lumiere.** It finds the server, asks you to create your account, and walks you through adding your libraries.
+5. **Phone and TV:** in the Mac app, turn on Settings › Library › Server Schedule › *Share on my home network*, then build the Android app (`cd android && ./gradlew assembleRelease`) and install it. It finds the server on your Wi-Fi, and the same guide runs there.
 
 ### Posters and details
 
