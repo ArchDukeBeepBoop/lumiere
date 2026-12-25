@@ -1,6 +1,5 @@
-// Absolute paths into the Homebrew prefix: this machine has no pkg-config, so the
-// module map cannot resolve <mpv/client.h> from a search path. If mpv moves, this
-// is the single place to change.
-#include "/usr/local/opt/mpv/include/mpv/client.h"
-#include "/usr/local/opt/mpv/include/mpv/render.h"
-#include "/usr/local/opt/mpv/include/mpv/render_gl.h"
+// mpv's own headers (ISC), copied from the release named in
+// Scripts/media/sources.txt. Copy them again when that version changes.
+#include "mpv/client.h"
+#include "mpv/render.h"
+#include "mpv/render_gl.h"

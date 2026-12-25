@@ -33,12 +33,12 @@ internal object PrefNames {
         "phoneUpNextMerged" to "One Up Next row on the phone", "bannerPreviews" to "Spotlight previews",
         "libraryColumns" to "Posters across in Library",
         "episodesOpenPage" to "Episodes open their own page", "hidesSpoilers" to "Hide spoilers",
-        "immersivePreview" to "Immersive Home (sample data)",
         "keepAwake" to "Keep the screen on", "textScale" to "Text size", "reduceMotion" to "Reduce motion",
         "showsClock" to "Clock", "dimsAtNight" to "Darker menus at night",
         "screensaverMinutes" to "Screensaver", "focusSound" to "Sound as the remote moves",
         "questArtBackdrop" to "Pictures behind Home", "questGlowFollows" to "Glow follows the card you point at",
         "questTouchSounds" to "Sounds as you press", "questLightsOnPause" to "Lights up when paused",
+        "questClosesPrivate" to "Close private films when it comes off",
         "questScreenGlow" to "Glow behind the screen", "questFilmLight" to "Light follows the film",
         "remoteTouchpad" to "Swipe pad on the phone's remote", "phoneRemote" to "Phone as remote",
     )

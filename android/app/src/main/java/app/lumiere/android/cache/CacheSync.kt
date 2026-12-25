@@ -19,7 +19,7 @@ import org.json.JSONObject
 
 /**
  * Fills [LibraryCache] once, then keeps it up to date from the Mac's feed of changes: one request held open, answered as
- * soon as something changes. It runs while the app is on screen, and goes on from where it stopped.
+ * soon as something changes. It runs while the app is on screen, and goes on from where it stopped, the first copy too ([FirstCopy]).
  */
 class CacheSync(private val cache: LibraryCache) {
     var status by mutableStateOf("")
@@ -27,6 +27,7 @@ class CacheSync(private val cache: LibraryCache) {
     /** In turn, so a copy being forgotten is never written to by the sync before it. */
     private val line = InTurn(CoroutineScope(SupervisorJob()))
     private var job: Job? = null
+    private val first = FirstCopy(cache::meta, cache::setMeta)
 
     fun start(server: Server, userId: String) {
         if (job?.isActive == true) return
@@ -69,17 +70,18 @@ class CacheSync(private val cache: LibraryCache) {
         val libraries = videoLibraries(server, userId)
         var token = cache.meta("token")?.toLongOrNull() ?: 0
         if (token == 0L) {
-            // Taken before the read, so nothing changed during it is missed.
-            token = changes(server, 0, 0).getLong("Next")
+            // Taken before the read, so nothing changed during it is missed, however often it is interrupted.
+            token = first.since() ?: changes(server, 0, 0).getLong("Next").also(first::begin)
             for ((id, name) in libraries) {
                 status = "Saving $name…"
                 readWhole(server, userId, id)
             }
             cache.setMeta("token", token.toString())
+            first.over(libraries.keys)
             status = "Up to date"
         }
         val page = changes(server, token, 25)
-        if (page.optBoolean("Reset")) { cache.setMeta("token", null); return }
+        if (page.optBoolean("Reset")) { cache.setMeta("token", null); first.over(libraries.keys); return }
         apply(server, userId, page, libraries.keys)
         cache.setMeta("token", page.getLong("Next").toString())
     }
@@ -93,16 +95,17 @@ class CacheSync(private val cache: LibraryCache) {
     }
 
     private suspend fun readWhole(server: Server, userId: String, libraryId: String) {
-        cache.clearLibrary(libraryId)
-        var start = 0
+        var start = first.from(libraryId) ?: return
+        if (start == 0) cache.clearLibrary(libraryId)
         while (true) {
             val items = JSONObject(server.get("Items", mapOf(
                 "userId" to userId, "ParentId" to libraryId, "Recursive" to "true",
-                "SortBy" to "SortName", "StartIndex" to "$start", "Limit" to "400", "Fields" to Server.FIELDS,
+                "SortBy" to "SortName", "StartIndex" to "$start", "Limit" to "${FirstCopy.PAGE}", "Fields" to Server.FIELDS,
             ))).items("Items")
             cache.upsert(items, libraryId)
             start += items.size
-            if (items.size < 400) return
+            if (items.size < FirstCopy.PAGE) return first.whole(libraryId)
+            first.reached(libraryId, start)
         }
     }
 

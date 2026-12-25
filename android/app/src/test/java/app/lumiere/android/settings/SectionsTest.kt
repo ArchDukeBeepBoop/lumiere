@@ -28,9 +28,9 @@ class SectionsTest {
     }
 
     @Test fun `regression - every preference can be set on the app that goes by it`() {
-        val headsetOnly = setOf("questArtBackdrop", "questGlowFollows", "questTouchSounds", "questLightsOnPause", "questScreenGlow", "questFilmLight")
+        val headsetOnly = setOf("questArtBackdrop", "questGlowFollows", "questTouchSounds", "questLightsOnPause", "questScreenGlow", "questFilmLight", "questClosesPrivate")
         val phoneOnly = setOf("videoInBackground", "subtitleLift", "keepAwake", "remoteTouchpad")
-        val tvOnly = setOf("pictureTone", "filmsWarm", "lampBright", "showsClock", "screensaverMinutes", "focusSound", "homeRows", "immersivePreview", "phoneRemote")
+        val tvOnly = setOf("pictureTone", "filmsWarm", "lampBright", "showsClock", "screensaverMinutes", "focusSound", "homeRows", "phoneRemote")
         val notPhone = setOf("skipCountdown", "episodesOpenPage", "bannerPreviews", "libraryColumns")
         val others = when {
             Flavor.quest -> phoneOnly + tvOnly + setOf("burnsInSubtitles", "dimsAtNight", "roomBlocksCapture", "wallpaperColours")

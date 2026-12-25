@@ -3,10 +3,11 @@ package scanner
 import (
 	"context"
 	"encoding/json"
-	"os"
 	"os/exec"
 	"strconv"
 	"time"
+
+	"lumiere-server/internal/tools"
 )
 
 // Probe is what a file says about itself.
@@ -27,40 +28,11 @@ type ProbeChapter struct {
 	Name         string
 }
 
-// ffprobePaths are where the tool is looked for, in order.
-//
-// The PATH first, then Homebrew's two prefixes. Not because a media server
-// should hunt for its own dependencies, but because this one is launched by a
-// menu-bar app rather than a shell: LumiereControl's environment has none of the
-// PATH a terminal does, so `exec.LookPath` alone finds nothing on a machine
-// where ffprobe is plainly installed.
-var ffprobePaths = []string{
-	// Jellyfin's own copy, which on the machine this was built for is the
-	// only one there is: no Homebrew ffmpeg was ever installed, and every
-	// probe had been silently skipped — no runtime on any scanned file.
-	"/Applications/Jellyfin.app/Contents/MacOS/ffprobe",
-	"/opt/homebrew/bin/ffprobe",
-	"/usr/local/bin/ffprobe",
-	"/usr/local/opt/ffmpeg/bin/ffprobe",
-	"/opt/homebrew/opt/ffmpeg/bin/ffprobe",
-}
-
 // FindFFprobe returns the tool's path, or empty where there is none.
 //
 // Empty is not an error. A scan without a probe still finds every file and files
-// it correctly — it simply cannot say how long anything is, and the runtimes
-// fill in from the Jellyfin import or the next time ffprobe is present.
-func FindFFprobe() string {
-	if path, err := exec.LookPath("ffprobe"); err == nil {
-		return path
-	}
-	for _, path := range ffprobePaths {
-		if info, err := os.Stat(path); err == nil && !info.IsDir() {
-			return path
-		}
-	}
-	return ""
-}
+// it correctly; it cannot say how long anything is until one is present.
+func FindFFprobe() string { return tools.Find("ffprobe") }
 
 // ProbeFile reads one file's technical details.
 //

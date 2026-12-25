@@ -152,7 +152,6 @@ fun placeOf(screen: Screen, depth: Int, inRoom: Boolean): String {
         is Screen.Library -> "Library ${screen.view.id}"
         is Screen.Music -> "Music ${screen.view.id}"
         is Screen.Artist -> "Artist ${screen.artist.id}"
-        is Screen.LocalVideo -> "Video ${screen.files[screen.at].uri}"
         else -> screen.toString()
     }
     return "$depth $which" + if (inRoom) " in the room" else ""

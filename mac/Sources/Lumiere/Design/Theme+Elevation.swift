@@ -63,6 +63,15 @@ public extension Theme {
         /// How far the poster overlaps its numeral, as the TV's row does.
         public static let rankOverlap: CGFloat = 18
 
+        /// A ticket: shorter than a poster row, and wide enough for a title and
+        /// a few lines beside a 136pt poster. See `TicketCard`.
+        public static let ticketWidth: CGFloat = 432
+        public static let ticketHeight: CGFloat = 204
+        /// The notch at each end of the tear line.
+        public static let ticketNotch: CGFloat = 9
+        /// How much of the poster's colour goes into the stock.
+        public static let ticketTint: Double = 0.24
+
         /// A genre card. 16:9 and narrower than a continue card, so a genre row
         /// reads as navigation rather than as a second continue-watching shelf.
         public static let genreCardWidth: CGFloat = 300

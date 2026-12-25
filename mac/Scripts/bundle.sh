@@ -12,7 +12,8 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 CONFIG="${1:-debug}"
 APP="$ROOT/build/Lumiere.app"
-MPV_PREFIX="/usr/local/opt/mpv"
+# shellcheck source=lib/media.sh
+. "$ROOT/Scripts/lib/media.sh"
 
 cd "$ROOT"
 
@@ -97,11 +98,12 @@ for bundle in "$(dirname "$BIN")"/*.bundle; do
 done
 
 if [ "$CONFIG" = "release" ]; then
-	echo "==> Vendoring libmpv"
+	echo "==> Vendoring libmpv from $MPV_PREFIX"
 	mkdir -p "$APP/Contents/Frameworks"
-	# Copy libmpv and every Homebrew dylib it transitively needs, then rewrite the
-	# install names so the app runs on a Mac without Homebrew.
-	"$ROOT/Scripts/vendor-dylibs.sh" "$APP" "$MPV_PREFIX/lib/libmpv.dylib"
+	# Copy libmpv and every library it transitively needs, then rewrite the
+	# install names so the app runs on any Mac.
+	"$ROOT/Scripts/vendor-dylibs.sh" "$APP" "$MPV_PREFIX/lib/libmpv.dylib" \
+		"$FFMPEG_PREFIX/bin/ffprobe" "$FFMPEG_PREFIX/bin/ffmpeg"
 fi
 
 # The Continue Watching widget, as an app extension. Compiled with swiftc
@@ -113,33 +115,9 @@ cp "$ROOT/Widget/Info.plist" "$APPEX/Contents/Info.plist"
 swiftc -parse-as-library -O -target x86_64-apple-macos15.0 -application-extension \
 	"$ROOT/Widget/LumiereWidget.swift" -o "$APPEX/Contents/MacOS/LumiereWidgets"
 
-# Ad-hoc signing (`--sign -`) derives the app's identity from the binary's own
-# content hash, which changes on every rebuild — so macOS treats each build as a
-# different app and any Keychain "Always Allow" grant is invalidated the moment the
-# app is rebuilt. A named local identity keeps the signature constant across builds
-# instead, so the grant actually holds. Falls back to ad-hoc if one has not been set
-# up — see Scripts/make-signing-identity.sh.
-SIGNING_IDENTITY="Lumiere Local Signing"
-if security find-identity -v -p codesigning 2>/dev/null | grep -q "$SIGNING_IDENTITY"; then
-	echo "==> Signing ($SIGNING_IDENTITY)"
-	IDENTITY="$SIGNING_IDENTITY"
-else
-	echo "==> Signing (ad-hoc — run ./Scripts/make-signing-identity.sh for a stable identity)"
-	IDENTITY="-"
-fi
-# Deep first, for the vendored dylibs; then the widget again with its sandbox
-# entitlements, which --deep would have stripped; then the app shallow, to
-# seal over the re-signed widget.
-# The server first, by name. --deep signs code only where macOS keeps code
-# (MacOS, Frameworks, PlugIns), never Contents/Resources, so lumiered shipped
-# unsigned: macOS knew it only by its content hash, a new program after every
-# rebuild, and its Local Network permission (without which the projector's and
-# the phone's connections are refused) never carried over. A signed identifier
-# holds the permission across rebuilds, as the app's own signature does.
-codesign --force --sign "$IDENTITY" --identifier com.lumiere.lumiered "$APP/Contents/Resources/lumiered"
-codesign --force --deep --sign "$IDENTITY" "$APP"
-codesign --force --sign "$IDENTITY" --entitlements "$ROOT/Widget/Widget.entitlements" "$APPEX"
-codesign --force --sign "$IDENTITY" "$APP"
+# shellcheck source=lib/sign.sh
+. "$ROOT/Scripts/lib/sign.sh"
+sign_app "$APP"
 
 # A release must prove it launches. See verify-bundle.sh.
 if [ "$CONFIG" = "release" ]; then

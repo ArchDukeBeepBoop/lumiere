@@ -1,11 +1,11 @@
 package app.lumiere.android.local
 
-import android.app.Activity
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.provider.Settings
+import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
@@ -43,7 +43,7 @@ internal fun answeredAlone(given: Boolean, before: Boolean, after: Boolean): Boo
 
 @Composable
 internal fun leaveFor(permission: String): Leave {
-    val activity = LocalContext.current as Activity
+    val activity = checkNotNull(LocalActivity.current)
     fun now() = activity.checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED
     var given by remember { mutableStateOf(now()) }
     var refused by remember { mutableStateOf(false) }

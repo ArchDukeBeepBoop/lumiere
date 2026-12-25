@@ -66,6 +66,9 @@ object Theater {
     var leave by mutableStateOf<(() -> Unit)?>(null)
     var home by mutableStateOf<(() -> Unit)?>(null)
 
+    /** The film is of a private library, or can't be told not to be. Closed as the headset comes off: LumiereSpace. */
+    internal var isPrivate: () -> Boolean = { false }
+
     /** The player's own menus, "Audio", "Subtitles" or "More", for the room to show its own way. */
     internal var entries: ((String) -> List<Entry>)? = null
 
@@ -76,6 +79,7 @@ object Theater {
     internal fun letGo() {
         request = null; cues = emptyList(); chromeUp = false
         player = null; clock = null; info = null; offer = null; entries = null; leave = null; home = null
+        isPrivate = { false }
     }
 
     /**
@@ -104,6 +108,7 @@ internal fun TheaterLink(film: Film, view: PlayerView) {
         Theater.player = player
         Theater.clock = film.clock
         Theater.leave = film::leave
+        Theater.isPrivate = { film.item == null || film.isPrivate }
         // Home is the lobby's window's to show: it is asked for here, and answered once the theater has closed.
         Theater.home = { OpenApp.homeAsked = SystemClock.elapsedRealtime(); film.leave() }
         Theater.entries = { kind -> film.menu(kind) + if (kind == "More") Theater.menu?.invoke().orEmpty() else emptyList() }

@@ -40,6 +40,8 @@ func (h SubtitleHandler) Register(mux *http.ServeMux) {
 	mux.HandleFunc("POST /Items/{id}/Subtitles/{index}/Sync", h.Sync)
 	mux.HandleFunc("POST /Shows/{seriesId}/Subtitles/Queue", h.Queue)
 	mux.HandleFunc("GET /Subtitles/Queue", h.QueueStatus)
+	mux.HandleFunc("POST /Subtitles/Queue/Missing", h.QueueMissing)
+	mux.HandleFunc("DELETE /Subtitles/Queue/Missing", h.UnqueueMissing)
 	mux.HandleFunc("POST /Subtitles/Queue/Limit", h.SetDailyLimit)
 	mux.HandleFunc("POST /Subtitles/Queue/Retry", h.RetryFailed)
 	// The queue's worker lives as long as the routes that feed it.

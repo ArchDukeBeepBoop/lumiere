@@ -28,17 +28,11 @@ import app.lumiere.android.Motion
 import app.lumiere.android.R
 import app.lumiere.android.tv.OfflineHome
 import app.lumiere.android.tv.Wake
-import app.lumiere.android.tv.browse.FakeCatalog
-import app.lumiere.android.tv.browse.ImmersiveBrowse
 
 /** Home. What it holds is one thing for the phone and the TV; each draws it its own way. */
 @Composable
 fun HomeScreen(state: AppState) {
     val tv = LocalFormFactor.current.isTv
-    if (tv && state.settings.immersivePreview) {
-        ImmersiveBrowse(FakeCatalog) { Notice.show(it.title, "A sample title. There is nothing to play.") }
-        return
-    }
     val feed = kept("feed") { HomeFeed(state) }
     WhileSeen(feed, state.changes, feed.asks) { feed.load() }
     val titles = feed.titles

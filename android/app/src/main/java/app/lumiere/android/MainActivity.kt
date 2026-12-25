@@ -134,7 +134,7 @@ open class MainActivity : ComponentActivity(), Front.Watcher {
 
     private fun rememberLast() {
         val id = when (val top = state.top) {
-            is Screen.Player -> top.id
+            is Screen.Player -> top.id.takeIf { top.own.isEmpty() }
             is Screen.Detail -> top.id
             else -> null
         }

@@ -54,8 +54,21 @@ class WiringTest {
     // MARK: pages
 
     /** regression: a video of the phone's own went on sounding with the app left or the screen off, and nothing there to stop it. */
-    @Test fun `regression - the phone's own video stops when the app is left`() =
-        holds("local/LocalVideo.kt", "LifecycleStartEffect(player) { onStopOrDispose { player.pause() } }")
+    @Test fun `regression - the phone's own video stops when the app is left`() {
+        // It plays in the player, whose session stops what may not sound out of sight.
+        holds("local/LocalFiles.kt", "return push(Screen.Player(file.uri, null, own = among))")
+        holds("player/VideoSession.kt", "event == Lifecycle.Event.ON_STOP && shown == null && !PictureInPicture.inPip) film.player.pause()")
+    }
+
+    /** The Mac doesn't have the phone's own videos: asked for one it answers 404, and the player said the title was gone. */
+    @Test fun `the Mac is neither asked about the phone's own videos nor told of them`() {
+        holds("player/Film.kt", "if (isOwn) return loadOwn()", "!isOwn && Playback.connectionLost(e.errorCode)", "if (isOwn) OwnVideo.keep(this) else reporter.progress()")
+        holds("player/MacSubtitles.kt", "get() = !isOwn && item?.streams")
+        holds("player/PlayerScreen.kt", "if (!film.isOwn) Ambient.learn(", "film.moment.credits && !film.isOwn }")
+        holds("player/Offers.kt", "if (film.isOwn) PhonePicture(next.id) else imageFor(next")
+        holds("MainActivity.kt", "is Screen.Player -> top.id.takeIf { top.own.isEmpty() }")
+        holds("player/OwnVideo.kt", "film.state.ledger.position(id, ticks, sent = true)")
+    }
 
     /** regression: every album of the phone's own was left for the top of the list, however far down it had been. */
     @Test fun `regression - an album of the phone's own is left for where it was opened`() {
@@ -279,7 +292,7 @@ class WiringTest {
 
     /** regression: one key pressed over the phone's own video, and a pale film lay on the picture until it was closed. */
     @Test fun `regression - nothing is laid over a video whose view has the keys`() {
-        val views = Sources.kotlin("main").filter { "PlayerView(view)" in it.readText() }
+        val views = Sources.kotlin("main").filter { "PlayerView(context)" in it.readText() }
         assertTrue("where the player's own view is used", views.isNotEmpty())
         views.forEach { assertTrue(it.name, "defaultFocusHighlightEnabled = false" in it.readText()) }
     }

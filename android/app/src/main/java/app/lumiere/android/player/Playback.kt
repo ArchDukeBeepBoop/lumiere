@@ -25,6 +25,7 @@ import app.lumiere.android.api.inWords
 import app.lumiere.android.api.sidecars
 import app.lumiere.android.api.tryTo
 import app.lumiere.android.downloads.SideFiles
+import io.github.peerless2012.ass.media.AssHandlerConfig
 import io.github.peerless2012.ass.media.kt.buildWithAssSupport
 import io.github.peerless2012.ass.media.type.AssRenderType
 import java.io.File
@@ -57,8 +58,8 @@ internal object Playback {
             .setReleaseTimeoutMs(2_000)
         if (!mode.styled) return builder.setRenderersFactory(renderers).setMediaSourceFactory(DefaultMediaSourceFactory(data)).build()
         // CANVAS goes through Media3's effects, which is heavier and may refuse 10-bit files.
-        val type = if (mode.burnIn) AssRenderType.CANVAS else AssRenderType.OVERLAY
-        return builder.buildWithAssSupport(context, type, subtitles, data, DefaultExtractorsFactory(), renderers)
+        val type = if (mode.burnIn) AssRenderType.EFFECTS_CANVAS else AssRenderType.OVERLAY_CANVAS
+        return builder.buildWithAssSupport(context, type, AssHandlerConfig(), subtitles, data, DefaultExtractorsFactory(), renderers)
     }
 
     /** A player of the picture alone, for a glimpse of a title on Home. */
@@ -132,6 +133,16 @@ internal object Playback {
         player.setMediaItem(MediaItem.Builder().setUri(url.toString()).setMediaId(item.id).build())
         player.prepare()
     }
+
+    /** A video of the phone's own, from [start] seconds. */
+    fun loadOwn(player: ExoPlayer, uri: String, start: Double) {
+        player.setMediaItem(MediaItem.Builder().setUri(uri).setMediaId(uri).build(), (start * 1000).toLong().coerceAtLeast(0))
+        player.prepare()
+    }
+
+    /** [explain] for a video of the phone's own, which no Mac has to do with. */
+    fun explainOwn(e: PlaybackException): String =
+        if (e.errorCode == PlaybackException.ERROR_CODE_IO_FILE_NOT_FOUND) "The file is no longer where it was." else "This video can't be played here."
 
     /** What the device could not do, in words. */
     fun explain(e: PlaybackException): String = when (e.errorCode) {

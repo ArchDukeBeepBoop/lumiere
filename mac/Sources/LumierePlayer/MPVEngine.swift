@@ -21,6 +21,7 @@ public final class MPVEngine: PlayerEngine {
     /// The renderer being closed, for the event thread: the handle may only be
     /// destroyed once its render context is freed. See `MPVRenderer.stop`.
     let closing = ClosingRenderer()
+    let openGuard = OpenGuard()
 
     var cachedDuration: Double = 0
     var cachedPosition: Double = 0
@@ -130,6 +131,7 @@ public final class MPVEngine: PlayerEngine {
                 Diagnostics.log("[mpv] following \(request.linkedFiles.count) linked segment(s)")
             }
         }
+        openGuard.expect(request.url.absoluteString)
         // Cleared so the picture check can tell when *this* file has opened:
         // the next episode in the same player otherwise looked open at once.
         cachedDuration = 0

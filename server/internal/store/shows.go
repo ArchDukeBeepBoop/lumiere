@@ -109,35 +109,35 @@ func (s *Store) nextUpQuery(seriesID string, limit int) ([]Item, error) {
 //   - shared studio, 0.5.
 //
 // Same type and library as before, the item itself and extras excluded.
+//
+// Only what could be shown is scored: `cand` comes first, and the CROSS JOINs
+// keep SQLite in that order. Scoring every row and filtering after read 86,000
+// genre values, nearly all of them episodes', on every page opened (2026-12-24).
 const similarQuery = `
-WITH src AS (SELECT ? AS id),
-tags AS (
-	SELECT v.value, COUNT(*) AS n FROM item_value v
-	WHERE v.kind = 'tag' AND v.value IN (SELECT value FROM item_value WHERE item_id = (SELECT id FROM src) AND kind = 'tag')
-	GROUP BY v.value),
+WITH src AS (SELECT id, type, library_id FROM item WHERE id = ?),
+cand AS MATERIALIZED (
+	SELECT i.id FROM src CROSS JOIN item i ON i.type = src.type
+	WHERE i.id <> src.id AND i.extra_type IS NULL
+	  AND (src.library_id IS NULL OR i.library_id = src.library_id)),
+mine AS MATERIALIZED (
+	SELECT v.kind, v.value, CASE v.kind WHEN 'genre' THEN 1.0 WHEN 'studio' THEN 0.5
+		ELSE 12.0 / (3 + (SELECT COUNT(*) FROM item_value n WHERE n.kind = 'tag' AND n.value = v.value)) END AS weight
+	FROM item_value v WHERE v.item_id = (SELECT id FROM src) AND v.kind IN ('tag', 'genre', 'studio')),
+hands AS MATERIALIZED (
+	SELECT DISTINCT person_id FROM person WHERE item_id = (SELECT id FROM src) AND type IN ('Director', 'Writer')),
 scores AS (
-	SELECT v.item_id AS id, SUM(12.0 / (t.n + 3)) AS s FROM item_value v JOIN tags t ON t.value = v.value
-	WHERE v.kind = 'tag' GROUP BY v.item_id
+	SELECT v.item_id AS id, m.weight AS s FROM mine m CROSS JOIN item_value v ON v.kind = m.kind AND v.value = m.value
+	WHERE m.kind <> 'genre' AND v.item_id IN (SELECT id FROM cand)
 	UNION ALL
-	SELECT p.item_id, 3.0 * COUNT(DISTINCT p.person_id) FROM person p
-	WHERE p.type IN ('Director', 'Writer') AND p.person_id IN (
-		SELECT person_id FROM person WHERE item_id = (SELECT id FROM src) AND type IN ('Director', 'Writer'))
-	GROUP BY p.item_id
+	SELECT c.id, m.weight FROM cand c CROSS JOIN mine m ON m.kind = 'genre'
+	CROSS JOIN item_value v ON v.item_id = c.id AND v.kind = 'genre' AND v.value = m.value
 	UNION ALL
-	SELECT item_id, 1.0 * COUNT(*) FROM item_value WHERE kind = 'genre' AND value IN (
-		SELECT value FROM item_value WHERE item_id = (SELECT id FROM src) AND kind = 'genre')
-	GROUP BY item_id
-	UNION ALL
-	SELECT item_id, 0.5 * COUNT(*) FROM item_value WHERE kind = 'studio' AND value IN (
-		SELECT value FROM item_value WHERE item_id = (SELECT id FROM src) AND kind = 'studio')
-	GROUP BY item_id),
+	SELECT p.item_id, 3.0 * COUNT(DISTINCT p.person_id) FROM hands h
+	CROSS JOIN person p ON p.person_id = h.person_id
+	WHERE p.type IN ('Director', 'Writer') AND p.item_id IN (SELECT id FROM cand)
+	GROUP BY p.item_id),
 ranked AS (SELECT id, SUM(s) AS score FROM scores GROUP BY id)
-SELECT %s FROM item i JOIN ranked r ON r.id = i.id
-WHERE i.id <> (SELECT id FROM src)
-  AND i.type = (SELECT type FROM item WHERE id = (SELECT id FROM src))
-  AND (i.library_id = (SELECT library_id FROM item WHERE id = (SELECT id FROM src))
-       OR (SELECT library_id FROM item WHERE id = (SELECT id FROM src)) IS NULL)
-  AND i.extra_type IS NULL
+SELECT %s FROM ranked r CROSS JOIN item i ON i.id = r.id
 ORDER BY r.score DESC, i.community_rating DESC, i.sort_name COLLATE NOCASE
 LIMIT ?`
 

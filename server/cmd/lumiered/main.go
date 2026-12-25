@@ -154,6 +154,7 @@ func main() {
 	authed.HandleFunc("POST /Lumiere/Account/Password", auth.ChangePassword)
 	authed.HandleFunc("GET /Lumiere/Devices", auth.Devices)
 	authed.HandleFunc("DELETE /Lumiere/Devices/{id}", auth.SignOutDevice)
+	authed.HandleFunc("POST /Lumiere/Devices/Renew", auth.RenewSignIn)
 	registerChanges(authed, db, log)
 
 	registerMusic(authed, items)

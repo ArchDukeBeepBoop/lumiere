@@ -20,8 +20,13 @@ class Front {
         if (away) { away = false; watcher?.appBack() }
     }
 
+    /** The headset was taken off a private film: that is leaving, though a window is still up. */
+    fun takenOff() {
+        if (!away) { away = true; watcher?.appLeft() }
+    }
+
     fun leave(window: Any) {
-        if (shown.remove(window) && shown.isEmpty()) { away = true; watcher?.appLeft() }
+        if (shown.remove(window) && shown.isEmpty() && !away) { away = true; watcher?.appLeft() }
     }
 
     companion object { val app = Front() }

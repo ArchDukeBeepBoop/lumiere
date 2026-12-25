@@ -109,8 +109,8 @@ struct WideCard: View {
         .onHover { isHovering = $0; HomeAmbient.shared.hover(entry, $0) }
     }
 
-    /// A drawn card when the server has no wide artwork for this item, rather than a
-    /// stretched poster or an empty grey rectangle.
+    /// Without a wide picture, the whole poster on its own colour; without a poster
+    /// either, a drawn card. Never a stretched poster or an empty rectangle.
     @ViewBuilder
     private var artwork: some View {
         if let request = ImageRequest.backdrop(
@@ -121,6 +121,8 @@ struct WideCard: View {
             showArtOnly: entry.item.libraryId.map(discreetArtLibraryIds.contains) ?? false
         ) {
             RemoteImage(request: request, pipeline: pipeline)
+        } else if let poster = ImageRequest.poster(for: entry, serverURL: serverURL, width: width / 3, scale: scale) {
+            PosterPlate(request: poster, pipeline: pipeline, height: width / Theme.Art.thumbAspect)
         } else {
             GeneratedThumb(title: titleText, subtitle: detailText)
         }

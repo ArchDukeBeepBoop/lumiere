@@ -213,6 +213,7 @@ func runAll() async {
     registerLogPrivacyTests(t)
     registerRoomLookTests2(t)
     registerTileScaleTests(t)
+    await registerNothingLeftBehindTests(t)
 
     t.finish()
 }

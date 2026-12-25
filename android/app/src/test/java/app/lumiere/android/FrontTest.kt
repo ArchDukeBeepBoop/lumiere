@@ -29,4 +29,15 @@ class FrontTest {
         front.enter("lobby")
         assertEquals(listOf("left", "back"), told)
     }
+
+    /** regression: a private film stayed up for whoever put the headset on next, and so did the room behind it. */
+    @Test fun `regression - taking the headset off a private film leaves the app, once`() {
+        front.enter("lobby"); front.enter("theater"); front.leave("lobby")
+        front.takenOff()
+        assertEquals("at once: the theater is still up", listOf("left"), told)
+        front.leave("theater")
+        assertEquals(listOf("left"), told)
+        front.enter("lobby")
+        assertEquals(listOf("left", "back"), told)
+    }
 }

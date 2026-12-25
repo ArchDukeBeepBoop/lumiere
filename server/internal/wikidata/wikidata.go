@@ -1,7 +1,7 @@
-// Package wikidata asks Wikidata one thing: whether a person is a woman,
-// for authors AniList records no gender for. query.wikidata.org is the one
-// host it reaches; what it sends is AniList's id for the person and, for one
-// Wikidata does not link to AniList, the name AniList gives them.
+// Package wikidata asks Wikidata two things: whether a person is a woman, for
+// authors AniList records no gender for, and which picture is a musician's
+// (photos.go). query.wikidata.org is the one host it reaches; what it sends is
+// AniList's id or name for a person, and an artist's name.
 package wikidata
 
 import (

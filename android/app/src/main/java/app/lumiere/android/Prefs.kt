@@ -202,9 +202,6 @@ class Prefs(private val store: SharedPreferences) {
     fun hides(e: Item): Boolean = hidesSpoilers && e.isEpisode && !e.played && e.positionTicks == 0L
     /** [e] as a list may tell of it: without its name and story while those are hidden. */
     fun unspoiled(e: Item): Item = if (hides(e)) e.copy(name = "", overview = null) else e
-    /** TV Home as the immersive browse screen, on the sample catalog. */
-    var immersivePreview by flag("immersivePreview", false)
-
     /** A show's seasons newest first, for long-running ones. */
     fun seasonsNewestFirst(seriesId: String): Boolean = store.getBoolean("newestFirst.$seriesId", false)
     fun setSeasonsNewestFirst(seriesId: String, on: Boolean) = store.edit().putBoolean("newestFirst.$seriesId", on).apply()
@@ -238,6 +235,8 @@ class Prefs(private val store: SharedPreferences) {
     var questTouchSounds by flag("questTouchSounds", true)
     /** A place's lights come up while a film is paused. */
     var questLightsOnPause by flag("questLightsOnPause", true)
+    /** A private film closes as the headset is taken off. */
+    var questClosesPrivate by flag("questClosesPrivate", true)
     /** A soft glow in the film's colours behind its screen. */
     var questScreenGlow by flag("questScreenGlow", true)
     /** A place's light takes on the colour of the film's backdrop. */

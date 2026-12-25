@@ -29,6 +29,8 @@ type Keeper struct {
 	// Naming offers a metadata pass when there is anything to look up —
 	// posters, backdrops, season art, episode stills. Nil turns it off.
 	Naming func() bool
+	// Photos looks for artists' pictures, when any has none. Nil turns it off.
+	Photos func() bool
 
 	wake chan struct{}
 }
@@ -100,6 +102,9 @@ func (k *Keeper) runOnce(now time.Time) {
 	// Artwork, a pass at a time until the backlog is gone, after the tracks.
 	if k.Naming != nil && !k.Scan.Scanning() && k.Naming() {
 		k.Log.Info("looking up artwork and details for what has none")
+	}
+	if k.Photos != nil {
+		k.Photos()
 	}
 }
 

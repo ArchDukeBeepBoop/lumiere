@@ -13,6 +13,10 @@ enum SmokeTest {
             FileHandle.standardError.write(Data("smoke test failed: mpv core could not be created\n".utf8))
             exit(2)
         }
+        if let problem = OpenGuard.selfTest() {
+            FileHandle.standardError.write(Data("smoke test failed: \(problem)\n".utf8))
+            exit(3)
+        }
         print("smoke test passed: mpv \(version)")
         exit(0)
     }

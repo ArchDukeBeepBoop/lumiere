@@ -109,7 +109,6 @@ private fun home(p: Prefs, app: () -> AppState) = listOfNotNull(
     Opt.Custom("Order of rows", if (Flavor.quest) "The arrows move a row. The mark shows or hides it." else "OK picks a row up, up and down move it, and OK sets it down. Menu shows or hides it.") {
         if (Flavor.quest) HomeOrderByHand(p) else HomeOrder(p)
     }.takeUnless { Flavor.phone },
-    Opt.Toggle(p::immersivePreview, "A new Home for review, filled with made-up titles.").takeIf { Flavor.tv },
     Opt.Action("Show the remote tour again", "The three cards from the first time.") { p.tvTourShown = false; app().tab(Screen.Home) }.takeIf { Flavor.tv },
 )
 
@@ -156,6 +155,7 @@ private fun account(app: () -> AppState) = listOfNotNull(
     Opt.Custom("Signed in") { SignedIn(app()) },
     changes(app).takeIf { Flavor.quest },
     Opt.Custom("Change password", folds = true) { ChangePassword(app()) }.takeIf { Flavor.phone },
+    Opt.Custom("Signed-in devices", "Sign out one you have lost or no longer use. A device unused for 90 days is signed out by itself.", folds = true) { SignIns(app()) },
     Opt.Action("Sign out", "On this device only.") {
         app().question = Question("Sign out?", "You'll need your password to come back.", "Sign Out") { app().signOut() }
     },

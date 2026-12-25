@@ -119,7 +119,7 @@ public extension LibraryRepository {
     private static func playlistData(_ url: URL) async throws -> Data? {
         if url.isFileURL { return try Data(contentsOf: url) }
         do {
-            return try await URLSession.shared.data(from: url).0
+            return try await QuietSession.shared.data(from: url).0
         } catch {
             Diagnostics.log("[open] \(url.host ?? "playlist") not fetched (\(error.localizedDescription)); mpv will read it")
             return nil

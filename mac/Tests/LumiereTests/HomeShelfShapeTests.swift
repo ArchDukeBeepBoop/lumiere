@@ -10,21 +10,43 @@ func registerHomeShelfShapeTests(_ t: TestRunner) {
         (try? String(contentsOf: root.appendingPathComponent(path), encoding: .utf8)) ?? ""
     }
     t.suite("Home's shelves vary in shape") { t in
+        let page: [HomeSection] = [
+            .spotlight, .continueWatching, .nextUp, .becauseYouWatched, .latest(libraryId: "a"), .topAnime,
+            .latest(libraryId: "b"), .latest(libraryId: "c"), .genres, .forgotten,
+        ]
+        func shapes(_ sections: [HomeSection], varied: Bool = true) -> [ShelfShape] {
+            sections.filter(HomeShelfShapes.takesTurns).map { HomeShelfShapes.shape(for: $0, in: sections, varied: varied) }
+        }
         // regression: every shelf but Continue Watching and Next Up was a row of posters (2026-12-19).
-        t.test("regression: discovery rows go wide, Latest rows take turns, the rest stay posters") {
-            t.expectEqual(HomeShelfShapes.shape(for: .recentlyAdded, varied: true), .wide)
-            t.expectEqual(HomeShelfShapes.shape(for: .becauseYouWatched, varied: true), .wide)
-            t.expectEqual(HomeShelfShapes.shape(for: .continueSeries, varied: true), .wide)
-            t.expectEqual(HomeShelfShapes.shape(for: .latest(libraryId: "a"), latestPosition: 0, varied: true), .poster)
-            t.expectEqual(HomeShelfShapes.shape(for: .latest(libraryId: "b"), latestPosition: 1, varied: true), .wide)
-            t.expectEqual(HomeShelfShapes.shape(for: .forgotten, varied: true), .poster)
-            t.expectEqual(HomeShelfShapes.shape(for: .pinnedCollections, varied: true), .poster)
+        t.test("regression: shelves of titles take turns, tickets first, and a Top 10 counts as posters") {
+            t.expectEqual(shapes(page), [.ticket, .poster, .ticket, .poster, .ticket])
+        }
+        t.test("a shelf that is not drawn does not leave two alike together") {
+            let without = page.filter { $0 != .latest(libraryId: "b") }
+            t.expectEqual(shapes(without), [.ticket, .poster, .ticket, .poster])
+        }
+        t.test("rankings and the rows of stills are never tickets") {
+            for section in [HomeSection.topAnime, .nextUp, .continueWatching] {
+                t.expectEqual(HomeShelfShapes.shape(for: section, in: page, varied: true), .poster)
+            }
         }
         t.test("switched off, every shelf is posters; the switch follows the room") {
-            t.expectEqual(HomeShelfShapes.shape(for: .recentlyAdded, varied: false), .poster)
-            t.expectEqual(HomeShelfShapes.shape(for: .latest(libraryId: "b"), latestPosition: 1, varied: false), .poster)
+            t.expect(shapes(page, varied: false).allSatisfy { $0 == .poster })
             t.expect(Preference.homeVariedShelves.defaultValue)
             t.expect(RoomPreferences.keys.contains(Preference.homeVariedShelves.name))
+        }
+        // regression: 267 titles have a poster and no landscape picture, and came up
+        // empty as wide cards (2026-12-24).
+        t.test("regression: a ticket is drawn from the poster, and a wide card falls back to it") {
+            let ticket = source("Sources/Lumiere/Design/TicketCard.swift")
+            t.expect(ticket.contains(".poster(for: entry") && !ticket.contains(".backdrop(for:"))
+            t.expect(source("Sources/Lumiere/Design/WideCard.swift").contains("PosterPlate(request: poster"))
+            t.expect(!source("Sources/Lumiere/Home/ShapedShelfCards.swift").contains("WideCard("))
+        }
+        t.test("a ticket keeps the room's rules: covers held back, words hidden until pointed at") {
+            let ticket = source("Sources/Lumiere/Design/TicketCard.swift")
+            t.expect(ticket.contains(".coverHeldBack(") && ticket.contains("RoomLook.showsTitle("))
+            t.expect(ticket.contains("MetadataContextMenu(actions: metadata)"))
         }
         t.test("both layouts draw their shelves through the one shaped row") {
             t.expect(source("Sources/Lumiere/Home/HeroHomeView+Rows.swift").contains("ShapedShelfCards("))

@@ -1,13 +1,14 @@
 // swift-tools-version: 6.0
+import Foundation
 import PackageDescription
 
-// Lumiere is built with SwiftPM rather than Xcode: this machine has Command Line
-// Tools only. `Scripts/bundle.sh` assembles the executable into a real .app.
+// Built with SwiftPM; `Scripts/bundle.sh` assembles the executable into an .app.
 //
-// libmpv comes from Homebrew (`brew install mpv`). Its headers and dylib are not
-// discoverable without pkg-config, which is absent here, so CMPV points at the
-// Homebrew prefix explicitly. Scripts/bundle.sh relocates the dylibs at package time.
-let mpvPrefix = "/usr/local/opt/mpv"
+// libmpv is Lumiere's own build (Scripts/media/build.sh), or Homebrew's on a Mac
+// that has not made one. Scripts/lib/media.sh chooses the same way.
+let mpvPrefix = [
+    NSHomeDirectory() + "/.lumiere/media/current", "/opt/homebrew/opt/mpv", "/usr/local/opt/mpv",
+].first { FileManager.default.fileExists(atPath: $0 + "/lib/libmpv.dylib") } ?? "/usr/local/opt/mpv"
 
 let package = Package(
     name: "Lumiere",

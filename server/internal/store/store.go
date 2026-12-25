@@ -89,6 +89,7 @@ func Open(dataDir string) (*Store, error) {
 		db.Close()
 		return nil, err
 	}
+	measureTables(db)
 	// Existing installs were created 0755 and would otherwise stay that way.
 	if err := os.Chmod(dataDir, 0o700); err != nil {
 		return nil, err

@@ -14,6 +14,8 @@ extension AppModel {
     func signOut() {
         let database = self.database
         SessionStore.clear()
+        // Best effort: with the server out of reach, its 90 idle days end it.
+        if let client { Task { try? await client.endOwnSignIn() } }
         // Stopped before the database goes, not after. A download in flight holds
         // the old client and the old token and would keep writing rows into a
         // database being wiped — with the previous account's credentials.
@@ -68,6 +70,7 @@ extension AppModel {
             await repository.announceWatchStateChanges()
             let pipeline = try ImagePipeline(headers: headers)
             self.imagePipeline = pipeline
+            await forgetOldRoomPictures(pipeline)
             setTransfers(
                 downloads: try DownloadManager(database: database, client: client),
                 prefetcher: ArtworkPrefetcher(

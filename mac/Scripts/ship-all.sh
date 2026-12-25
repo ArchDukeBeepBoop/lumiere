@@ -29,13 +29,9 @@ echo "==> Lumiere checks";        (cd "$HERE/mac" && ./Scripts/check.sh > /tmp/s
     || { tail -20 /tmp/ship-app.log; exit 1; }
 echo "==> Server tests";          (cd "$HERE/server" && go vet ./... && go test -count=1 ./... > /tmp/ship-server.log 2>&1) \
     || { grep -v "^ok\|no test files" /tmp/ship-server.log | head -20; exit 1; }
-# Known vulnerabilities in the server's dependencies stop the ship.
-VULNCHECK="$(go env GOPATH)/bin/govulncheck"
-if [ -x "$VULNCHECK" ]; then
-	echo "==> Dependency vulnerabilities"
-	(cd "$HERE/server" && "$VULNCHECK" ./... > /tmp/ship-vuln.log 2>&1) \
-		|| { echo "    govulncheck found something — see /tmp/ship-vuln.log" >&2; exit 1; }
-fi
+# Known faults in dependencies, secrets, addresses and the rules each project keeps.
+echo "==> Security scan of the code"; "$HERE/mac/Scripts/scan.sh" --code > /tmp/ship-scan.log 2>&1 \
+    || { grep -A6 "✗" /tmp/ship-scan.log; exit 1; }
 echo "==> End to end on a new server"; "$HERE/mac/Scripts/e2e-server.sh" > /tmp/ship-e2e.log 2>&1 \
     || { tail -5 /tmp/ship-e2e.log; exit 1; }
 if [ -f "$DB" ]; then
@@ -122,4 +118,6 @@ if [ "$OPEN" = 1 ] || [ "$SERVER_WAS_UP" = 1 ]; then
         exit 1
     fi
 fi
+# The copy now running, asked as a stranger would ask it.
+"$HERE/mac/Scripts/scan.sh" --installed || { echo "==> Installed, but the scan found something: see above" >&2; exit 1; }
 echo "==> Shipped"

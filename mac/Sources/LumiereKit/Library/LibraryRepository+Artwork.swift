@@ -11,9 +11,13 @@ public extension LibraryRepository {
     /// missing still falls back to `GeneratedThumb`, so those go last.
     ///
     /// By id within a kind, because the resume cursor is a position in this list.
+    ///
+    /// Private titles are left out while their pictures may not stay on disk.
     func artworkTargets() async throws -> [ArtworkPrefetcher.Target] {
-        try await database.writer.read { db in
+        let scope = Preference.roomLeavesNoPictures.value ? privacyFilter() ?? "1" : "1"
+        return try await database.writer.read { db in
             let posters = try ItemRecord
+                .filter(sql: scope)
                 .filter(["Series", "Movie", "BoxSet"].contains(Column("type")))
                 .filter(Column("primaryTag") != nil)
                 .order(Column("id"))
@@ -28,6 +32,7 @@ public extension LibraryRepository {
             // degrades to a different, plainer design, which reads as the page having
             // lost its typography rather than as artwork still loading.
             let logos = try ItemRecord
+                .filter(sql: scope)
                 .filter(["Series", "Movie", "BoxSet"].contains(Column("type")))
                 .filter(Column("logoTag") != nil)
                 .order(Column("id"))
@@ -40,6 +45,7 @@ public extension LibraryRepository {
                 }
 
             let backdrops = try ItemRecord
+                .filter(sql: scope)
                 .filter(["Series", "Movie"].contains(Column("type")))
                 .filter(Column("backdropTag") != nil)
                 .order(Column("id"))
@@ -56,6 +62,7 @@ public extension LibraryRepository {
             // through to it for wide cards. Warming it at the wide widths is what
             // makes a season list look like a season list with the server off.
             let stills = try ItemRecord
+                .filter(sql: scope)
                 .filter(Column("type") == "Episode")
                 .filter(Column("primaryTag") != nil)
                 .filter(Column("extraType") == nil)

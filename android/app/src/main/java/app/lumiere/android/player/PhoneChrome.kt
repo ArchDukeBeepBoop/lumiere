@@ -1,6 +1,6 @@
 package app.lumiere.android.player
 
-import android.app.Activity
+import androidx.activity.compose.LocalActivity
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
@@ -41,7 +41,6 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.lumiere.android.api.Item
@@ -57,7 +56,7 @@ import app.lumiere.android.ui.iosClick
  */
 @Composable
 internal fun PhoneChrome(film: Film, transport: Transport) {
-    val activity = LocalContext.current as? Activity
+    val activity = LocalActivity.current
     val item = film.item
     Box(Modifier.fillMaxSize().background(Brush.verticalGradient(
         0f to Color.Black.copy(alpha = 0.5f), 0.22f to Color.Transparent, 0.62f to Color.Transparent, 1f to Color.Black.copy(alpha = 0.7f)))) {

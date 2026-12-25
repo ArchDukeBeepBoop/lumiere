@@ -106,7 +106,7 @@ struct SubtitleProviderCard: View {
             .onChange(of: dailyLimit) { _, limit in
                 Task { try? await app.client?.setSubtitleDailyLimit(limit) }
             }
-            ForEach(queue.shows ?? []) { show in
+            ForEach((queue.shows ?? []).prefix(8)) { show in
                 LabeledContent(show.series) {
                     Text("\(show.done) of \(show.done + show.waiting + show.failed) done"
                          + (show.failed > 0 ? ", \(show.failed) not found" : ""))
@@ -114,6 +114,11 @@ struct SubtitleProviderCard: View {
                 }
                 .font(Theme.Font.caption)
             }
+            if let more = queue.shows?.count, more > 8 {
+                caption("And \(more - 8) more shows.")
+            }
+            SubtitleBacklog(app: app, queue: queue, dailyLimit: dailyLimit, hasKey: capabilities?.hasKey == true,
+                            language: language, message: $message) { await load() }
             if queue.failed > 0 {
                 Button("Try the \(queue.failed) Not Found Again") {
                     Task {

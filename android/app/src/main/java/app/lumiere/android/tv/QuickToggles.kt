@@ -1,7 +1,7 @@
 package app.lumiere.android.tv
 
-import android.app.Activity
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.LocalActivity
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -38,7 +38,6 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.tv.material3.ClickableSurfaceDefaults
 import androidx.tv.material3.Icon as TvIcon
@@ -71,7 +70,7 @@ import kotlinx.coroutines.delay
 fun QuickToggles(state: AppState) {
     if (!state.quickToggles) return
     val settings = state.settings
-    val activity = LocalContext.current as? Activity
+    val activity = LocalActivity.current
     val first = remember { FocusRequester() }
     val aside = remember { Animatable(1f) }
     LaunchedEffect(Unit) { delay(60); runCatching { first.requestFocus() } }

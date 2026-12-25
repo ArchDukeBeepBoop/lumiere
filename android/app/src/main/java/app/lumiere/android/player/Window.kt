@@ -1,11 +1,10 @@
 package app.lumiere.android.player
 
-import android.app.Activity
 import android.content.pm.ActivityInfo
 import android.view.WindowManager
+import androidx.activity.compose.LocalActivity
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
-import androidx.compose.ui.platform.LocalContext
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
@@ -13,7 +12,7 @@ import androidx.core.view.WindowInsetsControllerCompat
 /** A phone turned to landscape and awake, its bars out of the way, while a film is up. */
 @Composable
 internal fun ImmersiveLandscape(enabled: Boolean) {
-    val activity = LocalContext.current as? Activity ?: return
+    val activity = LocalActivity.current ?: return
     if (!enabled) return
     DisposableEffect(Unit) {
         val previous = activity.requestedOrientation
@@ -33,7 +32,7 @@ internal fun ImmersiveLandscape(enabled: Boolean) {
 /** A projector's lamp at its brightest during a film, where Settings asks. Its own level returns after. */
 @Composable
 internal fun BrightLamp(on: Boolean) {
-    val activity = LocalContext.current as? Activity ?: return
+    val activity = LocalActivity.current ?: return
     if (!on) return
     DisposableEffect(Unit) {
         val window = activity.window

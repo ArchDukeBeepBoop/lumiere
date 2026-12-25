@@ -21,6 +21,7 @@ extension MPVEngine {
         // than scattering the assumption.
         let shared = MPVHandleBox(raw: handle)
         let closing = self.closing
+        let openGuard = self.openGuard
         // LUMIERE_MPV_TRACE=1 logs every raw event id. Kept because "the engine
         // initialised and then nothing happened" is otherwise undiagnosable.
         let trace = ProcessInfo.processInfo.environment["LUMIERE_MPV_TRACE"] == "1"
@@ -49,6 +50,10 @@ extension MPVEngine {
                     return
                 }
                 if event.pointee.event_id == MPV_EVENT_NONE { continue }
+                if event.pointee.event_id == MPV_EVENT_HOOK {
+                    openGuard.answer(event.pointee, on: shared.raw)
+                    continue
+                }
                 // Sets and commands are sent without waiting; a refusal comes back here.
                 if event.pointee.event_id == MPV_EVENT_SET_PROPERTY_REPLY
                     || event.pointee.event_id == MPV_EVENT_COMMAND_REPLY, event.pointee.error < 0 {

@@ -9,29 +9,12 @@ import (
 	"os/exec"
 	"path/filepath"
 	"time"
+
+	"lumiere-server/internal/tools"
 )
 
-// FindFFmpeg locates the encoder the same way the scanner locates ffprobe: the
-// PATH first, then Homebrew's prefixes, because the menu-bar app that launches
-// this server has no PATH to speak of.
-func FindFFmpeg() string {
-	if path, err := exec.LookPath("ffmpeg"); err == nil {
-		return path
-	}
-	for _, path := range []string{
-		// Jellyfin's bundled copy first, for the same reason as ffprobe.
-		"/Applications/Jellyfin.app/Contents/MacOS/ffmpeg",
-		"/opt/homebrew/bin/ffmpeg",
-		"/usr/local/bin/ffmpeg",
-		"/usr/local/opt/ffmpeg/bin/ffmpeg",
-		"/opt/homebrew/opt/ffmpeg/bin/ffmpeg",
-	} {
-		if info, err := os.Stat(path); err == nil && !info.IsDir() {
-			return path
-		}
-	}
-	return ""
-}
+// FindFFmpeg returns the encoder's path, or empty where there is none.
+func FindFFmpeg() string { return tools.Find("ffmpeg") }
 
 // framePosition is how far into a file the frame is taken from.
 //

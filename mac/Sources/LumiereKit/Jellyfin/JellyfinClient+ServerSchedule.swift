@@ -13,6 +13,8 @@ public struct ServerSchedule: Codable, Sendable, Equatable {
     public var listensOnNetwork: Bool?
     /// Collections made from the movie database's film series, room by room.
     public var autoCollections: Bool?
+    /// Photos for artists that have none, from Wikimedia Commons.
+    public var artistPhotos: Bool?
     public var addresses: [String]?
     /// Home-network devices refused before sign-in.
     public var blockedAddresses: [String]?
@@ -24,7 +26,7 @@ public struct ServerSchedule: Codable, Sendable, Equatable {
         case scanEveryHours = "ScanEveryHours", alwaysWorks = "AlwaysWorks"
         case lastAutoScan = "LastAutoScan", waiting = "Waiting"
         case autoCollections = "AutoCollections", listensOnNetwork = "ListensOnNetwork", addresses = "Addresses"
-        case blockedAddresses = "BlockedAddresses"
+        case blockedAddresses = "BlockedAddresses", artistPhotos = "ArtistPhotos"
     }
 }
 

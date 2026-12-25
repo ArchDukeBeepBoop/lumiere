@@ -11,6 +11,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.ExperimentalComposeUiApi
@@ -97,8 +99,11 @@ fun SteeredList(list: LazyListState, focusedIndex: Int?, landing: Float = TvSpac
 /** The same for a grid, by its lines: moving along one never scrolls. */
 @Composable
 fun SteeredGrid(grid: LazyGridState, focusedIndex: Int?, landing: Float = TvSpace.landing) {
-    val columns = grid.layoutInfo.visibleItemsInfo.count { it.row == grid.layoutInfo.visibleItemsInfo.firstOrNull()?.row }.coerceAtLeast(1)
-    val line = focusedIndex?.let { i -> grid.layoutInfo.visibleItemsInfo.firstOrNull { it.index == i }?.row ?: (i / columns - 1_000_000) }
+    val line by remember(grid, focusedIndex) { derivedStateOf {
+        val seen = grid.layoutInfo.visibleItemsInfo
+        val columns = seen.count { it.row == seen.firstOrNull()?.row }.coerceAtLeast(1)
+        focusedIndex?.let { i -> seen.firstOrNull { it.index == i }?.row ?: (i / columns - 1_000_000) }
+    } }
     LaunchedEffect(line) {
         val i = focusedIndex ?: return@LaunchedEffect
         val at = grid.layoutInfo.viewportSize.height * landing

@@ -17,7 +17,7 @@ public actor JellyfinClient {
         self.session = session
         self.token = token
 
-        let config = URLSessionConfiguration.default
+        let config = QuietSession.configuration()
         // A LAN server that is asleep should fail fast rather than hang the UI —
         // but 20 seconds was fast enough to fail a *working* one. A sync page of
         // 200 items with Fields, against a library of 44,000 rows, regularly ran
@@ -27,9 +27,6 @@ public actor JellyfinClient {
         config.timeoutIntervalForRequest = 60
         config.timeoutIntervalForResource = 300
         config.waitsForConnectivity = false
-        // Artwork has its own disk cache in ImagePipeline; a second URL cache
-        // would double-store every poster.
-        config.urlCache = nil
         config.requestCachePolicy = .reloadIgnoringLocalCacheData
         self.urlSession = URLSession(configuration: config)
     }

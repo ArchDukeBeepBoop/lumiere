@@ -70,7 +70,6 @@ class AuditTest {
             "DetailScreen.kt" to "the title's own page", "TvDetail.kt" to "the title's own page", "TitleSeasons.kt" to "the title's own page", "PhoneAlbum.kt" to "the artist's own page",
             "TvActionPages.kt" to "pictures to choose from", "Season.kt" to "in the player", "TvTabs.kt" to "in the player", "Offers.kt" to "in the player", "PauseCard.kt" to "in the player",
             "TvNowPlaying.kt" to "the song's own page", "Screensaver.kt" to "the room is shut before it starts", "Shown.kt" to "a setting's sample, of a title this room may show", "LocalLibrary.kt" to "the phone's own videos",
-            "BrowseCard.kt" to "made-up titles", "HeroLayer.kt" to "made-up titles",
         )
         none("use Cover, or say here why not", lines(app, except = allowed.keys) { "AsyncImage(" in it && !it.startsWith("import ") })
         assertTrue(Sources.main("settings/Shown.kt").contains("state.visible(state.saverPool)"))
@@ -101,7 +100,7 @@ class AuditTest {
 
     /** Only ever shorter: a file that has been split is taken off the list. */
     @Test fun `no file grows past 300 lines`() {
-        val longer = mapOf("TheaterStage.kt" to 460, "Film.kt" to 343, "Prefs.kt" to 344)
+        val longer = mapOf("TheaterStage.kt" to 460, "Film.kt" to 331, "Prefs.kt" to 344)
         none("split it", (app + tests).map { it.name to it.readLines().size }.filter { (name, lines) -> lines > (longer[name] ?: 300) }.map { (name, lines) -> "$name ($lines)" })
     }
 }

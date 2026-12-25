@@ -9,6 +9,8 @@ public struct SubtitleQueueStatus: Decodable, Sendable, Equatable {
     public let dailyLimit: Int
     /// One line per show. Absent from an older server, hence optional.
     public let shows: [Show]?
+    /// How many of those waiting came from `queueMissingSubtitles`.
+    public let bulk: Int?
 
     public struct Show: Decodable, Sendable, Equatable, Identifiable {
         public let series: String
@@ -24,7 +26,18 @@ public struct SubtitleQueueStatus: Decodable, Sendable, Equatable {
 
     enum CodingKeys: String, CodingKey {
         case waiting = "Waiting", done = "Done", failed = "Failed"
-        case doneToday = "DoneToday", dailyLimit = "DailyLimit", shows = "Shows"
+        case doneToday = "DoneToday", dailyLimit = "DailyLimit", shows = "Shows", bulk = "Bulk"
+    }
+
+    /// How long the queue takes at `perDay`, in words. Pure.
+    public static func howLong(_ waiting: Int, perDay: Int) -> String {
+        let days = (waiting + max(perDay, 1) - 1) / max(perDay, 1)
+        switch days {
+        case ...1: return "a day"
+        case ..<60: return "\(days) days"
+        case ..<730: return "\(days / 30) months"
+        default: return "\(days / 365) years"
+        }
     }
 }
 
@@ -37,6 +50,20 @@ public extension JellyfinClient {
             Added.self, path: "Shows/\(seriesId)/Subtitles/Queue", method: "POST",
             body: try JSONSerialization.data(withJSONObject: ["Language": language, "SeasonId": seasonId])
         ).Added
+    }
+
+    /// Queues every episode with no subtitle at all, private libraries aside.
+    func queueMissingSubtitles(language: String) async throws -> Int {
+        struct Added: Decodable, Sendable { let Added: Int }
+        return try await send(
+            Added.self, path: "Subtitles/Queue/Missing", method: "POST",
+            body: try JSONSerialization.data(withJSONObject: ["Language": language])
+        ).Added
+    }
+
+    /// Takes that back. What was queued from a show's page stays.
+    func unqueueMissingSubtitles() async throws {
+        try await sendVoid(path: "Subtitles/Queue/Missing", method: "DELETE")
     }
 
     func subtitleQueueStatus() async throws -> SubtitleQueueStatus {

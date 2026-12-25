@@ -10,7 +10,7 @@ import app.lumiere.android.ui.Notice
 import kotlinx.coroutines.launch
 
 /** The file has none, so the Mac can be asked for some. */
-internal val Film.lacksSubtitles: Boolean get() = item?.streams?.none { it.type == "Subtitle" } == true
+internal val Film.lacksSubtitles: Boolean get() = !isOwn && item?.streams?.none { it.type == "Subtitle" } == true
 
 /** It has some beside the file, whose timing the Mac can fit to the dialogue. */
 internal val Film.hasSidecars: Boolean get() = item?.sidecars?.isNotEmpty() == true

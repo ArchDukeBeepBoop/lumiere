@@ -80,6 +80,15 @@ struct ServerScheduleCard: View {
             }
         ))
         note("Every film series with two or more of your films becomes a collection, updated daily and kept per room. 3D and My Videos are left out.")
+        Toggle("Find photos of artists", isOn: Binding(
+            get: { schedule?.artistPhotos ?? true },
+            set: { on in
+                schedule?.artistPhotos = on
+                guard let current = schedule else { return }
+                Task { if let saved = await client.setServerSchedule(current) { schedule = saved } }
+            }
+        ))
+        note("For artists with no picture, by name, from Wikidata and Wikimedia Commons. Artists found only in a private library are never looked up.")
         Button(findingCollections ? "Finding…" : "Find Collections Now") {
             Task {
                 findingCollections = true

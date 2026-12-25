@@ -6,7 +6,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import androidx.media3.common.C
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.Tracks
@@ -15,7 +14,6 @@ import androidx.media3.exoplayer.ExoPlayer
 import app.lumiere.android.AppState
 import app.lumiere.android.Diagnostics
 import app.lumiere.android.OpenApp
-import app.lumiere.android.Prefs
 import app.lumiere.android.Screen
 import app.lumiere.android.api.Item
 import app.lumiere.android.api.Segment
@@ -74,10 +72,13 @@ internal class Film(
     /** What there is to offer where it is now. */
     var moment by mutableStateOf(Moment())
         private set
-    private var tracks by mutableStateOf(Tracks.EMPTY)
+    private val tracks = FilmTracks(player, prefs)
 
     var over by mutableStateOf<Over?>(null)
     private var turnedDown by mutableStateOf<Offer?>(null)
+
+    /** A video of the phone's own. The Mac doesn't have it, so it is neither asked about it nor told of it. */
+    val isOwn: Boolean = asked.own.isNotEmpty()
 
     val isPrivate: Boolean get() = state.isPrivate(item?.libraryId)
     /** Something waits for an answer, so the controls leave the remote to it. */
@@ -136,6 +137,7 @@ internal class Film(
 
     /** Finds what to play, checks that this device can, and starts it. */
     suspend fun load() {
+        if (isOwn) return loadOwn()
         val found = tryTo { state.toPlay(asked.id) }.getOrElse { problem = whyNotFound(it, isTv); return }
         item = found
         clock.runtime = (found.runtimeTicks ?: 0) / TICKS_PER_SECOND.toDouble()
@@ -170,11 +172,19 @@ internal class Film(
         next = state.nextAfter(found)
     }
 
+    private fun loadOwn() {
+        val own = OwnVideo(asked)
+        item = own.title
+        next = own.next
+        Playback.applyTrackPrefs(player, prefs.subtitlesOn, anime = false, chosen = null, prefs.subtitleLanguage)
+        Playback.loadOwn(player, asked.id, asked.startSeconds ?: own.place(state.ledger))
+        loaded = true
+        player.play()
+    }
+
     // MARK: what the player tells of it
 
     val events = object : Player.Listener {
-        private var tracksKnown = false
-
         override fun onPlaybackStateChanged(state: Int) {
             waiting = state == Player.STATE_BUFFERING || state == Player.STATE_IDLE
             if (state == Player.STATE_ENDED) ended()
@@ -182,12 +192,7 @@ internal class Film(
 
         override fun onRenderedFirstFrame() { seen = true }
 
-        override fun onTracksChanged(now: Tracks) {
-            tracks = now
-            if (now.isEmpty || tracksKnown) return
-            tracksKnown = true
-            chooseRemembered()
-        }
+        override fun onTracksChanged(now: Tracks) = tracks.found(now, item)
 
         override fun onPlayerError(e: PlaybackException) = failed(e)
     }
@@ -195,14 +200,14 @@ internal class Film(
     private fun failed(e: PlaybackException) {
         val at = clock.now()
         when {
-            Playback.connectionLost(e.errorCode) && retries.again(at) -> reconnect(at)
+            !isOwn && Playback.connectionLost(e.errorCode) && retries.again(at) -> reconnect(at)
             Playback.burningFailed(e.errorCode) && asked.burnsIn -> {
                 Diagnostics.note("burned-in subtitles refused: playing on without them")
                 say("Subtitles can't be drawn into this file's picture. They show over it instead.")
                 again(burnsIn = false)
             }
             else -> {
-                problem = Playback.explain(e)
+                problem = if (isOwn) Playback.explainOwn(e) else Playback.explain(e)
                 Diagnostics.note("playback failed: ${e.errorCodeName} ${e.cause?.message}")
                 // Sent at once, so that a failure never waits for someone to press a button.
                 appScope.launch { Diagnostics.send(server) }
@@ -236,7 +241,7 @@ internal class Film(
         if (intro != null) { skipped = intro; clock.seek(intro.endSeconds) }
     }
 
-    fun progress() = reporter.progress()
+    fun progress() { if (isOwn) OwnVideo.keep(this) else reporter.progress() }
     fun watched() = reporter.watched()
 
     /** The sleep timer has run out: stopped, its place kept. */
@@ -246,6 +251,7 @@ internal class Film(
         val item = item ?: return
         scope.launch {
             reporter.stopped(finished = true)
+            if (isOwn) OwnVideo.keep(this@Film, finished = true)
             val follows = if (prefs.playsNext) next ?: state.nextAfter(item) else null
             val running = state.autoSince?.let { System.currentTimeMillis() - it } ?: 0
             when (val then = endingOf(follows, isTv && !item.isEpisode, SleepTimer.endsHere(), state.autoStreak, prefs.stillWatchingAfter, running)) {
@@ -262,6 +268,7 @@ internal class Film(
         // Offered back by the screensaver, which anyone may see.
         item?.takeIf { reporter.telling && !isPrivate && !moment.watched }?.let { Idle.leftOff = it }
         reporter.stopped(finished = moment.watched)
+        if (isOwn) OwnVideo.keep(this)
         player.release()
     }
 
@@ -273,7 +280,7 @@ internal class Film(
     /** Another title in this one's place. */
     fun open(id: String, at: Double?, auto: Boolean = false) {
         state.pop()
-        state.push(Screen.Player(id, at, auto))
+        state.push(Screen.Player(id, at, auto, own = asked.own))
     }
 
     /** The next episode now, this one counted as watched. */
@@ -285,7 +292,7 @@ internal class Film(
 
     /** This title again from where it is, with a new player: once more, from its download, or with a subtitle the Mac has just found. */
     fun again(burnsIn: Boolean = asked.burnsIn) =
-        state.replace(Screen.Player(item?.id ?: asked.id, if (loaded) clock.now() else asked.startSeconds, burnsIn = burnsIn))
+        state.replace(Screen.Player(item?.id ?: asked.id, if (loaded) clock.now() else asked.startSeconds, burnsIn = burnsIn, own = asked.own))
 
     /** On from the question of where to begin. */
     fun begin(at: Double?) {
@@ -308,30 +315,11 @@ internal class Film(
 
     // MARK: its tracks
 
-    fun audio(): List<TrackChoice> = tracks.choices(C.TRACK_TYPE_AUDIO)
-    fun subtitles(): List<TrackChoice> = tracks.choices(C.TRACK_TYPE_TEXT)
-
-    fun chooseAudio(choice: TrackChoice) {
-        player.choose(C.TRACK_TYPE_AUDIO, choice)
-        item?.let { prefs.rememberTracks(Languages.key(it), audio = choice.language) }
-    }
-
+    fun audio(): List<TrackChoice> = tracks.audio()
+    fun subtitles(): List<TrackChoice> = tracks.subtitles()
+    fun chooseAudio(choice: TrackChoice) = tracks.chooseAudio(choice, item)
     /** Null for none. */
-    fun chooseSubtitles(choice: TrackChoice?) {
-        player.choose(C.TRACK_TYPE_TEXT, choice)
-        item?.let { prefs.rememberTracks(Languages.key(it), text = if (choice == null) Prefs.NO_SUBTITLES else choice.language ?: Prefs.UNNAMED) }
-    }
-
-    /** The show's own audio and subtitles, once the file's tracks are known. */
-    private fun chooseRemembered() {
-        val (audio, text) = item?.let { prefs.tracksFor(Languages.key(it)) } ?: (null to null)
-        audio?.let { lang -> audio().firstOrNull { it.language == lang } }?.let { player.choose(C.TRACK_TYPE_AUDIO, it) }
-        if (text == Prefs.NO_SUBTITLES) return player.choose(C.TRACK_TYPE_TEXT, null)
-        val all = subtitles()
-        val meant = if (text == null) SubtitlePick.better(all, all.firstOrNull { it.selected }, { it.label }, { it.language })
-            else SubtitlePick.full(all.filter { (it.language ?: Prefs.UNNAMED) == text }) { it.label }
-        meant?.let { player.choose(C.TRACK_TYPE_TEXT, it) }
-    }
+    fun chooseSubtitles(choice: TrackChoice?) = tracks.chooseSubtitles(choice, item)
 
     private fun say(words: String) = Notice.show(words)
 

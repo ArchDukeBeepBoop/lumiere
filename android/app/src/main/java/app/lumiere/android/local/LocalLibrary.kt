@@ -92,7 +92,7 @@ fun OnThisPhoneScreen(state: AppState) {
     var by by rememberSaveable { mutableIntStateOf(0) }
     /** The album or the artist opened: its name, and its songs. */
     var opened by kept("opened") { mutableStateOf<Pair<String, List<Item>>?>(null) }
-    remember { LocalFiles.load(context) }
+    remember { LocalFiles.also { it.load(context) } }
     val videos = answer("videos", toWatch.given) { if (toWatch.given) MediaLibrary.videos(context) else emptyList() }
     val songs = answer("songs", toHear.given) { if (toHear.given) MediaLibrary.songs(context) else emptyList() }
     // Kept while an album is open, which is left for the place it was in.

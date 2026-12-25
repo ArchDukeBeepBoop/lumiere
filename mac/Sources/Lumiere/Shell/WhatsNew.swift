@@ -15,15 +15,15 @@ enum WhatsNew {
         let detail: String
     }
 
-    static let version = "1.3"
+    static let version = "1.4"
 
     static let items: [Item] = [
-        Item(icon: "music.note.list", title: "Music, rebuilt",
-             detail: "A Listen page, new album and artist pages, and a Top 10 for both. Radio keeps playing when your queue ends."),
-        Item(icon: "speaker.wave.2", title: "Even volume, and a queue that stays",
-             detail: "Songs play at a similar loudness. Your queue is still there after you quit. Both can be turned off in Settings."),
-        Item(icon: "chevron.left.circle", title: "One Back button",
-             detail: "Always at the top of the sidebar, and in folders and albums too. ⌘[ does the same."),
+        Item(icon: "ticket", title: "Tickets on Home",
+             detail: "Every other shelf is a row of tickets, drawn from the poster, so none comes up empty. Prefer posters? Settings has the switch."),
+        Item(icon: "film", title: "Its own video engine",
+             detail: "The newest mpv and FFmpeg now come inside Lumiere. Nothing depends on Homebrew."),
+        Item(icon: "lock.shield", title: "Safer and more private",
+             detail: "A file can no longer make the player open a web address. Pictures seen in the Private Room are not kept on disk."),
     ]
 
     static var current: String {

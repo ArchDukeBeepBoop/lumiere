@@ -145,6 +145,7 @@ extension MPVEngine {
             self.handle = nil
             throw PlayerEngineError.engineUnavailable("mpv_initialize failed.")
         }
+        openGuard.install(on: handle)
 
         // Ask mpv for warnings and errors before anything else happens, so a
         // failure during file load is visible rather than silent.

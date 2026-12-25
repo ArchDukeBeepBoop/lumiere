@@ -30,6 +30,7 @@ public actor ImagePipeline {
     private let headers: [String: String]
 
     private var inFlight: [String: Task<DecodedImage?, Never>] = [:]
+    private var keepsPictures = true
     private var pressureSource: DispatchSourceMemoryPressure?
 
     /// 96 MB of decoded bitmaps — roughly 180 posters or 12 full-screen backdrops.
@@ -43,9 +44,10 @@ public actor ImagePipeline {
         // browses completely with the server off. LRU-evicted, so this is a ceiling
         // rather than a reservation.
         diskByteLimit: Int = 4_000_000_000,
-        headers: [String: String] = [:]
+        headers: [String: String] = [:],
+        diskDirectory: URL? = nil
     ) throws {
-        self.diskCache = try ImageDiskCache(byteLimit: diskByteLimit)
+        self.diskCache = try ImageDiskCache(directory: diskDirectory, byteLimit: diskByteLimit)
         self.headers = headers
 
         memoryCache.totalCostLimit = memoryByteLimit
@@ -53,14 +55,20 @@ public actor ImagePipeline {
         // evict small images unnecessarily.
         memoryCache.countLimit = 0
 
-        let config = URLSessionConfiguration.default
+        let config = QuietSession.configuration()
         config.timeoutIntervalForRequest = 20
-        // Artwork is cached by this pipeline; a URLCache would store a second copy.
-        config.urlCache = nil
         config.httpMaximumConnectionsPerHost = 6
         self.urlSession = URLSession(configuration: config)
 
         Task { await self.installMemoryPressureHandler() }
+    }
+
+    /// Whether what is fetched may stay on disk. Off in the private room, so its
+    /// covers are not left as picture files in Caches. The decoded copies go
+    /// when the room closes.
+    public func setKeepsPictures(_ keeps: Bool) {
+        if keeps, !keepsPictures { memoryCache.removeAllObjects() }
+        keepsPictures = keeps
     }
 
     // MARK: - Loading
@@ -80,6 +88,7 @@ public actor ImagePipeline {
     /// without a network round trip when you scroll to it. The decode belongs to
     /// whoever draws it.
     public func warmDisk(_ request: ImageRequest) async {
+        guard keepsPictures else { return }
         if await diskCache.data(for: request.diskKey) != nil { return }
         guard let url = request.url else { return }
 
@@ -107,7 +116,7 @@ public actor ImagePipeline {
             return await existing.value
         }
 
-        let task = Task<DecodedImage?, Never> { [diskCache, urlSession, headers] in
+        let task = Task<DecodedImage?, Never> { [diskCache, urlSession, headers, keepsPictures] in
             let pixelSize = request.decodePixelSize
 
             if let data = await diskCache.data(for: request.diskKey),
@@ -127,7 +136,7 @@ public actor ImagePipeline {
                 return nil
             }
 
-            await diskCache.store(data, for: request.diskKey)
+            if keepsPictures { await diskCache.store(data, for: request.diskKey) }
             guard let image = Downsample.decode(data: data, maxPixelSize: pixelSize) else {
                 return nil
             }

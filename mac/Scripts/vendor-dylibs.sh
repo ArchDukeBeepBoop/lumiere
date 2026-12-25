@@ -2,9 +2,11 @@
 # Copy a dylib and its full Homebrew dependency closure into an .app bundle,
 # rewriting install names to @rpath so the result runs without Homebrew.
 #
-#   ./Scripts/vendor-dylibs.sh <path/to/App.app> <path/to/lib.dylib>
+#   ./Scripts/vendor-dylibs.sh <path/to/App.app> <path/to/lib.dylib> [program…]
 #
-# Only Homebrew libraries are followed. System libraries under /usr/lib and
+# Programs (ffprobe, ffmpeg) go to Contents/Helpers and share those libraries.
+#
+# Only Lumiere's own build (Scripts/media) and Homebrew's libraries are followed. System libraries under /usr/lib and
 # /System are left alone — they are always present.
 #
 # A dependency can be named two ways, and both are followed:
@@ -19,6 +21,8 @@ set -euo pipefail
 
 APP="$1"
 ROOT_LIB="$2"
+shift 2
+HELPERS="$APP/Contents/Helpers"
 FRAMEWORKS="$APP/Contents/Frameworks"
 BIN="$APP/Contents/MacOS/$(basename "$APP" .app)"
 
@@ -31,7 +35,7 @@ realpath_of() { python3 -c 'import os,sys; print(os.path.realpath(sys.argv[1]))'
 
 is_homebrew() {
 	case "$1" in
-		/usr/local/*|/opt/homebrew/*) return 0 ;;
+		/usr/local/*|/opt/homebrew/*|"$HOME"/.lumiere/media/*) return 0 ;;
 		*) return 1 ;;
 	esac
 }
@@ -78,6 +82,14 @@ bundle_deps() {
 QUEUE=("$(realpath_of "$ROOT_LIB")")
 SEEN=""
 COUNT=0
+
+# The programs' own libraries join the same queue: mpv's copy is not assumed to
+# cover them.
+for TOOL in "$@"; do
+	while read -r DEP; do
+		[ -n "$DEP" ] && QUEUE+=("$DEP")
+	done < <(bundle_deps "$TOOL")
+done
 
 # An index rather than shifting the array: under `set -u`, bash 3.2 treats the
 # expansion of an emptied array as an unbound variable and aborts.
@@ -133,6 +145,18 @@ done
 # And the executable itself.
 relink "$BIN" "$BIN"
 install_name_tool -add_rpath "@executable_path/../Frameworks" "$BIN" 2>/dev/null || true
+
+# The programs, copied after the libraries' names are settled.
+rm -rf "$HELPERS"
+for TOOL in "$@"; do
+	mkdir -p "$HELPERS"
+	NAME="$(basename "$TOOL")"
+	cp -f "$TOOL" "$HELPERS/$NAME"
+	chmod 755 "$HELPERS/$NAME"
+	relink "$HELPERS/$NAME" "$TOOL"
+	install_name_tool -add_rpath "@executable_path/../Frameworks" "$HELPERS/$NAME" 2>/dev/null || true
+	printf '%s\t%s\n' "$NAME" "$TOOL" >> "$ORIGINS"
+done
 
 # What was vendored, by the Homebrew file it came from — the record
 # Scripts/dylib-lock.sh compares against Scripts/dylibs.lock.

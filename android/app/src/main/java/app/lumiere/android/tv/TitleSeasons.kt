@@ -162,11 +162,12 @@ internal fun EpisodeRow(state: AppState, server: Server, page: TitlePage, show: 
         val cover = season?.let { ownCover(it, show) }
         itemsIndexed(episodes, key = { _, episode -> episode.id }) { i, episode ->
             val led = i == 0 && cover != null
+            val spot = remember(episode.id) { spots.getOrPut(episode.id) { FocusRequester() } }
             Row((if (led) Modifier.bringIntoViewResponder(WithCover) else Modifier).then(if (i == start) Modifier.wayIn(first) else Modifier), Arrangement.spacedBy(TvSpace.cardGap)) {
                 if (led) AsyncImage(server.imageUrl(season!!.id, "Primary", cover, 240), season.name, contentScale = ContentScale.Crop,
                     modifier = Modifier.height(135.dp).aspectRatio(CardShape.Poster.ratio).clip(RoundedCornerShape(10.dp)).background(Palette.surface))
                 Box(Modifier.onFocusChanged { if (it.hasFocus) { here = episode.id; on(episode) } else if (here == episode.id) here = null }
-                    .focusRequester(spots.getOrPut(episode.id) { FocusRequester() })) { Episode(state, server, episode, episode.id == page.next?.id) }
+                    .focusRequester(spot)) { Episode(state, server, episode, episode.id == page.next?.id) }
             }
         }
     }

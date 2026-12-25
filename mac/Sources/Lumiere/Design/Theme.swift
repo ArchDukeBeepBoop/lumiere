@@ -266,6 +266,8 @@ public enum Theme {
         // The identity's roles (IDENTITY.md §3). Marquee: the one title a page is about.
         public static let marqueeHero = SwiftUI.Font.system(size: 64, weight: .heavy).width(.compressed)
         /// Programme: the uppercase eyebrow over a shelf or a fact line; tracked by its view.
+        /// A ticket's title.
+        public static let ticketTitle = SwiftUI.Font.system(size: 25, weight: .heavy).width(.compressed)
         public static let programmeLabel = SwiftUI.Font.system(size: 11, weight: .semibold).width(.condensed)
         /// Voice: the curator's sentences, and only those.
         public static let voice = SwiftUI.Font.system(size: 15, design: .serif).italic()

@@ -83,11 +83,13 @@ extension ClassicHomeView {
             itemCount: entries.count, itemWidth: ShapedShelfCards.width(shape)
         ) {
             ShapedShelfCards(entries: entries, shape: shape, serverURL: serverURL, pipeline: pipeline,
-                             metadata: { shelfActions(for: $0) }, onPlay: { app?.nowPlayingItemId = $0 })
+                             metadata: { shelfActions(for: $0) })
         }
     }
 
-    func shape(for section: HomeSection) -> ShelfShape { model.shelfShape(for: section, varied: variedShelves) }
+    func shape(for section: HomeSection) -> ShelfShape {
+        HomeShelfShapes.shape(for: section, in: sections, varied: variedShelves)
+    }
 
     var nextUpRow: some View {
         Shelf(
@@ -169,7 +171,7 @@ extension ClassicHomeView {
 
         case .finishSeason:
             if !model.mergesUpNext, !model.finishSeason.isEmpty {
-                progressRow("Finish the season", entries: model.finishSeason)
+                progressRow("Finish the season", entries: model.finishSeason, shape: shape(for: section))
             }
 
         case .becauseYouWatched:
@@ -187,7 +189,8 @@ extension ClassicHomeView {
                 progressRow(
                     "Forgotten", entries: model.forgotten,
                     action: model.forgotten.count > HomeModel.seeAllThreshold
-                        ? onSeeAllForgotten : nil
+                        ? onSeeAllForgotten : nil,
+                    shape: shape(for: section)
                 )
             }
 
@@ -216,14 +219,10 @@ extension ClassicHomeView {
 
         case .pinnedCollections:
             ForEach(PinnedCollectionRows.shared.rows) { row in
-                Shelf(title: row.name, itemCount: row.entries.count, itemWidth: Theme.Art.shelfPosterWidth) {
-                    ForEach(row.entries) { entry in
-                        NavigationLink(value: DetailRoute.forEntry(entry)) {
-                            PosterCard(entry: entry, serverURL: serverURL, pipeline: pipeline,
-                                       width: Theme.Art.shelfPosterWidth, metadata: shelfActions(for: entry))
-                        }
-                        .buttonStyle(.plain)
-                    }
+                let shape = shape(for: section)
+                Shelf(title: row.name, itemCount: row.entries.count, itemWidth: ShapedShelfCards.width(shape)) {
+                    ShapedShelfCards(entries: row.entries, shape: shape, serverURL: serverURL, pipeline: pipeline,
+                                     metadata: { shelfActions(for: $0) })
                 }
             }
 
@@ -251,7 +250,7 @@ extension ClassicHomeView {
             itemWidth: ShapedShelfCards.width(shape)
         ) {
             ShapedShelfCards(entries: entries, shape: shape, serverURL: serverURL, pipeline: pipeline,
-                             metadata: { shelfActions(for: $0) }, onPlay: { app?.nowPlayingItemId = $0 })
+                             metadata: { shelfActions(for: $0) })
         }
     }
 }

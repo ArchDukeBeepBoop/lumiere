@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"path/filepath"
 	"time"
 
 	"lumiere-server/internal/api"
@@ -21,7 +22,8 @@ import (
 //	POST /Lumiere/Server            the settings, whole
 func registerSchedule(authed *http.ServeMux, db *store.Store, cfg config.Config,
 	refresh *api.RefreshHandler, meta *api.MetadataHandler, log *slog.Logger) {
-	keeper := &schedule.Keeper{Store: db, Log: log, Scan: refresh, Naming: meta.StartIfPending}
+	keeper := &schedule.Keeper{Store: db, Log: log, Scan: refresh, Naming: meta.StartIfPending,
+		Photos: api.NewArtistPhotos(db, func() string { return filepath.Join(api.CacheRoot, "images") }, log).StartIfPending}
 	keeper.Start()
 
 	// Media that appears is found in about a minute, rather than at the next

@@ -34,7 +34,7 @@ struct PreviewImage: View {
     }
 
     private nonisolated static func load(_ url: URL, maxPixelSize: Int) async -> CGImage? {
-        guard let (data, _) = try? await URLSession.shared.data(from: url) else { return nil }
+        guard let (data, _) = try? await QuietSession.shared.data(from: url) else { return nil }
         return Downsample.decode(data: data, maxPixelSize: maxPixelSize)
     }
 }

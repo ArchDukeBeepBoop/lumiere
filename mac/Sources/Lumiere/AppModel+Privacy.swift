@@ -51,6 +51,16 @@ extension AppModel {
         return libraries.filter { !hidden.contains($0.id) }
     }
 
+    /// Once: covers kept from the room before 2026-12-24 cannot be told from the rest,
+    /// their names being hashes, so the artwork cache starts again.
+    func forgetOldRoomPictures(_ pipeline: ImagePipeline) async {
+        let done = "artworkClearedOfRoom"
+        guard hasPrivateLibraries, Preference.roomLeavesNoPictures.value,
+              !UserDefaults.standard.bool(forKey: done) else { return }
+        await pipeline.clearAll()
+        UserDefaults.standard.set(true, forKey: done)
+    }
+
     var hasPrivateLibraries: Bool { !privateLibraryIds.isEmpty }
 
     /// Pushes the current state down to the repository, which is where every
@@ -89,6 +99,7 @@ extension AppModel {
         // regular Continue Watching and Next Up (2026-12-07). See `RoomScope`.
         await repository?.setScope(privateIds: showing ? [] : privateLibraryIds,
                                    roomIds: showing ? privateLibraryIds : [])
+        await imagePipeline?.setKeepsPictures(!(showing && Preference.roomLeavesNoPictures.value))
         isShowingPrivateLibraries = showing
         homeModel?.clearForRoomChange(inRoom: showing)
         RoomShared.clear()

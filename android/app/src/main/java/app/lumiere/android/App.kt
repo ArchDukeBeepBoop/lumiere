@@ -10,6 +10,7 @@ import android.os.Build
 import android.view.Window
 import android.view.WindowManager
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
@@ -25,12 +26,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.platform.LocalContext
 import app.lumiere.android.api.Item
 import app.lumiere.android.api.libraries
 import app.lumiere.android.api.tryTo
 import app.lumiere.android.downloads.DownloadsScreen
-import app.lumiere.android.local.LocalVideoScreen
 import app.lumiere.android.local.OnThisPhoneScreen
 import app.lumiere.android.music.AlbumScreen
 import app.lumiere.android.music.ArtistScreen
@@ -90,7 +89,7 @@ import kotlinx.coroutines.launch
 @Composable
 internal fun App(state: AppState, theater: Boolean, onExit: () -> Unit) {
     val tv = LocalFormFactor.current.isTv
-    val activity = LocalContext.current as Activity
+    val activity = checkNotNull(LocalActivity.current)
     state.isTv = tv
     LookEffects(state, activity)
     if (!theater) Upkeep(state, activity, tv)
@@ -156,7 +155,6 @@ private fun Page(state: AppState, screen: Screen, tv: Boolean) {
         Screen.Remote -> RemoteScreen(state)
         Screen.PhoneLibrary -> PhoneLibraryScreen(state)
         Screen.OnThisPhone -> OnThisPhoneScreen(state)
-        is Screen.LocalVideo -> key(screen) { LocalVideoScreen(state, screen.files, screen.at) }
         is Screen.Music -> MusicScreen(state, screen.view)
         is Screen.Album -> AlbumScreen(state, screen.id)
         is Screen.Artist -> ArtistScreen(state, screen.artist, screen.libraryId, screen.ids, screen.imageId, screen.imageTag)
@@ -237,6 +235,7 @@ private fun Upkeep(state: AppState, activity: Activity, tv: Boolean) {
         }
     }
     LaunchedEffect(server, signedIn) { if (server != null && signedIn) settings.followMac(server) }
+    LaunchedEffect(server, signedIn) { if (signedIn) state.freshenSignIn() }
     // A server with no libraries yet: the guide, once.
     LaunchedEffect(server, signedIn) {
         if (server == null || !signedIn || settings.setupDone) return@LaunchedEffect

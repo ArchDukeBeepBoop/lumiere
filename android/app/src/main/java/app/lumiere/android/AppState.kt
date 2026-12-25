@@ -36,6 +36,7 @@ class AppState(context: Context, val scope: CoroutineScope) {
     val app: Context = context.applicationContext
     private val prefs = context.getSharedPreferences("lumiere", Context.MODE_PRIVATE)
     private val saved = SavedSession(prefs)
+    private val keeper = SignInKeeper(prefs)
     val settings = Prefs.of(context)
     /** Positions and watched marks kept here first, sent to the Mac after. */
     val ledger = WatchLedger.of(context)
@@ -211,7 +212,14 @@ class AppState(context: Context, val scope: CoroutineScope) {
         return true
     }
 
+    /** A new token in place of an old one, now and then: see [SignInKeeper]. */
+    suspend fun freshenSignIn() {
+        val token = keeper.freshen(server ?: return, System.currentTimeMillis()) ?: return
+        session = session?.copy(token = token)
+    }
+
     fun signedIn(session: Session, server: Server) {
+        keeper.signedIn(System.currentTimeMillis())
         // Someone else: the marks still waiting to be sent are the last person's.
         if (prefs.getString("userId", null).let { it != null && it != session.userId }) ledger.forget()
         prefs.edit()
@@ -231,6 +239,8 @@ class AppState(context: Context, val scope: CoroutineScope) {
     }
 
     fun signOut() {
+        // Forgotten here alone, the token went on opening the library for whoever had a copy of it.
+        server?.let { mac -> appScope.launch { keeper.end(mac) } }
         prefs.edit().remove("token").remove("cacheOwner").apply()
         SnapshotCache.clear()
         cacheSync.forget()

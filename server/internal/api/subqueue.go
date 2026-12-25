@@ -1,18 +1,12 @@
 package api
 
 import (
-	"context"
 	"encoding/json"
-	"fmt"
 	"lumiere-server/internal/background"
-	"lumiere-server/internal/safefs"
-	"math"
 	"net/http"
-	"path/filepath"
 	"strconv"
 	"time"
 
-	"lumiere-server/internal/media"
 	"lumiere-server/internal/store"
 	"lumiere-server/internal/subs"
 )
@@ -63,7 +57,7 @@ func (h SubtitleHandler) QueueStatus(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"Waiting": c.Waiting, "Done": c.Done, "Failed": c.Failed,
-		"DoneToday": c.DoneToday, "DailyLimit": h.dailyLimit(), "Shows": byShow,
+		"DoneToday": c.DoneToday, "Bulk": c.Bulk, "DailyLimit": h.dailyLimit(), "Shows": byShow,
 	})
 }
 
@@ -128,70 +122,14 @@ func (h SubtitleHandler) drainQueue() {
 	if left <= 0 {
 		return
 	}
-	next, err := h.Store.NextQueuedSubtitles(left)
+	next, err := h.Store.NextQueuedSubtitles(searchesAtOnce)
 	if err != nil {
 		return
 	}
 	client := subs.New(key)
-	for _, q := range next {
-		state, note := h.fetchQueued(client, q)
-		h.Store.FinishQueuedSubtitle(q.ItemID, q.Language, state, note)
-		h.Log.Info("subtitles: queue", "item", q.ItemID, "state", state, "note", note)
-		if client.Remaining == 0 {
-			h.Log.Info("subtitles: provider's daily allowance used; the queue resumes tomorrow")
-			return
-		}
-	}
-}
-
-// fetchQueued finds, fetches, syncs and files one episode's subtitle.
-func (h SubtitleHandler) fetchQueued(client *subs.Client, q store.QueuedSubtitle) (state, note string) {
-	item, err := h.Store.ItemByID(q.ItemID)
-	if err != nil || item.Path == "" {
-		return "failed", "the episode is gone"
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
-	defer cancel()
-	found, err := client.Search(ctx, h.queryFor(item, q.Language))
-	if err != nil {
-		return "failed", "search: " + err.Error()
-	}
-	best, ok := subs.Best(found)
-	if !ok {
-		return "failed", "nothing but machine translations, or nothing at all"
-	}
-	text, extension, err := client.Download(ctx, best.FileID)
-	if err != nil {
-		return "failed", "download: " + err.Error()
-	}
-	path := store.ExternalSubtitlePath(item.Path, q.Language, extension)
-	if err := safefs.WriteFile(filepath.Dir(item.Path), path, text, 0o644); err != nil {
-		return "failed", "could not save beside the video"
-	}
-
-	// Synced where it can be, and the file itself corrected: a queued
-	// subtitle is read by every player, not only the one that measured it.
-	note = "saved; timing unchecked"
-	if ffmpeg := media.FindFFmpeg(); ffmpeg != "" {
-		offset, confidence, err := subs.Sync(ctx, ffmpeg, item.Path, path, 0, subs.MaxShift)
-		switch {
-		case err != nil:
-			note = "saved; could not check timing"
-		case confidence < subs.MinConfidence:
-			note = fmt.Sprintf("saved; timing unsure (%.0f%%), left as is", confidence*100)
-		case math.Abs(offset) < 0.3:
-			note = "saved; already in time"
-		default:
-			if shifted, err := subs.Shift(text, extension, offset); err == nil &&
-				safefs.WriteFile(filepath.Dir(item.Path), path, shifted, 0o644) == nil {
-				note = fmt.Sprintf("saved; shifted %+.1f s to the audio", offset)
-			}
-		}
-	}
-	if _, err := h.Store.AddExternalSubtitle(item.ID, path, q.Language, "OpenSubtitles"); err != nil {
-		return "failed", "could not record the subtitle"
-	}
-	return "done", note
+	h.work(next, left, func(q store.QueuedSubtitle) fetched { return h.fetchQueued(client, q) }, func() bool {
+		return client.Remaining != 0 && background.Sleep(time.Second)
+	})
 }
 
 // queryFor is what to ask the provider for one item.

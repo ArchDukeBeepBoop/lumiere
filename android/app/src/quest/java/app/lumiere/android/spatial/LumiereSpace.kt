@@ -205,6 +205,16 @@ class LumiereSpace : AppSystemActivity() {
         if (gone || never) { played = false; opened = Long.MAX_VALUE; finishAndRemoveTask() }
     }
 
+    /** Whoever wears the headset next is not shown a private film, nor the room it came from. Its place is kept, as on leaving any film. */
+    override fun onHMDUnmounted() {
+        super.onHMDUnmounted()
+        val closes = getSharedPreferences("lumiere.prefs", MODE_PRIVATE).getBoolean("questClosesPrivate", true)
+        if (!closes || !Theater.isPrivate()) return
+        Log.i("Lumiere", "taken off: closing")
+        Front.app.takenOff()
+        Theater.leave?.invoke() ?: finishAndRemoveTask()
+    }
+
     /** The headset's own Reset View. */
     override fun onRecenter(isUserInitiated: Boolean) {
         super.onRecenter(isUserInitiated)

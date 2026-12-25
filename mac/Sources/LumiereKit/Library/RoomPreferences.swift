@@ -48,7 +48,7 @@ public enum RoomPreferences {
     /// double-click to skip, changed inside the room, changed outside too.
     public static let sharedKeys: [String] = [
         // What defines the room itself: its lock, its look, what it blocks.
-        "roomRequiresUnlock", "roomLockMinutes", "roomClosesOnLock", "roomStaleDays", "roomUsesOwnTheme", "roomThemeWarm", "roomDimsCovers", "roomBlocksCapture",
+        "roomRequiresUnlock", "roomLockMinutes", "roomClosesOnLock", "roomLeavesNoPictures", "roomStaleDays", "roomUsesOwnTheme", "roomThemeWarm", "roomDimsCovers", "roomBlocksCapture",
         "roomBlursCovers", "roomAmbientGlow", "roomLook", "roomHidesTitles", "roomGlobalHideKey", "roomMasksNowPlaying", "looksUpPrivateLibraries", "widgetShowsResume",
         // The app's appearance and theme, which the room draws its own over.
         "appearance", PaperTheme.storageKey, "paperGrain", "paperRules",

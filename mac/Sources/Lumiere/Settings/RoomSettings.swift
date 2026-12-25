@@ -10,6 +10,7 @@ struct RoomSettings: View {
     @AppStorage(Preference.roomStaleDays.name) private var staleDays = Preference.roomStaleDays.defaultValue
     @AppStorage(Preference.roomUsesOwnTheme.name) private var ownTheme = Preference.roomUsesOwnTheme.defaultValue
     @AppStorage(Preference.roomBlocksCapture.name) private var blocksCapture = Preference.roomBlocksCapture.defaultValue
+    @AppStorage(Preference.roomLeavesNoPictures.name) private var leavesNoPictures = Preference.roomLeavesNoPictures.defaultValue
     @AppStorage(Preference.roomThemeWarm.name) private var warm = Preference.roomThemeWarm.defaultValue
     @AppStorage(Preference.roomDimsCovers.name) private var dims = Preference.roomDimsCovers.defaultValue
     @AppStorage(Preference.roomBlursCovers.name) private var blurs = Preference.roomBlursCovers.defaultValue
@@ -56,6 +57,10 @@ struct RoomSettings: View {
         .disabled(!ownTheme)
         .onChange(of: warm) { RoomChrome.apply(inRoom: RoomChrome.isOpen) }
         Toggle("Keep the room out of screenshots and screen sharing", isOn: $blocksCapture)
+        Toggle("Leave none of the room's pictures on this Mac's disk", isOn: $leavesNoPictures)
+            .onChange(of: leavesNoPictures) {
+                Task { await app?.imagePipeline?.setKeepsPictures(!(leavesNoPictures && RoomChrome.isOpen)) }
+            }
         Toggle("Dim private covers until pointed at", isOn: $dims)
             .disabled(blurs)
         Toggle("Blur private covers until pointed at", isOn: $blurs)

@@ -1,5 +1,6 @@
 import ControlCore
 import Foundation
+import LumiereKit
 
 /// Starting, stopping and watching `lumiered`.
 ///
@@ -219,21 +220,20 @@ final class ServerProcess {
     func isAnswering() async -> Bool {
         var request = URLRequest(url: address.appending(path: "System/Info/Public"))
         request.timeoutInterval = 2
-        guard let (_, response) = try? await URLSession.shared.data(for: request),
+        guard let (_, response) = try? await QuietSession.shared.data(for: request),
               let http = response as? HTTPURLResponse else { return false }
         return http.statusCode == 200
     }
 
     /// Liveness: does the process answer HTTP at all, within five seconds?
     ///
-    /// `/health/live` touches no lock and no database, so a busy library
-    /// cannot make it slow. Any HTTP answer counts, a 404 from a server too
-    /// old to have the route included: liveness is "the process answers",
-    /// and only no answer at all is a miss.
+    /// `/health/live` touches no lock and no database, so a busy library cannot
+    /// make it slow. Any HTTP answer counts, a 404 from an older server too:
+    /// only no answer at all is a miss.
     func isLive() async -> Bool {
         var request = URLRequest(url: address.appending(path: "health/live"))
         request.timeoutInterval = 5
-        guard let (_, response) = try? await URLSession.shared.data(for: request) else { return false }
+        guard let (_, response) = try? await QuietSession.shared.data(for: request) else { return false }
         return response is HTTPURLResponse
     }
 

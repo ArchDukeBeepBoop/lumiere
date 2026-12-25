@@ -57,7 +57,7 @@ internal fun PlayerScreen(state: AppState, asked: Screen.Player) {
     val scope = rememberCoroutineScope()
     val isTv = LocalFormFactor.current.isTv
     // The view first: libass draws into its subtitle layer, so the player is built around it.
-    val view = remember { PlayerView(context).apply { keepScreenOn = true; useController = false } }
+    val view = remember { PlayerView(context).apply { keepScreenOn = true; useController = false; defaultFocusHighlightEnabled = false } }
     val film = remember {
         val mode = Playback.subtitleMode(prefs.burnsInSubtitles, Theater.enabled, refused = !asked.burnsIn)
         Film(state, server, asked, Playback.build(context, server, view.subtitleView!!, mode), scope, isTv)
@@ -146,12 +146,12 @@ private fun AsItPlays(film: Film) {
         prefs.setQueued(item.id, false)
         item.seriesId?.let { prefs.setQueued(it, false) }
         prefs.showing = item.seriesId?.let { Prefs.Showing(it) }
-        Ambient.learn(context, imageFor(item, film.server, CardShape.Wide, 64))
+        if (!film.isOwn) Ambient.learn(context, imageFor(item, film.server, CardShape.Wide, 64))
         state.keepNextReady(item)
     }
     // Into the credits counts as watched, though the rest is never seen.
     LaunchedEffect(item?.id, film.moment.watched) { if (film.moment.watched) film.watched() }
-    val next = film.next?.takeIf { film.moment.credits }
+    val next = film.next?.takeIf { film.moment.credits && !film.isOwn }
     LaunchedEffect(next?.id) { if (next != null) Playback.warm(film.server, state.session?.userId.orEmpty(), next) }
 }
 

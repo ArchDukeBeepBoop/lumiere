@@ -40,6 +40,12 @@ func registerLibraryHealthTests(_ t: TestRunner) {
             t.expectEqual(SubtitleArrivals.message(for: shows, seen: [:]),
                           "2 new subtitles ready for InuYasha.")
             t.expect(SubtitleArrivals.message(for: shows, seen: ["InuYasha": 2]) == nil)
+            // An older server has no count of its own for these, and the card offers nothing.
+            t.expect(byShow.bulk == nil)
+            t.expectEqual(SubtitleQueueStatus.howLong(5, perDay: 5), "a day")
+            t.expectEqual(SubtitleQueueStatus.howLong(96, perDay: 5), "20 days")
+            t.expectEqual(SubtitleQueueStatus.howLong(5254, perDay: 5), "2 years")
+            t.expectEqual(SubtitleQueueStatus.howLong(5254, perDay: 20), "8 months")
         }
 
         t.test("the app never needs a server newer than the one beside it") {

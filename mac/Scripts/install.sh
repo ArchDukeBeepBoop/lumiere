@@ -89,35 +89,9 @@ ditto "$APP" "$DEST"
 
 # The signature has to be re-applied after the copy — ditto disturbs the seal —
 # and the Finder needs a nudge or it keeps showing the generic icon from its cache.
-#
-# Same named-identity logic as bundle.sh, and it has to be: this line used to
-# hard-code ad-hoc independently of that one, so fixing bundle.sh's signing step
-# alone did nothing — every install silently re-signed ad-hoc right after, undoing
-# it. The `|| true` that used to swallow this step's errors is also why that went
-# unnoticed; a failed re-sign here now stops the script instead of shipping a
-# broken bundle silently.
-SIGNING_IDENTITY="Lumiere Local Signing"
-if security find-identity -v -p codesigning 2>/dev/null | grep -q "$SIGNING_IDENTITY"; then
-	IDENTITY="$SIGNING_IDENTITY"
-else
-	IDENTITY="-"
-fi
-# As in bundle.sh: deep, then the widget again with its sandbox entitlements
-# (which --deep strips — a widget without them never registers), then the
-# app shallow to seal over it.
-# The server first, by name. --deep signs code only where macOS keeps code
-# (MacOS, Frameworks, PlugIns), never Contents/Resources, so lumiered shipped
-# unsigned: macOS knew it only by its content hash, a new program after every
-# rebuild, and its Local Network permission (without which the projector's and
-# the phone's connections are refused) never carried over. A signed identifier
-# holds the permission across rebuilds, as the app's own signature does.
-codesign --force --sign "$IDENTITY" --identifier com.lumiere.lumiered "$DEST/Contents/Resources/lumiered"
-codesign --force --deep --sign "$IDENTITY" "$DEST"
-WIDGET="$DEST/Contents/PlugIns/LumiereWidgets.appex"
-if [ -d "$WIDGET" ]; then
-	codesign --force --sign "$IDENTITY" --entitlements "$ROOT/Widget/Widget.entitlements" "$WIDGET"
-	codesign --force --sign "$IDENTITY" "$DEST"
-fi
+# shellcheck source=lib/sign.sh
+. "$ROOT/Scripts/lib/sign.sh"
+sign_app "$DEST"
 touch "$DEST"
 
 # `touch` alone does not do it. The bundle carries a complete Lumiere.icns — all ten

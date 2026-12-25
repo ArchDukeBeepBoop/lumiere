@@ -13,6 +13,9 @@ import app.lumiere.android.music.listen
 /** A video or a song from the phone: where it is, and its name. */
 data class LocalEntry(val uri: String, val name: String, val video: Boolean)
 
+/** A video of the phone's as the player knows its titles. */
+internal fun LocalEntry.asTitle() = Item(id = uri, name = name.substringBeforeLast('.'), type = "Video")
+
 /** Files chosen through Android's own picker, which needs no permission. The last few are kept readable, for playing again. */
 object LocalFiles {
     val recent = mutableStateOf<List<LocalEntry>>(emptyList())
@@ -54,9 +57,9 @@ object LocalFiles {
     }
 }
 
-/** Plays a file: a video on its own page with the rest of [among] after it, a song in the music player. */
+/** Plays a file: a video in the player with the rest of [among] after it, a song in the music player. */
 fun AppState.play(file: LocalEntry, among: List<LocalEntry> = listOf(file)) {
-    if (file.video) return push(Screen.LocalVideo(among, among.indexOf(file)))
+    if (file.video) return push(Screen.Player(file.uri, null, own = among))
     listen(listOf(Item(id = file.uri, name = file.name.substringBeforeLast('.'), type = "Audio")))
     if (top != Screen.NowPlaying) push(Screen.NowPlaying)
 }

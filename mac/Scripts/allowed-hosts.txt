@@ -1,0 +1,21 @@
+# Every address Lumiere, its server and its Android apps name in their code. A
+# new one fails scan.sh until it is written here with what is sent to it.
+api.myanimelist.net     Identify by hand, only with the user's own key
+api.opensubtitles.com   subtitle search, with the user's own key
+api.themoviedb.org      titles and years, to name what a scan found
+api.tvmaze.com          Identify by hand: the show's name
+static.tvmaze.com       pictures of those results
+api4.thetvdb.com        Identify by hand, only with the user's own key
+artworks.thetvdb.com    pictures of those results
+graphql.anilist.co      anime titles, to name what a scan found
+s4.anilist.co           pictures of those results
+image.tmdb.org          pictures by address
+omdbapi.com             ratings, only with the user's own key
+www.omdbapi.com         the same
+query.wikidata.org      creators and artists' names, never private libraries'
+www.wikidata.org        the same
+upload.wikimedia.org    artists' photos
+commons.wikimedia.org   artists' photos
+# Names, not addresses: nothing is sent.
+www.apple.com           the property list format
+schemas.android.com     the Android resource format

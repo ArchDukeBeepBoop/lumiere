@@ -1,4 +1,5 @@
 import AppKit
+import LumiereKit
 import ServiceManagement
 import SwiftUI
 
@@ -169,7 +170,7 @@ private struct AboutPane: View {
     /// actually answering — which after an install is the one that matters.
     static func fetchServerVersion() async -> String? {
         guard let url = URL(string: "http://127.0.0.1:8098/System/Info/Public"),
-              let (data, _) = try? await URLSession.shared.data(from: url),
+              let (data, _) = try? await QuietSession.shared.data(from: url),
               let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
         else { return "Server not running" }
         let version = json["Version"] as? String ?? "?"

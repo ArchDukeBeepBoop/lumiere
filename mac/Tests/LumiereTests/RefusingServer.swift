@@ -12,7 +12,9 @@ final class RefusingServer: @unchecked Sendable {
     private let socketFD: Int32
 
     /// A server that answers every request with this status and body.
-    init(status: String, body: String) {
+    convenience init(status: String, body: String) { self.init(status: status, bytes: Array(body.utf8)) }
+
+    init(status: String, bytes: [UInt8]) {
         let socketFD = socket(AF_INET, SOCK_STREAM, 0)
         self.socketFD = socketFD
         var yes: Int32 = 1
@@ -35,7 +37,7 @@ final class RefusingServer: @unchecked Sendable {
         port = UInt16(bigEndian: bound.sin_port)
         let fd = socketFD
         Thread.detachNewThread {
-            let reply = Array(("HTTP/1.1 \(status)\r\nContent-Type: application/json\r\nContent-Length: \(body.utf8.count)\r\nConnection: close\r\n\r\n" + body).utf8)
+            let reply = Array(("HTTP/1.1 \(status)\r\nContent-Type: application/json\r\nContent-Length: \(bytes.count)\r\nConnection: close\r\n\r\n").utf8) + bytes
             while true {
                 let client = accept(fd, nil, nil)
                 if client < 0 { return }
@@ -51,3 +53,6 @@ final class RefusingServer: @unchecked Sendable {
 
     deinit { close(socketFD) }
 }
+
+/// A server whose every answer is this picture.
+func pictureServer(_ picture: Data) -> RefusingServer { RefusingServer(status: "200 OK", bytes: Array(picture)) }

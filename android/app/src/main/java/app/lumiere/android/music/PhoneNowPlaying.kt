@@ -173,7 +173,7 @@ private fun Scrubber() {
     val total = Music.duration.coerceAtLeast(1.0)
     val at = held?.toDouble()?.times(total) ?: Music.position
     Column(Modifier.fillMaxWidth()) {
-        BoxWithConstraints(Modifier.fillMaxWidth().height(24.dp)
+        Box(Modifier.fillMaxWidth().height(24.dp)
             .pointerInput(Unit) {
                 detectTapGestures { o -> Music.seek((o.x / size.width).coerceIn(0f, 1f) * Music.duration) }
             }

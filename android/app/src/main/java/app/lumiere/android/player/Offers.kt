@@ -36,6 +36,7 @@ import app.lumiere.android.api.Segment
 import app.lumiere.android.api.clock
 import app.lumiere.android.api.similar
 import app.lumiere.android.api.tryTo
+import app.lumiere.android.local.PhonePicture
 import app.lumiere.android.ui.AlertButton
 import app.lumiere.android.ui.AlertOver
 import app.lumiere.android.ui.CardShape
@@ -107,7 +108,7 @@ private fun Take(film: Film, label: String, lit: Boolean, modifier: Modifier) {
 private fun UpNext(film: Film, next: Item, counting: Int?, lit: Boolean, modifier: Modifier) {
     Column(modifier.width(320.dp).frosted(14).padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(if (counting == null) "Up Next" else "Up Next in $counting", style = MaterialTheme.typography.labelMedium, color = Palette.textSecondary)
-        if (!film.state.settings.hides(next)) AsyncImage(imageFor(next, film.server, CardShape.Wide, 640), null, contentScale = ContentScale.Crop,
+        if (!film.state.settings.hides(next)) AsyncImage(if (film.isOwn) PhonePicture(next.id) else imageFor(next, film.server, CardShape.Wide, 640), null, contentScale = ContentScale.Crop,
             modifier = Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(RoundedCornerShape(8.dp)).background(Palette.surfaceRaised))
         Text(film.nameOf(next), style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {

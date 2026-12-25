@@ -96,7 +96,9 @@ struct AccountCard: View {
                     if !device.current {
                         Button("Sign Out") {
                             Task {
-                                try? await app.client?.signOutDevice(device.id)
+                                do { try await app.client?.signOutDevice(device.id) } catch {
+                                    app.report("Couldn't sign that device out. \(ConnectionState.message(for: error))")
+                                }
                                 await loadDevices()
                             }
                         }

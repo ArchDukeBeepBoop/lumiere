@@ -10,18 +10,17 @@ sealed interface Screen {
     data object PhoneLibrary : Screen
     /** Videos and songs kept on the phone itself, played without the Mac. */
     data object OnThisPhone : Screen
-    /** One file from the phone, by its content address. */
-    data class LocalVideo(val files: List<LocalEntry>, val at: Int) : Screen
     /** The phone as the TV's remote. */
     data object Remote : Screen
     data class Library(val view: Item) : Screen
     /** [seasonId]: open a show on this season, as an episode card on TV does. */
     data class Detail(val id: String, val seasonId: String? = null) : Screen
     /**
+     * [own]: the phone's own videos it is one of, [id] then being its address. The Mac is told nothing of those: it does not have them.
      * [auto] when the next episode started by itself, which counts toward "Still watching?". [burnsIn] false once a file has
      * refused burned-in subtitles. Not a data class: the same title opened again is another showing, with a player of its own.
      */
-    class Player(val id: String, val startSeconds: Double?, val auto: Boolean = false, val burnsIn: Boolean = true) : Screen
+    class Player(val id: String, val startSeconds: Double?, val auto: Boolean = false, val burnsIn: Boolean = true, val own: List<LocalEntry> = emptyList()) : Screen
     data object Search : Screen
     data object Settings : Screen
     data object Downloads : Screen
@@ -47,4 +46,4 @@ sealed interface Screen {
 }
 
 /** The players, which have the whole screen to themselves. */
-internal val Screen.fillsTheScreen: Boolean get() = this is Screen.Player || this == Screen.NowPlaying || this is Screen.LocalVideo
+internal val Screen.fillsTheScreen: Boolean get() = this is Screen.Player || this == Screen.NowPlaying

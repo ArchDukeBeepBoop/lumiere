@@ -102,6 +102,11 @@ func registerSessionGuardTests(_ t: TestRunner) {
     }
 
     t.suite("Guards: no answer is not nothing") { t in
+        t.test("regression: signing out ends the sign-in on the server, and a refused one is said") {
+            t.expect(source("Sources/Lumiere/AppModel+Session.swift").contains("client.endOwnSignIn()"),
+                     "the token stayed good for 90 days after signing out")
+            t.expect(!source("Sources/Lumiere/Settings/SettingsView+YourSetup.swift").contains("try? await app.client?.signOutDevice"))
+        }
         t.test("regression: See All pages keep what is on screen when a read fails or times out") {
             for page in ["NextUpBrowseView", "ResumeBrowseView"] {
                 let text = source("Sources/Lumiere/Home/\(page).swift")

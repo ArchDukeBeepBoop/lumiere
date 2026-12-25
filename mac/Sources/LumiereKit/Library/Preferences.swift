@@ -117,8 +117,6 @@ public enum Preference {
     /// Where a released scrubber lands. See `SeekLanding`.
     public static let seekLanding = StringKey("seekLanding", default: SeekLanding.auto.rawValue)
 
-    /// When an episode ends, the next one starts. Off by default: it changes
-    /// what the end of an episode does, which is the viewer's call.
     /// Next Up, Continue the Series and Finish the Season as one "Up Next"
     /// row, rather than three rows answering the same question.
     public static let mergesUpNext = Key("mergesUpNext", default: true)
@@ -129,6 +127,8 @@ public enum Preference {
     public static let roomLockMinutes = IntKey("roomLockMinutes", default: 0)
     /// The room closes, and what plays in it stops, when the Mac sleeps or locks.
     public static let roomClosesOnLock = Key("roomClosesOnLock", default: true)
+    /// The room's covers are never written to this Mac's disk by the app.
+    public static let roomLeavesNoPictures = Key("roomLeavesNoPictures", default: true)
     /// Days a half-watched title stays in the room's Continue Watching before it
     /// moves to "Left a while ago". 0 keeps everything in Continue Watching.
     public static let roomStaleDays = IntKey("roomStaleDays", default: 30)

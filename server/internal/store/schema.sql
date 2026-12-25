@@ -131,7 +131,8 @@ CREATE TABLE IF NOT EXISTS item_value (
     PRIMARY KEY (item_id, kind, value)
 );
 
-CREATE INDEX IF NOT EXISTS item_value_lookup ON item_value(kind, value);
+-- item_id too, so "who else has this value" is answered from the index alone.
+CREATE INDEX IF NOT EXISTS item_value_holders ON item_value(kind, value, item_id);
 
 CREATE TABLE IF NOT EXISTS person (
     item_id    TEXT NOT NULL,
@@ -207,16 +208,21 @@ CREATE INDEX IF NOT EXISTS token_by_device ON token(device_id);
 -- every page runs a COUNT(*) beside it for TotalRecordCount. Without an index
 -- on the sort column that is a full scan and a sort of the whole table, per
 -- page. These are the columns the WHERE and ORDER BY in store/items.go touch.
-CREATE INDEX IF NOT EXISTS item_by_type ON item(type);
-CREATE INDEX IF NOT EXISTS item_by_parent ON item(parent_id);
-CREATE INDEX IF NOT EXISTS item_by_library ON item(library_id);
 CREATE INDEX IF NOT EXISTS item_by_sort_name ON item(sort_name COLLATE NOCASE);
-CREATE INDEX IF NOT EXISTS item_by_date_created ON item(date_created);
-CREATE INDEX IF NOT EXISTS item_by_series ON item(series_id);
 CREATE INDEX IF NOT EXISTS item_by_season ON item(season_id);
 CREATE INDEX IF NOT EXISTS image_by_item ON image(item_id);
-CREATE INDEX IF NOT EXISTS item_value_by_item ON item_value(item_id);
-CREATE INDEX IF NOT EXISTS person_by_item ON person(item_id);
+-- Every title one person worked on: 378,725 credits were read through for it.
+CREATE INDEX IF NOT EXISTS person_by_person ON person(person_id, type, item_id);
+
+-- Indexes another one already answers for, each a cost on every write.
+DROP INDEX IF EXISTS item_value_lookup;
+DROP INDEX IF EXISTS item_value_by_item;
+DROP INDEX IF EXISTS person_by_item;
+DROP INDEX IF EXISTS item_by_type;
+DROP INDEX IF EXISTS item_by_parent;
+DROP INDEX IF EXISTS item_by_library;
+DROP INDEX IF EXISTS item_by_date_created;
+DROP INDEX IF EXISTS item_by_series;
 
 -- Which physical folders back each library view.
 --
@@ -324,6 +330,18 @@ CREATE TABLE IF NOT EXISTS subtitle_queue (
     note      TEXT NOT NULL DEFAULT '',
     done_at   TEXT,
     PRIMARY KEY (item_id, language)
+);
+-- bulk: queued with everything else that has none, so after what was asked for by hand.
+ALTER TABLE subtitle_queue ADD COLUMN bulk INTEGER NOT NULL DEFAULT 0;
+-- spent: it used up one of the provider's downloads, found or not.
+ALTER TABLE subtitle_queue ADD COLUMN spent INTEGER NOT NULL DEFAULT 0;
+
+-- Artists a photo was looked for, and its file on Wikimedia Commons when there
+-- was one: its page there names the photographer. See store/artistphotos.go.
+CREATE TABLE IF NOT EXISTS artist_photo (
+    item_id   TEXT PRIMARY KEY NOT NULL,
+    file      TEXT NOT NULL DEFAULT '',
+    asked_at  TEXT NOT NULL
 );
 
 -- Health findings the owner has said to leave alone: a show whose missing

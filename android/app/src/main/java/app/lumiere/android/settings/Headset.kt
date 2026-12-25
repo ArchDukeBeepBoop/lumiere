@@ -25,6 +25,7 @@ internal fun headset(p: Prefs, theater: () -> QuestPlaces): List<Opt> = listOf(
     Opt.Toggle(p::questLightsOnPause, "A place's lights come up a moment after you pause, and go down as the film plays."),
     Opt.Toggle(p::questScreenGlow, "The screen lights what is behind it in the film's colours."),
     Opt.Toggle(p::questFilmLight, "A place's light takes on the colours of the film's artwork."),
+    Opt.Toggle(p::questClosesPrivate, "The next person to wear the headset doesn't see it. Your place is kept."),
     Opt.Toggle(p::questGlowFollows, "The window takes on the colours of the title you point at."),
     Opt.Toggle(p::questArtBackdrop, "When off, Home sits on Lumiere's own colours."),
 )

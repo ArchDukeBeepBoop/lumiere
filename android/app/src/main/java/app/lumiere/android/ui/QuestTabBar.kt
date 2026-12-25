@@ -1,6 +1,6 @@
 package app.lumiere.android.ui
 
-import android.app.Activity
+import androidx.activity.compose.LocalActivity
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -79,7 +79,7 @@ private class Way(val label: String, val icon: ImageVector, val on: Boolean = fa
 @Composable
 internal fun QuestTabBar(state: AppState, tabs: List<Tab>, top: Screen, modifier: Modifier) {
     val root = state.stack.getOrNull(1) ?: Screen.Home
-    val activity = LocalContext.current as? Activity
+    val activity = LocalActivity.current
     val main = tabs.map { Way(it.label, it.icon, it.owns(root), it.go) }
     val more = listOfNotNull(
         Way("Favourites", Icons.Default.Star, root == Screen.Favourites) { state.tab(Screen.Favourites) },

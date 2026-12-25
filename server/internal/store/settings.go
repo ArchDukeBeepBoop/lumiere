@@ -33,6 +33,9 @@ type ServerSettings struct {
 	// AutoCollections makes a collection of every film series with two or
 	// more films here, room by room, daily. See api.AutoCollections.
 	AutoCollections bool
+	// ArtistPhotos looks for pictures of the artists that have none, by name,
+	// on Wikidata and Wikimedia Commons. See api.ArtistPhotos.
+	ArtistPhotos bool
 }
 
 const metaServerSettings = "server_settings"
@@ -41,7 +44,7 @@ const metaServerSettings = "server_settings"
 // had before any of this was a setting, plus a scan every few hours.
 func DefaultServerSettings() ServerSettings {
 	return ServerSettings{
-		WatchedPercent: 90, ScanEveryHours: 6, AutoCollections: true,
+		WatchedPercent: 90, ScanEveryHours: 6, AutoCollections: true, ArtistPhotos: true,
 	}
 }
 

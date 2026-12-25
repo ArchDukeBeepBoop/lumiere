@@ -34,6 +34,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -123,8 +124,9 @@ private fun <T> Covers(pages: Pages<T>, across: Int = 6, onTold: (T?) -> Unit, h
     val heads = if (head != null) 1 else 0
     ReadOn(pages, grid)
     SteeredGrid(grid, at, landing = 0.02f)
-    LaunchedEffect(at, pages.rows, grid.firstVisibleItemIndex >= across) {
-        onTold(at?.takeIf { grid.firstVisibleItemIndex >= across }?.let { pages.rows.getOrNull(it - heads) })
+    val under by remember(grid, across) { derivedStateOf { grid.firstVisibleItemIndex >= across } }
+    LaunchedEffect(at, pages.rows, under) {
+        onTold(at?.takeIf { under }?.let { pages.rows.getOrNull(it - heads) })
     }
     LazyVerticalGrid(GridCells.Fixed(across), Modifier.fillMaxSize().onFocusChanged { if (!it.hasFocus) at = null }, state = grid,
         contentPadding = PaddingValues(start = TvSpace.margin, end = TvSpace.margin, top = 12.dp, bottom = 96.dp),

@@ -134,6 +134,12 @@ public extension JellyfinClient {
         try await send(DeviceList.self, path: "Lumiere/Devices").devices
     }
 
+    /// Ends this Mac's own sign-in on the server, so its token opens nothing.
+    func endOwnSignIn() async throws {
+        guard let mine = try await signedInDevices().first(where: \.current) else { return }
+        try await signOutDevice(mine.id)
+    }
+
     func signOutDevice(_ id: String) async throws {
         try await sendVoid(path: "Lumiere/Devices/\(id)", method: "DELETE")
     }

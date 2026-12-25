@@ -72,4 +72,13 @@ class StageWiringTest {
         assertFalse(picker.contains("BitmapFactory.decodeResource("))
         assertTrue("let go of with the theater", Sources.body(picker, "fun close()").contains("cards.clear()"))
     }
+
+    // A private film went on for whoever put the headset on next.
+    @Test fun `regression - a private film closes as the headset comes off, and one not yet known counts as private`() {
+        val off = Sources.body(space, "override fun onHMDUnmounted()")
+        assertTrue(off.contains("if (!closes || !Theater.isPrivate()) return"))
+        assertTrue("the room behind it too", off.contains("Front.app.takenOff()"))
+        assertTrue("its place kept", off.contains("Theater.leave?.invoke() ?: finishAndRemoveTask()"))
+        assertTrue(Sources.main("player/Theater.kt").contains("Theater.isPrivate = { film.item == null || film.isPrivate }"))
+    }
 }

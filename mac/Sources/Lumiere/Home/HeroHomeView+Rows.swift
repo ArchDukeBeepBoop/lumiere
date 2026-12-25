@@ -81,7 +81,7 @@ extension HeroHomeView {
 
         case .finishSeason:
             if !model.mergesUpNext, !model.finishSeason.isEmpty {
-                posterShelf("Finish the season", entries: model.finishSeason, action: nil)
+                posterShelf("Finish the season", entries: model.finishSeason, action: nil, shape: shape(for: section))
             }
 
         case .becauseYouWatched:
@@ -98,7 +98,8 @@ extension HeroHomeView {
                 posterShelf(
                     "Forgotten", entries: model.forgotten,
                     action: model.forgotten.count > HomeModel.seeAllThreshold
-                        ? onSeeAllForgotten : nil
+                        ? onSeeAllForgotten : nil,
+                    shape: shape(for: section)
                 )
             }
 
@@ -122,7 +123,7 @@ extension HeroHomeView {
 
         case .pinnedCollections:
             ForEach(PinnedCollectionRows.shared.rows) { row in
-                posterShelf(row.name, entries: row.entries, action: nil)
+                posterShelf(row.name, entries: row.entries, action: nil, shape: shape(for: section))
             }
 
         case .latest(let libraryId):
@@ -150,11 +151,13 @@ extension HeroHomeView {
             itemWidth: ShapedShelfCards.width(shape)
         ) {
             ShapedShelfCards(entries: entries, shape: shape, serverURL: serverURL, pipeline: pipeline,
-                             metadata: { shelfActions(for: $0) }, onPlay: { app?.nowPlayingItemId = $0 })
+                             metadata: { shelfActions(for: $0) })
         }
     }
 
-    func shape(for section: HomeSection) -> ShelfShape { model.shelfShape(for: section, varied: variedShelves) }
+    func shape(for section: HomeSection) -> ShelfShape {
+        HomeShelfShapes.shape(for: section, in: sections, varied: variedShelves)
+    }
 
     func resumeShelf(_ title: String, _ entries: [LibraryEntry], seeAll: (() -> Void)?,
                      note: String? = nil) -> some View {

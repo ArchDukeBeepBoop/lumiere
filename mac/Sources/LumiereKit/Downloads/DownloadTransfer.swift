@@ -54,7 +54,7 @@ final class DownloadTransfer: NSObject, @unchecked Sendable {
         fits: @escaping @Sendable (Int64) -> Bool = { _ in true },
         onProgress: @escaping @Sendable (Int64, Int64?) -> Void
     ) async throws -> Int64 {
-        let configuration = URLSessionConfiguration.default
+        let configuration = QuietSession.configuration()
         // A media file is not a web page, and a stale one is worse than a slow one.
         configuration.requestCachePolicy = .reloadIgnoringLocalCacheData
         // No ceiling on the transfer itself. The per-request timeout still applies,

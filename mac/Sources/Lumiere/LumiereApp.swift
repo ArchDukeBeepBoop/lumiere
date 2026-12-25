@@ -18,6 +18,7 @@ struct LumiereApp: App {
         // `--smoke-test`: the release gate's proof that the bundle launches.
         // See Scripts/verify-bundle.sh.
         SmokeTest.runIfAsked()
+        QuietSession.forgetOldCache()
         // Quit from inside the private room, its settings are still in place.
         // See `RoomPreferences`.
         RoomPreferences.recoverAtLaunch()
