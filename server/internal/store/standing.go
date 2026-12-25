@@ -44,7 +44,8 @@ func (s *Store) StandingTargets(since time.Time) ([]StandingTarget, error) {
 		FROM item
 		LEFT JOIN item_value a ON a.item_id = item.id AND a.kind = 'provider:AniList'
 		WHERE item.type IN ('Movie', 'Series') AND item.extra_type IS NULL AND `+LookupAllowedClause+`
-		  AND NOT EXISTS (SELECT 1 FROM standing WHERE standing.item_id = item.id AND standing.read_at > ?)
+		  AND NOT EXISTS (SELECT 1 FROM standing WHERE standing.item_id = item.id AND standing.read_at > ?
+		                  AND standing.score IS NOT NULL)
 		ORDER BY item.id`, since.UTC().Format(time.RFC3339))
 	if err != nil {
 		return nil, err
@@ -89,13 +90,13 @@ func (s *Store) SaveStanding(v Standing, at time.Time) error {
 		}
 	}
 	if _, err := s.DB.Exec(`
-		INSERT INTO standing (item_id, source, trending, month, year, overall, status, language, format, read_at)
-		VALUES (?,?,?,?,?,?,?,?,?,?)
+		INSERT INTO standing (item_id, source, trending, month, year, overall, status, language, format, read_at, score)
+		VALUES (?,?,?,?,?,?,?,?,?,?,?)
 		ON CONFLICT(item_id) DO UPDATE SET source = excluded.source, trending = excluded.trending,
 			month = excluded.month, year = excluded.year, overall = excluded.overall, status = excluded.status,
-			language = excluded.language, format = excluded.format, read_at = excluded.read_at`,
+			language = excluded.language, format = excluded.format, read_at = excluded.read_at, score = excluded.score`,
 		v.Item, v.Source, v.Trending, v.Month, v.Year, v.Overall, v.Status, v.Language, v.Format,
-		at.UTC().Format(time.RFC3339)); err != nil {
+		at.UTC().Format(time.RFC3339), v.Rating); err != nil {
 		return err
 	}
 	return s.FillRating(v.Item, v.Rating)

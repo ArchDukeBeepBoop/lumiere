@@ -4,6 +4,7 @@ import (
 	"log/slog"
 	"lumiere-server/internal/background"
 	"strconv"
+	"strings"
 	"time"
 
 	"lumiere-server/internal/store"
@@ -43,7 +44,11 @@ func RepairIfNew(db *store.Store, log *slog.Logger) {
 		return
 	}
 	background.Go("repairs", func() {
-		changed, err := Repair(db.DB, log)
+		var changed int
+		err := whenFree(func() (err error) {
+			changed, err = Repair(db.DB, log)
+			return err
+		})
 		if err != nil {
 			log.Error("startup repair failed", "error", err)
 			return
@@ -54,4 +59,23 @@ func RepairIfNew(db *store.Store, log *slog.Logger) {
 		db.SetMeta(metaRepairVersion, strconv.Itoa(RepairVersion))
 		log.Info("startup repair complete", "version", RepairVersion, "changed", changed)
 	})
+}
+
+// busyPause is how long a pass waits before asking a busy database again.
+var busyPause = 2 * time.Second
+
+// whenFree runs a pass again when another writer got in its way. A pass that
+// reads and then writes is refused at once if anything was written between,
+// whatever the busy timeout: only starting over helps. At startup two others
+// write, and the repair was dropped until the next scan. Safe to repeat, since
+// Repair runs after every scan as it is.
+func whenFree(pass func() error) error {
+	err := pass()
+	for tries := 1; tries < 10 && err != nil && strings.Contains(err.Error(), "database is locked"); tries++ {
+		if !background.Sleep(busyPause) {
+			return err
+		}
+		err = pass()
+	}
+	return err
 }

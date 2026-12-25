@@ -98,11 +98,11 @@ func TestFacts(t *testing.T) {
 		('e3',2,'Audio','eng',NULL,NULL,NULL),('e1',2,'Subtitle','eng',NULL,NULL,NULL),('e2',2,'Subtitle','en-US',NULL,NULL,NULL)`)
 	exec(t, s, `INSERT INTO item_value (item_id, kind, value) VALUES ('show','tag','Pirate'),('film','tag','pirate')`)
 	at := time.Now()
-	s.SaveStanding(Standing{Item: "show", Source: "anilist", Trending: 5, Month: 100, Overall: 500_000, Status: "RELEASING", Format: "TV"}, at)
-	s.SaveStanding(Standing{Item: "fluke", Source: "anilist", Trending: 9, Month: 0, Overall: 12, Status: "FINISHED", Format: "OVA"}, at)
+	s.SaveStanding(Standing{Item: "show", Source: "anilist", Trending: 5, Month: 100, Overall: 500_000, Rating: 8.6, Status: "RELEASING", Format: "TV"}, at)
+	s.SaveStanding(Standing{Item: "fluke", Source: "anilist", Trending: 9, Month: 0, Overall: 12, Rating: 10, Status: "FINISHED", Format: "OVA"}, at)
 	for _, id := range []string{"x", "y", "z"} { // an ordinary library: sevens
 		exec(t, s, `INSERT INTO item (id, type, name, community_rating) VALUES (?, 'Series', ?, 7)`, id, id)
-		s.SaveStanding(Standing{Item: id, Source: "anilist", Overall: 1000}, at)
+		s.SaveStanding(Standing{Item: id, Source: "anilist", Overall: 1000, Rating: 7}, at)
 	}
 	facts, err := s.Facts()
 	if err != nil {
@@ -142,5 +142,32 @@ func TestTMDBPopularityIsAveragedOverTheDaysRead(t *testing.T) {
 	s.DB.QueryRow(`SELECT month, year FROM standing WHERE item_id = 'm'`).Scan(&month, &year)
 	if month != 31 || year <= 30 || year >= 31 {
 		t.Fatalf("month %v, year %v", month, year)
+	}
+}
+
+// regression: a 10 from a few TMDB voters was weighed by AniList's audience,
+// and topped Best rated (2026-12-24).
+func TestRegressionOneSitesRatingIsNotWeighedByAnothersAudience(t *testing.T) {
+	s := testStore(t)
+	at := time.Now()
+	for id, v := range map[string][3]float64{ // here, AniList's own, its audience
+		"loved": {8.5, 9, 400_000}, "fluke": {10, 7.4, 72_000}, "unscored": {10, 0, 20_000},
+		"p": {7, 7, 50_000}, "q": {7, 7, 60_000}, "r": {7, 7, 70_000}} {
+		exec(t, s, `INSERT INTO item (id, type, name, community_rating) VALUES (?, 'Series', ?, ?)`, id, id, v[0])
+		s.SaveStanding(Standing{Item: id, Source: "anilist", Overall: v[2], Rating: v[1]}, at)
+	}
+	facts, err := s.Facts()
+	if err != nil {
+		t.Fatal(err)
+	}
+	best := func(id string) int { return facts.Items[id].Best }
+	if best("loved") <= best("fluke") || best("loved") <= best("unscored") {
+		t.Errorf("loved %d, fluke %d, unscored %d", best("loved"), best("fluke"), best("unscored"))
+	}
+	// Figures from before scores were kept are asked for again.
+	exec(t, s, `INSERT INTO item_value (item_id, kind, value) VALUES ('p','provider:AniList','1')`)
+	exec(t, s, `UPDATE standing SET score = NULL WHERE item_id = 'p'`)
+	if got, _ := s.StandingTargets(at.Add(-time.Hour)); len(got) != 1 {
+		t.Errorf("not asked again: %v", got)
 	}
 }

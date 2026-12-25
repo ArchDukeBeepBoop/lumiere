@@ -24,8 +24,9 @@ func standingsServer(t *testing.T, failTrends bool) *anilist.Client {
 			fmt.Fprint(w, `{"data":{"Page":{"mediaTrends":[{"mediaId":1,"trending":40,"popularity":900}]}}}`)
 			return
 		}
-		fmt.Fprint(w, `{"data":{"Page":{"media":[{"id":1,"popularity":1000,"format":"TV","status":"FINISHED","countryOfOrigin":"JP","averageScore":84},
-			{"id":2,"popularity":300,"format":"TV","status":"RELEASING","countryOfOrigin":"JP","averageScore":70}]}}}`)
+		fmt.Fprintf(w, `{"data":{"Page":{"media":[{"id":1,"popularity":1000,"format":"TV","status":"FINISHED","countryOfOrigin":"JP","averageScore":84},
+			{"id":2,"popularity":300,"format":"TV","status":"RELEASING","countryOfOrigin":"JP","averageScore":70,"startDate":{"year":%d,"month":%d,"day":1}}]}}}`,
+			time.Now().Year(), int(time.Now().Month()))
 	}))
 	t.Cleanup(srv.Close)
 	return &anilist.Client{HTTP: srv.Client(), Endpoint: srv.URL}
@@ -71,5 +72,31 @@ func TestStandingsRead(t *testing.T) {
 	}
 	if again := ask(first.Header().Get("ETag")); again.Code != http.StatusNotModified || again.Body.Len() != 0 {
 		t.Errorf("sent again to a client that has it: %d", again.Code)
+	}
+}
+
+// regression: a 2021 show AniList had no figure for a month ago was ranked as
+// if all 35,325 who list it had arrived this month (2026-12-24).
+func TestRegressionAGapInThePastIsNotAWaveOfNewViewers(t *testing.T) {
+	now := time.Date(2026, 12, 24, 0, 0, 0, 0, time.UTC)
+	old := anilist.Entry{ID: 1, Popularity: 35325, Status: "FINISHED", Started: now.AddDate(-5, 0, 0)}
+	fresh := anilist.Entry{ID: 1, Popularity: 5000, Status: "RELEASING", Started: now.AddDate(0, 0, -10)}
+	none := map[int]anilist.Trend{}
+	at := func(n int) map[int]anilist.Trend { return map[int]anilist.Trend{1: {Popularity: n}} }
+	for _, c := range []struct {
+		name          string
+		e             anilist.Entry
+		monthAgo, ago map[int]anilist.Trend
+		month, year   float64
+	}{
+		{"no month: a twelfth of the year", old, none, at(34125), 100, 1200},
+		{"no year: twelve of the month", old, at(35225), none, 100, 1200},
+		{"neither: unknown", old, none, none, 0, 0},
+		{"both", old, at(35325), at(35000), 0, 325},
+		{"aired this month: everyone is new", fresh, none, none, 5000, 5000},
+	} {
+		if month, year := gained(c.e, c.monthAgo, c.ago, now); month != c.month || year != c.year {
+			t.Errorf("%s: %v, %v", c.name, month, year)
+		}
 	}
 }

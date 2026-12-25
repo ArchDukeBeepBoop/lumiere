@@ -37,14 +37,14 @@ func (s *Store) Facts() (Facts, error) {
 	var ranked []rankedTitle
 	err := s.eachRow(`SELECT i.id, i.type, COALESCE(i.community_rating, 0), COALESCE(s.source, ''),
 			COALESCE(s.trending, 0), COALESCE(s.month, 0), COALESCE(s.year, 0), COALESCE(s.overall, 0),
-			COALESCE(s.status, ''), COALESCE(s.language, ''), COALESCE(s.format, '')
+			COALESCE(s.status, ''), COALESCE(s.language, ''), COALESCE(s.format, ''), COALESCE(s.score, 0)
 		FROM item i LEFT JOIN standing s ON s.item_id = i.id
 		WHERE i.type IN ('Movie', 'Series', 'Video') AND i.extra_type IS NULL`, func(scan func(...any) error) error {
 		var r rankedTitle
 		var kind, status, format string
 		f := &TitleFacts{}
 		if err := scan(&r.id, &kind, &r.rating, &r.source, &r.trending, &r.month, &r.year, &r.overall,
-			&status, &f.Language, &format); err != nil {
+			&status, &f.Language, &format, &r.score); err != nil {
 			return err
 		}
 		f.Status, f.Format = plainStatus(status), plainFormat(kind, format)
@@ -195,6 +195,7 @@ func (s *Store) eachRow(query string, take func(scan func(...any) error) error) 
 type rankedTitle struct {
 	id, source                             string
 	rating, trending, month, year, overall float64
+	score                                  float64 // the source's own, 0 for none
 }
 
 // rank places every title among those from its own source, so AniList's counts
@@ -231,7 +232,8 @@ func place(list []rankedTitle, value func(rankedTitle) float64, set func(string,
 
 // best is the rating pulled towards the average until enough people have
 // voted: a 10 from three of them does not outrank an 8.7 from half a million.
-// In hundredths of a point.
+// Only a source's own score is weighed by its audience: a 10 from three people
+// on one site is not what seventy thousand on another think. In hundredths.
 func best(list []rankedTitle, items map[string]*TitleFacts) {
 	var sum float64
 	var rated int
@@ -240,23 +242,28 @@ func best(list []rankedTitle, items map[string]*TitleFacts) {
 		if t.rating > 0 {
 			sum += t.rating
 			rated++
-			votes = append(votes, t.overall)
+			if t.score > 0 {
+				votes = append(votes, t.overall)
+			}
 		}
 	}
 	if rated == 0 {
 		return
 	}
 	average := sum / float64(rated)
-	sort.Float64s(votes)
-	enough := max(100, votes[len(votes)/4])
+	enough := 100.0
+	if len(votes) > 0 {
+		sort.Float64s(votes)
+		enough = max(enough, votes[len(votes)/4])
+	}
 	for _, t := range list {
 		if t.rating <= 0 {
 			continue
 		}
-		votes := t.overall
-		if votes <= 0 {
-			votes = enough // rated, by an unknown number: half its word
+		votes, rating := t.overall, t.score
+		if rating <= 0 || votes <= 0 {
+			votes, rating = enough/4, t.rating // by an unknown number: a fifth of its word
 		}
-		items[t.id].Best = int(math.Round(100 * (votes*t.rating + enough*average) / (votes + enough)))
+		items[t.id].Best = int(math.Round(100 * (votes*rating + enough*average) / (votes + enough)))
 	}
 }

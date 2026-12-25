@@ -26,7 +26,8 @@ type StandingsHandler struct {
 }
 
 const (
-	metaStandingsRead = "standings_read_at"
+	// Renamed when what is read changes, so an update reads it again at once.
+	metaStandingsRead = "standings_scored_at"
 	standingsEvery    = 22 * time.Hour
 )
 
@@ -127,8 +128,8 @@ func (h *StandingsHandler) readAniList(ctx context.Context, c *anilist.Client, t
 		for _, id := range t.AniList {
 			e := entries[id]
 			s.Trending = max(s.Trending, float64(days[0][id].Trending))
-			s.Month = max(s.Month, gained(e.Popularity, days[1], id))
-			s.Year = max(s.Year, gained(e.Popularity, days[2], id))
+			month, year := gained(e, days[1], days[2], now)
+			s.Month, s.Year = max(s.Month, month), max(s.Year, year)
 			if e.Status == "RELEASING" {
 				s.Status = e.Status // a season on now means the show is
 			}
@@ -141,10 +142,29 @@ func (h *StandingsHandler) readAniList(ctx context.Context, c *anilist.Client, t
 	return true
 }
 
-// gained is how many people added an entry since a past day. One AniList had
-// no figures for then did not exist yet: everyone it has is new.
-func gained(popularity int, then map[int]anilist.Trend, id int) float64 {
-	return max(0, float64(popularity-then[id].Popularity))
+// gained is how many people added an entry in the last month and year. AniList
+// has gaps in its past: a day with no figure means everyone is new only for a
+// title that had not aired by then. Otherwise one stands in for the other, and
+// with neither it is 0, unknown, which is not ranked.
+func gained(e anilist.Entry, monthAgo, yearAgo map[int]anilist.Trend, now time.Time) (month, year float64) {
+	since := func(then map[int]anilist.Trend, days int) (float64, bool) {
+		if was, ok := then[e.ID]; ok {
+			return max(0, float64(e.Popularity-was.Popularity)), true
+		}
+		isNew := e.Status == "NOT_YET_RELEASED" || e.Started.After(now.AddDate(0, 0, -days))
+		return float64(e.Popularity), isNew
+	}
+	month, knowsMonth := since(monthAgo, 30)
+	year, knowsYear := since(yearAgo, 365)
+	switch {
+	case !knowsMonth && !knowsYear:
+		return 0, 0
+	case !knowsMonth:
+		month = year / 12
+	case !knowsYear:
+		year = min(month*12, float64(e.Popularity))
+	}
+	return month, year
 }
 
 var languageOfCountry = map[string]string{"JP": "ja", "CN": "zh", "TW": "zh", "HK": "zh", "KR": "ko"}

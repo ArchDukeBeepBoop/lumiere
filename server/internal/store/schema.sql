@@ -390,3 +390,6 @@ CREATE TABLE IF NOT EXISTS standing (
     format    TEXT NOT NULL DEFAULT '',
     read_at   TEXT NOT NULL
 );
+-- The source's own rating, so it is weighed by the source's own audience.
+-- Empty until read, 0 where the source has too few votes to give one.
+ALTER TABLE standing ADD COLUMN score REAL;

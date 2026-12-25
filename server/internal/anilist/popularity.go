@@ -14,6 +14,8 @@ type Entry struct {
 	// of a hundred, 0 where too few have voted.
 	Status, Country string
 	Score           int
+	// Started is the first day it aired, zero where AniList has no year.
+	Started time.Time
 }
 
 // Trend is one entry's figures on one past day.
@@ -27,23 +29,28 @@ func (c *Client) Popularity(ctx context.Context, ids []int) ([]Entry, error) {
 	var data struct {
 		Page struct {
 			Media []struct {
-				ID         int    `json:"id"`
-				Popularity int    `json:"popularity"`
-				Format     string `json:"format"`
-				Status     string `json:"status"`
-				Country    string `json:"countryOfOrigin"`
-				Score      int    `json:"averageScore"`
+				ID         int                            `json:"id"`
+				Popularity int                            `json:"popularity"`
+				Format     string                         `json:"format"`
+				Status     string                         `json:"status"`
+				Country    string                         `json:"countryOfOrigin"`
+				Score      int                            `json:"averageScore"`
+				Start      struct{ Year, Month, Day int } `json:"startDate"`
 			} `json:"media"`
 		} `json:"Page"`
 	}
-	query := "query($ids: [Int]) { Page(perPage: 50) { media(id_in: $ids, type: ANIME) { id popularity format status countryOfOrigin averageScore } } }"
+	query := "query($ids: [Int]) { Page(perPage: 50) { media(id_in: $ids, type: ANIME) { id popularity format status countryOfOrigin averageScore startDate { year month day } } } }"
 	if err := c.post(ctx, query, map[string]any{"ids": ids}, &data); err != nil {
 		return nil, err
 	}
 	out := make([]Entry, 0, len(data.Page.Media))
 	for _, m := range data.Page.Media {
+		var started time.Time
+		if m.Start.Year > 0 {
+			started = time.Date(m.Start.Year, time.Month(max(1, m.Start.Month)), max(1, m.Start.Day), 0, 0, 0, 0, time.UTC)
+		}
 		out = append(out, Entry{ID: m.ID, Popularity: m.Popularity, Format: m.Format,
-			Status: m.Status, Country: m.Country, Score: m.Score})
+			Status: m.Status, Country: m.Country, Score: m.Score, Started: started})
 	}
 	return out, nil
 }
