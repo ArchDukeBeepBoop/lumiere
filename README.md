@@ -3,15 +3,15 @@
 **Your films, shows, anime and music — from your own disks, on your Mac, phone and TV.**
 
 Lumiere is a local-first media server with native apps, designed to feel like
-Apple TV: a floating sidebar, full-bleed spotlights, Up Next, a calm player with
-trickplay previews, and nothing between you and your files. No accounts in the
+Apple TV: a floating sidebar, full-bleed spotlights, Up Next, a calm
+player, and nothing between you and your files. No accounts in the
 cloud, no tracking, no subscriptions. It runs on one Mac and serves your home
 network.
 
 | Folder | What it is | Built with |
 |---|---|---|
 | [`server/`](server) | The media server: scans your folders, reads every file with ffprobe, fetches posters and details, streams to the apps | Go, SQLite |
-| [`control/`](control) | A menu-bar app that carries the server and keeps it running | Swift, AppKit |
+| [`control/`](control) | The earlier menu-bar app for the server. The Mac app now does its job | Swift, AppKit |
 | [`mac/`](mac) | The Mac app | Swift, SwiftUI, libmpv |
 | [`android/`](android) | The phone and Android TV / projector app | Kotlin, Jetpack Compose, Media3 |
 
@@ -20,9 +20,11 @@ network.
 - **Guided first run.** Create your account, add libraries and the folders that feed them, choose your rooms, add a movie-database key, make a few choices. Every step is also in Settings › Your Setup, which lists your libraries, their folders, and every setting you have changed.
 - **Libraries the way you keep them.** Films, TV & anime, music (with synced lyrics), home videos, or plain folders. Several folders can feed one library.
 - **Two rooms.** A Main Room, and a Private Room for libraries you'd rather keep to yourself — off Home, search and Continue Watching until you open it, with Touch ID, blurred covers and its own settings.
+- **Find the best thing to watch.** Every library filters by genre, tag, studio, year, season, format, status, language and more, and sorts by what is trending, popular this month, this year or overall, and best rated. Ratings are on the posters.
+- **On This Computer.** A file browser for the videos already on your Mac and its drives: length, quality and size in a list, and a preview pane with stills from the file you pick, its audio and subtitle languages, and resume.
 - **Collections that make themselves.** Film series are gathered into collections room by room, with posters and overviews; identify, scan or discover more by hand.
 - **Theme collections.** Immortality, Time Loops, Cop Dramas and more, built from the movie database's keywords with designed posters and backdrops — and your own themes from any keywords.
-- **A player worth using.** Direct play whenever possible (AVPlayer or libmpv), an Apple TV–style audio and subtitles menu, chapter thumbnails, skip intro and recap, Up Next at the credits, dialogue enhancement, picture in picture, and subtitle search with automatic sync.
+- **A player worth using.** Direct play whenever possible (AVPlayer or libmpv), an Apple TV–style audio and subtitles menu, chapters, skip intro and recap, Up Next at the credits, dialogue enhancement, picture in picture, and subtitle search with automatic sync.
 - **Queues and playlists.** Play Next and Add to Queue from any title; save a queue as a playlist the phone and TV can play too.
 - **At home on macOS.** Control Center's Now Playing and the media keys, Continue Watching on the Dock menu and in a desktop widget.
 - **Live everywhere.** A change feed keeps every device current within a second; watched state and favourites made offline are delivered later.
@@ -38,7 +40,7 @@ network.
    ```bash
    cd server && go build -o lumiered ./cmd/lumiered && ./lumiered
    ```
-   It listens on `127.0.0.1:8098` and keeps its database in `~/Library/Application Support/LumiereServer`. Or build `control/` (`./Scripts/bundle.sh release && ./Scripts/install.sh`), which carries the server and starts it at login.
+   It listens on `127.0.0.1:8098` and keeps its database in `~/Library/Application Support/LumiereServer`. You can also skip this step: the installed Mac app carries the server and starts it at login.
 3. **Build the Mac app** (Command Line Tools):
    ```bash
    cd mac && ./Scripts/install.sh

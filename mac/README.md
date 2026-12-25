@@ -185,7 +185,6 @@ What has been proven on this machine, and what has not:
 | Playback menus enable during playback | Verified — 25/17/3/1 items enable, 0 with nothing playing |
 | Offline banner and empty states | Verified on screen, light and dark |
 | **Direct Play against a real server** | **Verified** — SPY×FAMILY HEVC/AAC MKV direct-played from Jellyfin 10.11.11, no ffmpeg process on the server |
-| Trickplay previews end to end | Not verified — needs a server with trickplay generated |
 | Dolby Vision profile 5 tone-mapping | Not verified — no DV file available here |
 | Playback menu items enabling | Known broken, see below |
 
