@@ -3,6 +3,7 @@ package scanner
 import (
 	"database/sql"
 	"fmt"
+	"os"
 )
 
 // ensureSeries finds or creates the show a scanned episode belongs to.
@@ -37,19 +38,24 @@ func ensureSeries(tx *sql.Tx, libraryID string, layout Layout) (string, error) {
 
 	// By name only where the years agree: "Rurouni Kenshin (2023)" is the
 	// remake, not more of the 1996 show, though both strip to one name.
+	var path string
 	err := tx.QueryRow(
-		`SELECT id FROM item WHERE library_id = ? AND type = 'Series' AND name = ?
+		`SELECT id, COALESCE(path, '') FROM item WHERE library_id = ? AND type = 'Series' AND name = ?
 		   AND (? = 0 OR production_year IS NULL OR production_year = ?)`,
 		libraryID, layout.Series, layout.Year, layout.Year,
-	).Scan(&id)
-	if err == nil {
+	).Scan(&id, &path)
+	apart := err == nil && yearApart(path, layout.SeriesPath)
+	if err == nil && !apart {
 		return id, nil
 	}
-	if err != sql.ErrNoRows {
+	if err != nil && err != sql.ErrNoRows {
 		return "", err
 	}
 
 	id = ItemID("series:" + libraryID + ":" + layout.Series)
+	if apart {
+		id = ItemID("series:" + libraryID + ":" + layout.SeriesPath)
+	}
 	if layout.Year > 0 {
 		// The year in the id too, or the remake's row is the original's.
 		id = ItemID(fmt.Sprintf("series:%s:%s (%d)", libraryID, layout.Series, layout.Year))
@@ -71,6 +77,18 @@ func ensureSeries(tx *sql.Tx, libraryID string, layout Layout) (string, error) {
 		id, layout.Series, layout.Series, libraryID, nullString(layout.SeriesPath), year,
 		folderDate(layout.SeriesPath))
 	return id, err
+}
+
+// yearApart says two folders side by side are two shows: both are there, and
+// only one's name gives a year. "Dark Matter" is not more of "Dark Matter
+// (2015)". One show in two such folders is folded again once it is matched.
+func yearApart(a, b string) bool {
+	if a == "" || b == "" || folderYear.MatchString(a) == folderYear.MatchString(b) {
+		return false
+	}
+	_, errA := os.Stat(a)
+	_, errB := os.Stat(b)
+	return errA == nil && errB == nil
 }
 
 // ensureSeason does the same for the season beneath it.

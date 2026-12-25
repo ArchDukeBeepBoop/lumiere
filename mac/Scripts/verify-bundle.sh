@@ -47,6 +47,12 @@ for f in "${machos[@]}"; do
 	done < <(otool -L "$f" | tail -n +2 | awk '{print $1}')
 done
 
+# The media libraries kept the home folder they were built in (2026-12-25).
+for f in "${machos[@]}"; do
+	[ "$f" = "$BIN" ] && continue # its own paths come from where the app is built
+	if LC_ALL=C grep -aqF "$HOME/" "$f"; then complain "$(basename "$f") names the home folder it was built in"; fi
+done
+
 if ! codesign --verify --deep --strict "$APP" 2>/tmp/verify-bundle-sign.txt; then
 	complain "signature does not verify: $(head -1 /tmp/verify-bundle-sign.txt)"
 fi

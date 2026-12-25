@@ -131,11 +131,11 @@ func TestTrialOnARealLibrary(t *testing.T) {
 			t.Logf("%s in %s", name, took.Round(time.Millisecond))
 		}
 	}
-	for _, k := range []string{"items", "episodes", "watched", "unseated", "wrongSeason", "blankShows", "strayCollections", "emptyCollections", "collectionMembers", "absoluteMisreads", "folderStrays"} {
+	for _, k := range []string{"items", "episodes", "watched", "unseated", "wrongSeason", "blankShows", "strayCollections", "emptyCollections", "collectionMembers", "absoluteMisreads", "folderStrays", "joinedShows"} {
 		t.Logf("%-10s %7d → %7d", k, before[k], after[k])
 	}
 	for kind := range after {
-		if kind == "items" || kind == "episodes" || kind == "watched" || kind == "unseated" || kind == "wrongSeason" || kind == "blankShows" || strings.HasSuffix(kind, "Collections") || kind == "collectionMembers" || kind == "LibraryShrank" || kind == "BackupUnusable" || kind == "OrderSuggestions" || kind == "UnplacedFiles" || kind == "absoluteMisreads" || kind == "folderStrays" {
+		if kind == "items" || kind == "episodes" || kind == "watched" || kind == "unseated" || kind == "wrongSeason" || kind == "blankShows" || strings.HasSuffix(kind, "Collections") || kind == "collectionMembers" || kind == "LibraryShrank" || kind == "BackupUnusable" || kind == "OrderSuggestions" || kind == "UnplacedFiles" || kind == "absoluteMisreads" || kind == "folderStrays" || kind == "joinedShows" {
 			continue
 		}
 		t.Logf("%-16s %7d → %7d", kind, before[kind], after[kind])
@@ -159,6 +159,9 @@ func TestTrialOnARealLibrary(t *testing.T) {
 	}
 	if after["collectionMembers"] < before["collectionMembers"] {
 		t.Errorf("collection members fell from %d to %d", before["collectionMembers"], after["collectionMembers"])
+	}
+	if after["joinedShows"] > 0 {
+		t.Errorf("%d shows are filed inside one whose name begins theirs", after["joinedShows"])
 	}
 	if after["blankShows"] > 0 {
 		t.Errorf("%d shows would open on an empty episode list", after["blankShows"])
@@ -215,6 +218,9 @@ func snapshot(t *testing.T, path string) map[string]int {
 	// Counted by the repairs' own selection, so a step dropped from Repair
 	// shows here as rows left behind. See scanner/absolute.go, followfolders.go.
 	if counts["absoluteMisreads"], err = scanner.CountAbsoluteMisreads(db); err != nil {
+		t.Fatal(err)
+	}
+	if counts["joinedShows"], err = scanner.CountJoinedShows(db); err != nil {
 		t.Fatal(err)
 	}
 	if counts["folderStrays"], err = scanner.CountFolderStrays(db); err != nil {

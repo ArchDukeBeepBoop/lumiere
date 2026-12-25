@@ -42,7 +42,7 @@ func repair(db *sql.DB, log *slog.Logger) (int, error) {
 		return 0, err
 	}
 	// After the merge, which no longer joins them, so nothing joins them back.
-	split, err := splitYearFolders(db, log)
+	split, err := untangleShows(db, log)
 	if err != nil {
 		return 0, err
 	}

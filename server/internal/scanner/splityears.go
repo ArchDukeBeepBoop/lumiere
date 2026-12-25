@@ -124,10 +124,15 @@ func splitOff(db *sql.DB, library, name string, year int, folder string, episode
 			created = e.created
 		}
 	}
-	seriesID := ItemID(fmt.Sprintf("series:%s:%s (%d)", library, name, year))
+	seriesID := ItemID("series:" + library + ":" + name)
+	var made any
+	if year > 0 {
+		seriesID = ItemID(fmt.Sprintf("series:%s:%s (%d)", library, name, year))
+		made = year
+	}
 	if _, err := tx.Exec(`INSERT INTO item (id, type, name, sort_name, library_id, path, production_year, is_folder, date_created)
 		VALUES (?, 'Series', ?, ?, ?, ?, ?, 1, ?) ON CONFLICT(id) DO NOTHING`,
-		seriesID, name, name, library, folder, year, created); err != nil {
+		seriesID, name, name, library, folder, made, created); err != nil {
 		return err
 	}
 	for _, e := range episodes {
@@ -146,8 +151,8 @@ func splitOff(db *sql.DB, library, name string, year int, folder string, episode
 			seasonID, seasonName, seasonName, library, seriesID, seriesID, name, index, created); err != nil {
 			return err
 		}
-		if _, err := tx.Exec(`UPDATE item SET parent_id = ?, season_id = ?, series_id = ? WHERE id = ?`,
-			seasonID, seasonID, seriesID, e.id); err != nil {
+		if _, err := tx.Exec(`UPDATE item SET parent_id = ?, season_id = ?, series_id = ?, series_name = ? WHERE id = ?`,
+			seasonID, seasonID, seriesID, name, e.id); err != nil {
 			return err
 		}
 	}

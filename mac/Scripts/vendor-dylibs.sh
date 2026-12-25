@@ -158,6 +158,20 @@ for TOOL in "$@"; do
 	printf '%s\t%s\n' "$NAME" "$TOOL" >> "$ORIGINS"
 done
 
+# The libraries remember the folder they were built in, which names whoever
+# built them. Blanked at the same length, so nothing in the file moves; signing
+# comes after.
+python3 - "$HOME/" "$FRAMEWORKS"/*.dylib "$HELPERS"/* <<'PY'
+import os, sys
+home = sys.argv[1].encode()
+blank = (b"/build" + b"_" * len(home))[:len(home) - 1] + b"/"
+for path in sys.argv[2:]:
+    if not os.path.isfile(path): continue
+    data = open(path, "rb").read()
+    if home in data:
+        with open(path, "r+b") as f: f.write(data.replace(home, blank))
+PY
+
 # What was vendored, by the Homebrew file it came from — the record
 # Scripts/dylib-lock.sh compares against Scripts/dylibs.lock.
 awk -F'\t' '{print $1"\t"$2}' "$ORIGINS" | while IFS=$'\t' read -r name real; do

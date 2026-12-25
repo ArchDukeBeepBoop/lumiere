@@ -21,7 +21,8 @@ import (
 //	7  seasons identification renamed after their show (store/seasonnames.go)
 //	8  absolute numbers the import misread (absolute.go); a Season folder's
 //	   strays named for an earlier season (followfolders.go)
-const RepairVersion = 8
+//	9  shows joined by the start of a folder's name (splitnames.go)
+const RepairVersion = 9
 
 const metaRepairVersion = "repair_version"
 
