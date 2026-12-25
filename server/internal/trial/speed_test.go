@@ -62,6 +62,8 @@ func TestSpeedOfTheSlowQuestions(t *testing.T) {
 		time1("Items, "+name, 3, func(int) error { _, _, err := s.Items(q); return err })
 	}
 	page("a sync page", store.Query{Recursive: true, ParentID: library, SortBy: []string{"SortName"}, Limit: 200, StartIndex: 400, ExcludeExtras: true})
+	page("a sync page of episodes", store.Query{Recursive: true, ParentID: library, Types: []string{"Episode"}, SortBy: []string{"SortName"}, Limit: 200, StartIndex: 400, ExcludeExtras: true})
+	page("a sync, newest first", store.Query{Recursive: true, ParentID: library, Types: []string{"Series", "Season", "Episode"}, SortBy: []string{"DateCreated"}, Descending: true, Limit: 200, ExcludeExtras: true})
 	page("newest episodes", store.Query{Recursive: true, Types: []string{"Episode"}, SortBy: []string{"DateCreated"}, Descending: true, Limit: 200, ExcludeExtras: true})
 	page("one genre", store.Query{Recursive: true, Types: []string{"Movie", "Series"}, Genres: []string{"Drama"}, SortBy: []string{"SortName"}, Limit: 100, ExcludeExtras: true})
 	page("favourites", store.Query{Recursive: true, Filters: []string{"IsFavorite"}, Limit: 200, ExcludeExtras: true})

@@ -80,5 +80,18 @@ extension LibraryDatabase {
             try db.execute(sql: LibraryRepository.releaseDateSQL)
             try db.create(index: "item_on_release_date", on: "item", columns: ["releaseDate"])
         }
+
+        migrator.registerMigration("v34_title_facts") { db in
+            // What the filter bar narrows and orders by, from `Lumiere/Facts`.
+            // Replaced whole by each new version, so no reference to `item`: a
+            // title synced later finds its facts already here.
+            try db.execute(sql: """
+                CREATE TABLE fact (itemId TEXT NOT NULL, kind TEXT NOT NULL, value TEXT NOT NULL,
+                    PRIMARY KEY (itemId, kind, value)) WITHOUT ROWID;
+                CREATE TABLE standing (itemId TEXT PRIMARY KEY NOT NULL, trending INTEGER, month INTEGER,
+                    year INTEGER, overall INTEGER, best INTEGER) WITHOUT ROWID;
+                CREATE TABLE factVersion (tag TEXT NOT NULL);
+                """)
+        }
     }
 }

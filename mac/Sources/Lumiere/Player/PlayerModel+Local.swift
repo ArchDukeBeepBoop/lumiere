@@ -36,7 +36,7 @@ extension PlayerModel {
         subtitleLine = file.deletingLastPathComponent().lastPathComponent
         // Not the raw position, which reopened a finished file on its last frame —
         // a black screen that reads as a broken player. See `LibraryEntry.resumeStart`.
-        let resumeAt = entry?.resumeStart ?? 0
+        let resumeAt = PlayFrom.take(itemId) ?? entry?.resumeStart ?? 0
         resumedFrom = resumeAt > Self.resumeNoticeSeconds * 2 ? resumeAt : nil
         // Track memory by folder: a season folder opened from Finder keeps the
         // languages chosen on its first episode, as a series in a library does.

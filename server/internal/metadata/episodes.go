@@ -85,6 +85,8 @@ type EpisodeFacts struct {
 	Name      string
 	Overview  string
 	AirDate   string
+	// Rating is out of ten, 0 where nobody has voted.
+	Rating float64
 	// Credits are the episode's guest stars, director and writers. See
 	// episodecredits.go.
 	Credits []Credit
@@ -120,6 +122,11 @@ func (e *Enricher) EnrichEpisodes(ctx context.Context, batch SeasonBatch) (int, 
 		}
 		if err := e.fileEpisodeCredits(itemID, f.Credits, same); err != nil {
 			return stored, err
+		}
+		if same {
+			if err := e.Store.FillRating(itemID, f.Rating); err != nil {
+				return stored, err
+			}
 		}
 		// Answered, whatever the answer held. Marked before the picture and
 		// regardless of it: an episode TMDB names but has no still for is

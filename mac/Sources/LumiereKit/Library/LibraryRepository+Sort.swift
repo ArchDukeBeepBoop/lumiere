@@ -22,6 +22,10 @@ public extension LibraryRepository {
         /// you are looking at, while on a shelf called Latest it is a claim about
         /// what is new to watch. See the `v18_content_date` migration.
         case latestContent
+        /// How a title is doing out in the world. See `TitleFacts`.
+        case trending, popularMonth, popularYear, popular
+        /// The rating, less sure of itself where few have voted.
+        case best
 
         var column: String {
             switch self {
@@ -32,6 +36,19 @@ public extension LibraryRepository {
             case .rating: return "communityRating"
             case .runtime: return "runTimeTicks"
             case .watched: return "childCount"
+            case .trending: return "trending"
+            case .popularMonth: return "month"
+            case .popularYear: return "year"
+            case .popular: return "overall"
+            case .best: return "best"
+            }
+        }
+
+        /// Kept in `standing` rather than on the title.
+        var isStanding: Bool {
+            switch self {
+            case .trending, .popularMonth, .popularYear, .popular, .best: return true
+            default: return false
             }
         }
 
@@ -78,6 +95,11 @@ public extension LibraryRepository {
             return request.order(sql: "(item.releaseDate IS NULL AND item.productionYear IS NULL), "
                                  + key + (descending ? " DESC" : " ASC") + ", item.sortName")
         }
+        if sort.isStanding {
+            // Unknown goes last whichever way, as an undated title does.
+            let place = "(SELECT s.\(sort.column) FROM standing s WHERE s.itemId = item.id)"
+            return request.order(sql: "\(place) IS NULL, \(place) \(descending ? "DESC" : "ASC"), item.sortName")
+        }
         guard sort == .watched else {
             let column = Column(sort.column)
             return request.order(descending ? column.desc : column.asc)
@@ -108,7 +130,7 @@ public extension LibraryRepository {
             "path", "extraType",
             // The season headings of an anime library sorted by release date are
             // read from it; left out, every title read as undated (2026-12-19).
-            "releaseDate",
+            "releaseDate", "communityRating",
         ]
     }
 }

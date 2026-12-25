@@ -27,6 +27,9 @@ struct DetailsCard: View {
     @AppStorage(Preference.synopsisUnderStills.name) private var synopsisUnderStills
         = Preference.synopsisUnderStills.defaultValue
 
+    @AppStorage(Preference.ratingsOnTiles.name) private var ratingsOnTiles
+        = Preference.ratingsOnTiles.defaultValue
+
     var body: some View {
         SettingsCard(
             title: "Details",
@@ -45,6 +48,9 @@ struct DetailsCard: View {
             Toggle("Studio under anime, runtime under films", isOn: $typeAwareCardLines)
             caption("The line under a tile chooses its facts by what the title is. "
                   + "Off, every tile says the year.")
+
+            Toggle("Show ratings under posters", isOn: $ratingsOnTiles)
+            caption("The star and figure at the end of the line under each title.")
 
             Toggle("Round ratings to one figure", isOn: $roundsRatings)
             caption("\"Rated 9\" rather than \"Rated 8.6\". A rolling average of "

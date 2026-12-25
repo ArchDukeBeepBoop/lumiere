@@ -25,6 +25,7 @@ struct CompactHomeView: View {
     var onSeeAllLatest: (LibraryRecord) -> Void = { _ in }
     var onSeeAllResume: () -> Void = {}
     var onSeeAllNextUp: () -> Void = {}
+    var onSeeAllCollections: () -> Void = {}
     /// For resolving the section order against the libraries that exist.
     var libraries: [LibraryRecord] = []
 

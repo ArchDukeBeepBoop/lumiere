@@ -55,11 +55,12 @@ func (t *TMDB) groupSeason(ctx context.Context, groupID string, season int) (map
 		Groups []struct {
 			Order    int `json:"order"`
 			Episodes []struct {
-				Order     int    `json:"order"`
-				Name      string `json:"name"`
-				Overview  string `json:"overview"`
-				StillPath string `json:"still_path"`
-				AirDate   string `json:"air_date"`
+				Order     int     `json:"order"`
+				Name      string  `json:"name"`
+				Overview  string  `json:"overview"`
+				StillPath string  `json:"still_path"`
+				AirDate   string  `json:"air_date"`
+				Rating    float64 `json:"vote_average"`
 			} `json:"episodes"`
 		} `json:"groups"`
 	}
@@ -77,7 +78,7 @@ func (t *TMDB) groupSeason(ctx context.Context, groupID string, season int) (map
 		facts := map[int]EpisodeFacts{}
 		for _, ep := range part.Episodes {
 			facts[ep.Order+1] = EpisodeFacts{
-				StillPath: ep.StillPath, Name: ep.Name, Overview: ep.Overview, AirDate: ep.AirDate,
+				StillPath: ep.StillPath, Name: ep.Name, Overview: ep.Overview, AirDate: ep.AirDate, Rating: ep.Rating,
 			}
 		}
 		return facts, nil

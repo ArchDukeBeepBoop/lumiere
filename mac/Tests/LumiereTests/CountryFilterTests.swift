@@ -8,6 +8,7 @@ import GRDB
 /// matches whole codes — a co-production under each of its countries.
 @MainActor
 func registerCountryFilterTests(_ t: TestRunner) async {
+    func country(_ code: String) -> TitleFilter { var f = TitleFilter(); f[.country] = [code]; return f }
     func film(_ database: LibraryDatabase, _ id: String, _ countries: [String]) throws {
         let json: [String: Any] = ["Id": id, "Name": id, "Type": "Movie", "ProductionLocations": countries]
         let item = try JellyfinClient.decoder.decode(JellyfinItem.self, from: JSONSerialization.data(withJSONObject: json))
@@ -28,12 +29,12 @@ func registerCountryFilterTests(_ t: TestRunner) async {
             t.expectEqual(tallies.map(\.name), ["JP", "KR", "US"])
             t.expectEqual(tallies.first?.count, 2)
 
-            let japan = try await repository.count(types: [.movie], libraryId: "lib", country: "JP")
+            let japan = try await repository.count(types: [.movie], libraryId: "lib", filter: country("JP"))
             t.expectEqual(japan, 2)
-            let us = try await repository.count(types: [.movie], libraryId: "lib", country: "US")
+            let us = try await repository.count(types: [.movie], libraryId: "lib", filter: country("US"))
             t.expectEqual(us, 1)
             // A code is not a substring match: "J" finds nothing.
-            let partial = try await repository.count(types: [.movie], libraryId: "lib", country: "J")
+            let partial = try await repository.count(types: [.movie], libraryId: "lib", filter: country("J"))
             t.expectEqual(partial, 0)
         }
         t.test("named in the viewer's language") {

@@ -37,7 +37,7 @@ extension PlayerModel {
             subtitleLine = entry.map(subtitleText(for:)) ?? nil
             logo = await logoFor(entry)
             // Not the raw position. See `LibraryEntry.resumeStart`.
-            let resumeAt = entry?.resumeStart ?? 0
+            let resumeAt = PlayFrom.take(itemId) ?? entry?.resumeStart ?? 0
             // Only worth announcing if it is actually somewhere. A file resumed
             // twelve seconds in is a file that starts at the beginning as far as
             // anyone watching is concerned, and a notice about it is noise.

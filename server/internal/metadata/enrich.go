@@ -61,11 +61,7 @@ const UnmatchedClause = `
 		WHERE lf.folder_id = item.library_id
 		  AND COALESCE(view.collection_type, '') <> ''
 	)
-	AND NOT EXISTS ( -- libraries kept off the movie database; see store.MetaLookupSkipped
-		SELECT 1 FROM library_folder lf, meta m
-		WHERE m.key = 'metadata_skip_libraries' AND lf.folder_id = item.library_id
-		  AND instr(',' || m.value || ',', ',' || lf.view_id || ',') > 0
-	)`
+	AND ` + store.LookupAllowedClause
 
 // PendingClause is UnmatchedClause narrowed to what is visibly missing
 // text or artwork.

@@ -54,6 +54,8 @@ func insert(
 /// beneath it.
 @MainActor
 func registerLibraryFilterTests(_ t: TestRunner) async {
+    var unwatched = TitleFilter()
+    unwatched.watch = .unwatched
     await t.suite("Library filters") { t in
 
         // Through `genreTallies` now: `genres()` was a second implementation of the
@@ -117,9 +119,9 @@ func registerLibraryFilterTests(_ t: TestRunner) async {
             try insert(database, id: "3", name: "C", played: false)
 
             let rows = try await repository.entries(
-                libraryId: "lib", limit: 100, unwatchedOnly: true
+                libraryId: "lib", limit: 100, filter: unwatched
             )
-            let count = try await repository.count(libraryId: "lib", unwatchedOnly: true)
+            let count = try await repository.count(libraryId: "lib", filter: unwatched)
             t.expectEqual(rows.count, 2)
             t.expectEqual(count, rows.count)
         }
@@ -131,7 +133,7 @@ func registerLibraryFilterTests(_ t: TestRunner) async {
             try insert(database, id: "3", name: "C", genres: ["Comedy"], played: false)
 
             let rows = try await repository.entries(
-                libraryId: "lib", limit: 100, genre: "Drama", unwatchedOnly: true
+                libraryId: "lib", limit: 100, genre: "Drama", filter: unwatched
             )
             t.expectEqual(rows.count, 1)
             t.expectEqual(rows.first?.item.id, "2")

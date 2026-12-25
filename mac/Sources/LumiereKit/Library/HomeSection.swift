@@ -41,6 +41,8 @@ public enum HomeSection: Hashable, Sendable, Identifiable {
     /// One row for each collection pinned with "Show on Home" — a smart
     /// collection such as "Highly Rated, Not Yet Watched", a franchise.
     case pinnedCollections
+    /// The private room's own collections. Drawn only there.
+    case roomCollections
     /// The "Latest <library>" row for one library.
     case latest(libraryId: String)
 
@@ -81,6 +83,7 @@ public enum HomeSection: Hashable, Sendable, Identifiable {
         case .topSeries: return "topSeries"
         case .topAnime: return "topAnime"
         case .pinnedCollections: return "pinnedCollections"
+        case .roomCollections: return "roomCollections"
         case .latest(let libraryId): return "latest:\(libraryId)"
         }
     }
@@ -109,6 +112,7 @@ public enum HomeSection: Hashable, Sendable, Identifiable {
         case "topSeries": self = .topSeries
         case "topAnime": self = .topAnime
         case "pinnedCollections": self = .pinnedCollections
+        case "roomCollections": self = .roomCollections
         default: return nil
         }
     }
@@ -133,6 +137,7 @@ public enum HomeSection: Hashable, Sendable, Identifiable {
         case .topSeries: return "Top 10 Series"
         case .topAnime: return "Top 10 Anime"
         case .pinnedCollections: return "Your Collections"
+        case .roomCollections: return "Collections"
         case .latest(let libraryId):
             return "Latest \(libraryName(libraryId) ?? "Library")"
         }

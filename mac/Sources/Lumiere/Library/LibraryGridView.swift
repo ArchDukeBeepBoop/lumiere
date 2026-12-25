@@ -22,25 +22,16 @@ struct LibraryGridView: View {
     @State var total = 0
     @State var sort: LibraryRepository.Sort = .title
     @State var descending: Bool?
-    @State var unwatchedOnly = false
-    @State var genre: String?
+    /// What the bar has narrowed the wall to, and what it can offer.
+    @State var filter = TitleFilter.none
+    @State var choices: [TitleFilter.Field: [GenreTally]] = [:]
+    /// Whether the server has said what is trending and popular. See `SortPill`.
+    @State var knowsStandings = false
+    /// Anime libraries get seasons: a show there is known by when it aired.
+    @State var isAnime = false
     /// All, Films, Shows, Collections. See `LibraryTab`.
     @State var tab: LibraryTab = .all
     @State var availableTabs: [LibraryTab] = []
-    @State var genres: [String] = []
-    /// The studio filter, built the same way and from the same cache as the genre
-    /// one above it. Anime is where it matters: the studio is how
-    /// such a library is actually navigated.
-    @State var studio: String?
-    @State var studios: [String] = []
-    /// Where the titles come from, as ISO codes; shown by name. See
-    /// `LibraryRepository.countryTallies`.
-    @State var country: String?
-    @State var countries: [String] = []
-    /// An anime season, "2024-4", and the seasons this library has; anime
-    /// libraries only. See `AnimeSeason`.
-    @State var season: String?
-    @State var seasons: [AnimeSeason] = []
     @State var isLoading = true
     /// The shared menu's state: the sheets it opens, and nothing else. Replaces
     /// six separate @State properties this view used to keep for itself.
@@ -258,16 +249,7 @@ struct LibraryGridView: View {
             await refreshRow(id: id)
         }
         .task {
-            // Through `genreTallies`, which is the only implementation now.
-            //
-            // There were two, and the other one lied: its doc comment promised "the
-            // filter never offers a genre with nothing behind it" while applying
-            // none of the filters the grid below it applies — no type restriction,
-            // no extras exclusion, no hidden collections, no privacy. On the Anime
-            // library that offered nine genres whose grid returns zero rows,
-            // "Action" among them, because 8,558 *episodes* carry it and not one
-            // series does. Asking the same question one way is the fix.
-            await loadFilterChoices()
+            (sort, descending) = LibrarySortMemory.read(libraryId)
             // Which tabs this library has: All, then each kind it holds.
             var tabs: [LibraryTab] = [.all]
             for kind in [LibraryTab.films, .shows, .collections] {
@@ -277,6 +259,10 @@ struct LibraryGridView: View {
             }
             availableTabs = tabs
             await reload()
+            await loadFilterChoices()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .titleFactsChanged)) { _ in
+            Task { await loadFilterChoices() }
         }
         .onChange(of: tab) { Task { await reload() } }
     }

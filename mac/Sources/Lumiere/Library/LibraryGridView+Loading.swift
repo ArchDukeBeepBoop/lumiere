@@ -35,24 +35,20 @@ extension LibraryGridView {
         // reading one after another, was the blank flash and the lag on every
         // change of sort — the release-date sort in the private room most of all.
         async let counted = repository.count(
-            types: tab.types,
+            types: wallTypes,
             libraryId: libraryId, searchTerm: activeFilter,
-            genre: genre, studio: studio, country: country, season: season, unwatchedOnly: unwatchedOnly
+            filter: filter
         )
         // The rail describes the whole library, so it is rebuilt whenever what
         // "first" means changes — a genre filter or a different sort.
         async let railed = repository.alphabetAnchors(
             libraryId: libraryId,
-            types: tab.types,
+            types: wallTypes,
             sort: sort,
-            genre: genre,
-            studio: studio,
-            country: country,
-            season: season,
-            // The same two the grid is filtered by, so the rail counts the rows
-            // that are actually on screen rather than the whole library.
+            // What the grid is filtered by, so the rail counts the rows that
+            // are actually on screen rather than the whole library.
             searchTerm: activeFilter,
-            unwatchedOnly: unwatchedOnly
+            filter: filter
         )
         async let first = fetchPage(offset: 0)
         let (newTotal, newAnchors, page) = (try? await counted, try? await railed, await first)
@@ -92,21 +88,25 @@ extension LibraryGridView {
         offset += page.count
     }
 
+    /// In the private room collections have their own shelf and page, so All
+    /// is the titles; the Collections tab still shows them here.
+    var wallTypes: [JellyfinItem.ItemType] {
+        guard tab == .all, app?.isShowingPrivateLibraries == true,
+              availableTabs.contains(where: { $0 == .films || $0 == .shows }) else { return tab.types }
+        return tab.types.filter { $0 != .boxSet }
+    }
+
     /// One page as the grid is filtered and sorted; nil when the read failed.
     func fetchPage(offset: Int) async -> [LibraryEntry]? {
         try? await repository.entries(
-            types: tab.types,
+            types: wallTypes,
             sort: sort,
             descending: descending,
             libraryId: libraryId,
             limit: pageSize,
             offset: offset,
             searchTerm: activeFilter,
-            genre: genre,
-            studio: studio,
-            country: country,
-            season: season,
-            unwatchedOnly: unwatchedOnly,
+            filter: filter,
             // The grid keeps every row it pages in, and a full library is tens of
             // thousands of them. See `LibraryRepository.Projection`: 51.7 MB of
             // `ItemRecord` for the Anime library, against 12.3 MB for the columns a
@@ -126,31 +126,17 @@ extension LibraryGridView {
         await loadPage()
     }
 
-    /// The genre, studio and country menus, each asked the way the grid is
-    /// filtered so a menu never offers a choice with nothing behind it.
-    /// Moved from LibraryGridView.swift for the 300-line rule.
+    /// What the bar offers, asked the way the grid is filtered so a pill never
+    /// offers a choice with nothing behind it. A failed read keeps what is there.
     func loadFilterChoices() async {
-        genres = ((try? await repository.genreTallies(
-            types: LibraryRepository.topLevelTypes, libraryId: libraryId
-        )) ?? []).map(\.name).sorted()
-        // Asked the same way, so the menu and the grid agree about what is in
-        // this library — the mistake documented in LibraryGridView.swift.
-        studios = ((try? await repository.studioTallies(
-            types: LibraryRepository.topLevelTypes, libraryId: libraryId
-        )) ?? []).map(\.name).sorted()
-        countries = ((try? await repository.countryTallies(
-            types: LibraryRepository.topLevelTypes, libraryId: libraryId
-        )) ?? []).map(\.name)
-            .sorted { LibraryRepository.countryName($0).localizedCompare(LibraryRepository.countryName($1)) == .orderedAscending }
-        // Seasons for anime libraries, where a show is known by when it aired:
-        // one named so, or one looked up on AniList (Settings › Anime Franchises).
+        if let fresh = try? await repository.filterChoices(
+            libraryId: libraryId, types: wallTypes) { choices = fresh }
+        if let known = try? await repository.hasStandings() { knowsStandings = known }
+        // One named so, or one looked up on AniList (Settings › Anime Franchises).
         let name = ((try? await repository.libraries()) ?? []).first { $0.id == libraryId }?.name ?? ""
-        var anime = LibraryKinds.isAnime(name)
-        if !anime, let client = app?.client {
-            anime = (try? await client.aniListStatus())?.libraries?.contains { $0.id == libraryId && $0.on } ?? false
+        isAnime = LibraryKinds.isAnime(name)
+        if !isAnime, let client = app?.client {
+            isAnime = (try? await client.aniListStatus())?.libraries?.contains { $0.id == libraryId && $0.on } ?? false
         }
-        seasons = anime
-            ? ((try? await repository.animeSeasons(libraryId: libraryId, types: LibraryRepository.topLevelTypes)) ?? [])
-            : []
     }
 }

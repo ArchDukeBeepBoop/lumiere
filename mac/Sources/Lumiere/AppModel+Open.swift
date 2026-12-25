@@ -13,7 +13,7 @@ extension AppModel {
     /// a double-click in Finder is what launched the app — wait in `OpenInbox`
     /// and are played by `openPending()` once it is.
     /// `asking`: a playlist file on its own is offered for import first.
-    func open(_ urls: [URL], asking: Bool = true) {
+    func open(_ urls: [URL], asking: Bool = true, from seconds: Double? = nil) {
         guard !urls.isEmpty else { return }
         if asking, urls.count == 1, let url = urls.first, VLCPlaylist.isImportable(url) {
             PlaylistImportPrompt.shared.url = url
@@ -50,6 +50,7 @@ extension AppModel {
                 if !urls.isEmpty { report("Nothing playable in what was opened.", actionTitle: "") }
                 return
             }
+            PlayFrom.pending = seconds.map { (first, $0) }
             // Several things chosen at once: the first plays, the rest queue in
             // the order chosen. A single file needs no queue — its folder is
             // already Next and Previous.

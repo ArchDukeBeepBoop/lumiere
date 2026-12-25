@@ -17,7 +17,7 @@ public enum RoomPreferences {
     public static let keys: [String] = [
         // Preference.*
         "allowsRemoval", "animeDefaultsToJapanese", "autoSkipsIntros", "changeCheckSeconds",
-        "collectionDefaultOrder", "filterPageSort", "personPageSort", "storageBoard", "historyFilter", "favouritesSort", "continuesAcrossSeasons", "creditsWindowMinutes",
+        "collectionDefaultOrder", "filterPageSort", "librarySorts", "ratingsOnTiles", "computerShowsPreview", "computerPlace", "personPageSort", "storageBoard", "historyFilter", "favouritesSort", "continuesAcrossSeasons", "creditsWindowMinutes",
         "episodesFollowFilename", "explainsSpotlight", "followsLinkedChapters", "framesEpisodes",
         "hidesSingleFilmCollections", "homeFollowsHover", "homeVariedShelves", "curatorNotes", "programmeLabels", "houseLights", "homeShowsAllShelves", "homeShowsBackdrop",
         "includesSpecialsInOrder", "latestIncludesVideos", "leadsWithProgress", "mergesUpNext",

@@ -374,3 +374,19 @@ CREATE TABLE IF NOT EXISTS watch_order (
     updated_at    TEXT NOT NULL,
     PRIMARY KEY (collection_id, item_id)
 );
+
+-- How a title is doing out in the world, read once a day from AniList or TMDB:
+-- what is trending, how many people took it up in the last month and year, and
+-- how many ever have. See store/standing.go.
+CREATE TABLE IF NOT EXISTS standing (
+    item_id   TEXT PRIMARY KEY NOT NULL,
+    source    TEXT NOT NULL,               -- 'anilist' or 'tmdb'
+    trending  REAL NOT NULL DEFAULT 0,
+    month     REAL NOT NULL DEFAULT 0,
+    year      REAL NOT NULL DEFAULT 0,
+    overall   REAL NOT NULL DEFAULT 0,
+    status    TEXT NOT NULL DEFAULT '',
+    language  TEXT NOT NULL DEFAULT '',
+    format    TEXT NOT NULL DEFAULT '',
+    read_at   TEXT NOT NULL
+);

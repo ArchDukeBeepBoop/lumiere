@@ -23,6 +23,7 @@ struct HomeView: View {
     /// not supply one.
     var onSeeAllForgotten: () -> Void = {}
     let onSeeAllNextUp: () -> Void
+    var onSeeAllCollections: () -> Void = {}
 
     // The compact layout had no right-click menu anywhere — neither the poster wall
     // nor the continue rows passed `metadata:`, so choosing Compact in Settings
@@ -94,6 +95,7 @@ struct HomeView: View {
                             onSeeAllResume: onSeeAllResume,
                             onSeeAllForgotten: onSeeAllForgotten,
                             onSeeAllNextUp: onSeeAllNextUp,
+                            onSeeAllCollections: onSeeAllCollections,
                             repository: repository
                         )
                     case .hero:
@@ -107,6 +109,7 @@ struct HomeView: View {
                             onSeeAllResume: onSeeAllResume,
                             onSeeAllForgotten: onSeeAllForgotten,
                             onSeeAllNextUp: onSeeAllNextUp,
+                            onSeeAllCollections: onSeeAllCollections,
                             shelfLibraries: libraries,
                             app: app,
                             repository: repository
@@ -122,6 +125,7 @@ struct HomeView: View {
                             onSeeAllLatest: onSeeAllLatest,
                             onSeeAllResume: onSeeAllResume,
                             onSeeAllNextUp: onSeeAllNextUp,
+                            onSeeAllCollections: onSeeAllCollections,
                             libraries: libraries
                         )
                     }

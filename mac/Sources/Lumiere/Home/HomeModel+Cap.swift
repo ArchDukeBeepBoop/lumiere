@@ -29,6 +29,7 @@ extension HomeModel {
         case .topSeries: return topSeries.isEmpty
         case .topAnime: return topAnime.isEmpty
         case .pinnedCollections: return PinnedCollectionRows.shared.rows.isEmpty
+        case .roomCollections: return RoomCollections.shared.entries.isEmpty
         case .continueFranchise: return ContinueFranchise.shared.banner == nil
         case .latest(let libraryId):
             return libraryShelves

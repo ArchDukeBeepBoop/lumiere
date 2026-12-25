@@ -88,6 +88,15 @@ extension ShellView {
         }
     }
 
+    @ViewBuilder
+    var roomCollectionsPage: some View {
+        if let repository = app.repository,
+           let pipeline = app.imagePipeline,
+           let serverURL = app.serverURL {
+            RoomCollectionsView(repository: repository, pipeline: pipeline, serverURL: serverURL)
+        }
+    }
+
     /// Everything with an episode waiting. See `NextUpBrowseView`.
     @ViewBuilder
     var nextUpPage: some View {

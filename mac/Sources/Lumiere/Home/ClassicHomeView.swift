@@ -33,6 +33,7 @@ struct ClassicHomeView: View {
     /// The same, for Next Up. Its own closure rather than a shared one because the
     /// two rows go to different pages — see `NextUpBrowseView`.
     let onSeeAllNextUp: () -> Void
+    var onSeeAllCollections: () -> Void = {}
     var repository: LibraryRepository?
 
     /// The collection a deletion has been asked for, held while it is confirmed.

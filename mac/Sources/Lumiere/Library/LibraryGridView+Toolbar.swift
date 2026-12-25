@@ -1,21 +1,13 @@
 import SwiftUI
 import LumiereKit
 
-/// The grid's toolbar: search, sort, and one button holding everything else.
-///
-/// It used to carry seven controls of equal weight in one row — filter, tile
-/// size, unwatched, genre, studio, sort, direction — which is a database front
-/// end rather than a way to look at a collection. Nothing in it said what was
-/// currently being shown, either: a genre picker reading "Action" is a control's
-/// state, not a sentence about the grid beneath it.
-///
-/// So: two controls in view, the rest behind one button that carries a count,
-/// and the active filter written out underneath in words you can dismantle.
+/// The top of a library: its name and size, then the filter bar — search, the
+/// order, and a pill for each thing a library can be narrowed by — and under it
+/// what is being narrowed now, in words you can take off one at a time.
 extension LibraryGridView {
 
-    // MARK: - Toolbar
-
-    var seasonHeading: String? { season.flatMap(AnimeSeason.init(id:))?.title }
+    /// A season picked with its year is what you are looking at, so it heads the page.
+    var seasonHeading: String? { filter.heading }
 
     /// Sorted by release date in an anime library: headed by season. See
     /// `AnimeSeasonSections`. Elsewhere one section with no heading.
@@ -25,38 +17,62 @@ extension LibraryGridView {
     /// is what made the release-date sort slow to respond. See `GridLayoutCache`.
     var gridLayout: GridLayoutCache.Layout {
         let entries = visibleEntries
-        let seasonal = sort == .releaseDate && !seasons.isEmpty && season == nil
+        let seasonal = sort == .releaseDate && isAnime && filter[.season].isEmpty
         return layoutCache.layout(entries: entries, seasonal: seasonal)
     }
 
     var toolbar: some View {
-        VStack(alignment: .leading, spacing: Theme.Space.sm) {
-            HStack(spacing: Theme.Space.md) {
-                VStack(alignment: .leading, spacing: 0) {
-                    // A season picked: the season is what you are looking at, so it
-                    // heads the page — "Fall 2024" — and the library steps down.
-                    Text(seasonHeading ?? title)
-                        .font(Theme.Font.shelfHeader)
-                        .foregroundStyle(Theme.Palette.textPrimary)
-                    Text(total > 0 ? (seasonHeading != nil ? "\(title) · \(total) titles" : "\(total) items") : " ")
-                        .font(Theme.Font.caption)
-                        .foregroundStyle(Theme.Palette.textMuted)
-                }
+        VStack(alignment: .leading, spacing: Theme.Space.md) {
+            HStack(alignment: .firstTextBaseline, spacing: Theme.Space.md) {
+                Text(seasonHeading ?? title)
+                    .font(Theme.Font.title)
+                    .foregroundStyle(Theme.Palette.textPrimary)
+                    .lineLimit(1)
+                Text(total > 0 ? "\(seasonHeading != nil ? title + " · " : "")\(total.formatted()) title\(total == 1 ? "" : "s")" : " ")
+                    .font(Theme.Font.body)
+                    .foregroundStyle(Theme.Palette.textMuted)
+                    .monospacedDigit()
 
                 Spacer()
 
                 // On the toolbar, not in the Filter menu: a slider inside a
                 // macOS menu hardly works, and nobody looks for a zoom there.
                 tileSizeControl
+                actionsMenu
+            }
 
-                ShelfSearchField(
-                    text: $shelfFilter,
-                    placeholder: "Search \(title)",
-                    matchCount: total
-                )
+            filterBar
+            LibraryTabBar(available: availableTabs, selection: $tab)
+            if !filter.isEmpty {
+                FilterChips(filter: $filter, total: total, clear: clearFilters)
+            }
+        }
+        .padding(.horizontal, Theme.Space.xxl)
+        .padding(.vertical, Theme.Space.md)
+        // Flat, the page's own ground: the glass panel read as a box laid over
+        // the library, and the Director did not want it (2026-12-20).
+        .background(Theme.Palette.canvas)
+        .onChange(of: filter) { Task { await reload() } }
+        .onChange(of: SortState(sort: sort, descending: descending)) {
+            LibrarySortMemory.write(libraryId, sort: sort, descending: descending)
+            Task { await reload() }
+        }
+    }
+
+    struct SortState: Equatable {
+        let sort: LibraryRepository.Sort
+        let descending: Bool?
+    }
+
+    static let barFields: [TitleFilter.Field] = [.genre, .tag, .studio, .year, .season, .format, .status, .language]
+
+    /// Wraps where the window is narrow. A pill with nothing to choose between
+    /// is left out: a film library has no seasons and one format.
+    private var filterBar: some View {
+        TagFlow(spacing: Theme.Space.sm) {
+            FilterSearchPill(text: $shelfFilter, title: title)
                 // Re-queries rather than narrowing what is on screen. Debounced,
-                // because a keystroke is not a search — typing "monogatari"
-                // would otherwise be eleven full queries against 24,000 rows.
+                // because a keystroke is not a search.
                 .onChange(of: shelfFilter) {
                     filterTask?.cancel()
                     filterTask = Task {
@@ -65,120 +81,21 @@ extension LibraryGridView {
                         await reload()
                     }
                 }
-
-                sortControl
-                filterButton
-                actionsMenu
+            SortPill(sort: $sort, descending: $descending, knowsStandings: knowsStandings)
+            ForEach(Self.barFields.filter(offers)) { field in
+                FilterPill(field: field, choices: choices[field] ?? [], filter: $filter)
             }
-
-            LibraryTabBar(available: availableTabs, selection: $tab)
-            activeFilterLine
-        }
-        .padding(.horizontal, Theme.Space.xxl)
-        .padding(.vertical, Theme.Space.md)
-        // Flat, the page's own ground: the glass panel read as a box laid over
-        // the library, and the Director did not want it (2026-12-20).
-        .background(Theme.Palette.canvas)
-    }
-
-    /// Sort stays in view. It is the one control that changes what the grid
-    /// *is* rather than what it contains, and it is used on every visit.
-    private var sortControl: some View {
-        HStack(spacing: 2) {
-            Picker("Sort", selection: $sort) {
-                ForEach(LibraryRepository.Sort.userSelectable, id: \.self) { option in
-                    Text(label(for: option)).tag(option)
-                }
-            }
-            .pickerStyle(.menu)
-            .frame(width: 132)
-            .onChange(of: sort) {
-                descending = nil
-                Task { await reload() }
-            }
-
-            Button {
-                descending = !(descending ?? sort.defaultDescending)
-                Task { await reload() }
-            } label: {
-                Image(systemName: (descending ?? sort.defaultDescending)
-                      ? "arrow.down" : "arrow.up")
-                    .font(Theme.Glyph.sm(.semibold))
-            }
-            .buttonStyle(.plain)
-            .foregroundStyle(Theme.Palette.textSecondary)
-            .labelledHelp("Reverse the sort order")
+            FilterAdvanced(choices: choices, filter: $filter)
         }
     }
 
-    /// Everything that narrows the grid, behind one control that says how much
-    /// is currently doing so.
-    private var filterButton: some View {
-        Menu {
-            Toggle("Unwatched only", isOn: $unwatchedOnly)
-                .onChange(of: unwatchedOnly) { Task { await reload() } }
-
-            if !genres.isEmpty {
-                Picker("Genre", selection: $genre) {
-                    Text("All genres").tag(String?.none)
-                    ForEach(genres, id: \.self) { Text($0).tag(String?.some($0)) }
-                }
-                .onChange(of: genre) { Task { await reload() } }
-            }
-
-            if !studios.isEmpty {
-                Picker("Studio", selection: $studio) {
-                    Text("All studios").tag(String?.none)
-                    ForEach(studios, id: \.self) { Text($0).tag(String?.some($0)) }
-                }
-                .onChange(of: studio) { Task { await reload() } }
-            }
-            // Where it comes from — Japan, Korea, the US. Names in the viewer's
-            // language; the codes are what the server stores.
-            if !countries.isEmpty {
-                Picker("Country", selection: $country) {
-                    Text("All countries").tag(String?.none)
-                    ForEach(countries, id: \.self) { code in
-                        Text(LibraryRepository.countryName(code)).tag(String?.some(code))
-                    }
-                }
-                .onChange(of: country) { Task { await reload() } }
-            }
-            // When it aired — Fall 2024 — newest first, a section per year.
-            if !seasons.isEmpty {
-                Picker("Season", selection: $season) {
-                    Text("All seasons").tag(String?.none)
-                    ForEach(Dictionary(grouping: seasons, by: \.year).keys.sorted(by: >), id: \.self) { year in
-                        Section(String(year)) {
-                            ForEach(seasons.filter { $0.year == year }) { Text($0.title).tag(String?.some($0.id)) }
-                        }
-                    }
-                }
-                .onChange(of: season) { Task { await reload() } }
-            }
-
-
-            if activeFilters > 0 {
-                Divider()
-                Button("Clear filters") { clearFilters() }
-            }
-        } label: {
-            HStack(spacing: Theme.Space.xs) {
-                Image(systemName: "line.3.horizontal.decrease")
-                    .font(Theme.Glyph.sm(.semibold))
-                Text(activeFilters > 0 ? "Filter · \(activeFilters)" : "Filter")
-                    .font(Theme.Font.caption)
-            }
-            .foregroundStyle(activeFilters > 0
-                             ? Theme.Palette.accent : Theme.Palette.textSecondary)
-        }
-        .menuStyle(.borderlessButton)
-        .fixedSize()
+    private func offers(_ field: TitleFilter.Field) -> Bool {
+        if field == .season, !isAnime { return false }
+        return (choices[field]?.count ?? 0) > 1 || !filter[field].isEmpty
     }
 
-    /// The three commands that act on the library rather than describing it.
-    /// Icons in a row read as equal in weight to the controls beside them; they
-    /// are not, and they are used once a month.
+    /// The commands that act on the library rather than describing it, used
+    /// once a month.
     private var actionsMenu: some View {
         Menu {
             Button(selection.isActive ? "Stop Selecting" : "Select Several…") {
@@ -199,78 +116,42 @@ extension LibraryGridView {
         .fixedSize()
     }
 
-    /// What you are actually looking at, in words.
-    ///
-    /// The one thing seven pickers could not do. Each clause is a button that
-    /// removes itself, so the sentence is also the way out of it.
-    @ViewBuilder
-    private var activeFilterLine: some View {
-        if activeFilters > 0 {
-            HStack(spacing: Theme.Space.xs) {
-                Text(title)
-                    .font(Theme.Font.caption)
-                    .foregroundStyle(Theme.Palette.textMuted)
-
-                if let genre {
-                    filterClause(genre) { self.genre = nil; Task { await reload() } }
-                }
-                if let studio {
-                    filterClause(studio) { self.studio = nil; Task { await reload() } }
-                }
-                if let country {
-                    filterClause(LibraryRepository.countryName(country)) { self.country = nil; Task { await reload() } }
-                }
-                if let chosen = season.flatMap(AnimeSeason.init(id:)) {
-                    filterClause(chosen.title) { self.season = nil; Task { await reload() } }
-                }
-                if unwatchedOnly {
-                    filterClause("unwatched") {
-                        unwatchedOnly = false
-                        Task { await reload() }
-                    }
-                }
-
-                Text("\(total) title\(total == 1 ? "" : "s")")
-                    .font(Theme.Font.caption)
-                    .foregroundStyle(Theme.Palette.textMuted)
-                    .monospacedDigit()
-            }
-        }
-    }
-
-    private func filterClause(_ text: String, remove: @escaping () -> Void) -> some View {
-        Button(action: remove) {
-            HStack(spacing: 3) {
-                Text("·").foregroundStyle(Theme.Palette.textMuted)
-                Text(text)
-                Image(systemName: "xmark")
-                    .font(Theme.Glyph.xs(.bold))
-                    .opacity(0.7)
-            }
-            .font(Theme.Font.caption)
-            .foregroundStyle(Theme.Palette.accent)
-        }
-        .buttonStyle(.plain)
-        .labelledHelp("Remove this filter")
-    }
-
-    /// How many things are narrowing the grid right now.
-    ///
-    /// The search term counts. It narrows the grid harder than any of the
-    /// others and it was not counted, so a typed term left the filter button
-    /// showing no badge while the grid showed nothing.
-    var activeFilters: Int {
-        [genre != nil, studio != nil, country != nil, season != nil, unwatchedOnly, !searchTerm.isEmpty]
-            .filter { $0 }.count
-    }
+    /// Whether anything, the search term included, is narrowing the grid.
+    var isFiltered: Bool { !filter.isEmpty || !searchTerm.isEmpty }
 
     func clearFilters() {
-        genre = nil
-        studio = nil
-        country = nil
-        season = nil
-        unwatchedOnly = false
+        filter = .none
+        // Was omitted once, so the one filter you can empty the grid with by
+        // accident was the one Clear would not clear.
         shelfFilter = ""
-        Task { await reload() }
+    }
+}
+
+/// The bar's search field, the first and widest of the pills.
+struct FilterSearchPill: View {
+    @Binding var text: String
+    let title: String
+    @FocusState private var isFocused: Bool
+
+    var body: some View {
+        HStack(spacing: Theme.Space.sm) {
+            Image(systemName: "magnifyingglass").foregroundStyle(Theme.Palette.textSecondary)
+            TextField("Search \(title)…", text: $text)
+                .textFieldStyle(.plain)
+                .foregroundStyle(Theme.Palette.textPrimary)
+                .focused($isFocused)
+            if !text.isEmpty {
+                Button { text = "" } label: { Image(systemName: "xmark.circle.fill") }
+                    .buttonStyle(.plain)
+                    .foregroundStyle(Theme.Palette.textMuted)
+                    .accessibilityLabel("Clear the search")
+            }
+        }
+        .font(Theme.Font.body)
+        .padding(.horizontal, Theme.Space.lg)
+        .frame(width: 280, height: FilterPillLabel.height)
+        .background(Theme.Palette.surface, in: Capsule())
+        .contentShape(Capsule())
+        .onTapGesture { isFocused = true }
     }
 }

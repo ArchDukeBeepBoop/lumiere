@@ -38,6 +38,7 @@ enum SettingsCatalog {
         Entry(key: "gridTileWidth", label: "Poster size", section: "Look", fallback: Double(Theme.Art.posterWidth)),
         Entry(key: "showsSidebar", label: "Sidebar kept open", section: "Look", fallback: false),
         bool(Preference.roundsRatings, "Round ratings", "Look"),
+        bool(Preference.ratingsOnTiles, "Ratings under posters", "Look"),
         bool(Preference.showsOriginalTitle, "Original title under the name", "Look"),
         bool(Preference.leadsWithProgress, "Lead with where you are in a series", "Look"),
         bool(Preference.synopsisUnderStills, "Synopsis under each episode", "Look"),

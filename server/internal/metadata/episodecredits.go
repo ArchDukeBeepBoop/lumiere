@@ -26,11 +26,12 @@ var episodeCrewJobs = map[string]string{
 }
 
 type tmdbEpisode struct {
-	EpisodeNumber int    `json:"episode_number"`
-	StillPath     string `json:"still_path"`
-	Name          string `json:"name"`
-	Overview      string `json:"overview"`
-	AirDate       string `json:"air_date"`
+	EpisodeNumber int     `json:"episode_number"`
+	StillPath     string  `json:"still_path"`
+	Name          string  `json:"name"`
+	Overview      string  `json:"overview"`
+	AirDate       string  `json:"air_date"`
+	Rating        float64 `json:"vote_average"`
 	GuestStars    []struct {
 		ID          int    `json:"id"`
 		Name        string `json:"name"`
@@ -60,7 +61,7 @@ func (t *TMDB) SeasonEpisodes(ctx context.Context, seriesID string, season int) 
 	for _, episode := range payload.Episodes {
 		facts[episode.EpisodeNumber] = EpisodeFacts{
 			StillPath: episode.StillPath, Name: episode.Name,
-			Overview: episode.Overview, AirDate: episode.AirDate,
+			Overview: episode.Overview, AirDate: episode.AirDate, Rating: episode.Rating,
 			Credits: episode.credits(),
 		}
 	}

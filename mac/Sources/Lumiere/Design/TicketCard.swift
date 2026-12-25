@@ -84,12 +84,7 @@ struct TicketCard: View {
                 .font(Theme.Font.ticketTitle)
                 .foregroundStyle(Theme.Palette.textPrimary)
                 .lineLimit(2)
-            if let facts {
-                Text(facts)
-                    .font(Theme.Font.captionLarge)
-                    .foregroundStyle(Theme.Palette.textSecondary)
-                    .lineLimit(1)
-            }
+            CardCaption(text: facts, rating: entry.item.communityRating, isLarge: true)
             if let story = entry.item.overview, !story.isEmpty {
                 Text(story)
                     .font(Theme.Font.captionLarge)

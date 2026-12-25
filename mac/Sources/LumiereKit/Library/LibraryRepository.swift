@@ -135,11 +135,8 @@ public actor LibraryRepository {
         searchTerm: String? = nil,
         genre: String? = nil,
         studio: String? = nil,
-        /// An ISO country code. See `ItemRecord.countries`.
-        country: String? = nil,
-        /// An anime season's id, "2024-4". See `AnimeSeason`.
-        season: String? = nil,
-        unwatchedOnly: Bool = false,
+        /// The library filter bar. See `TitleFilter`.
+        filter: TitleFilter = .none,
         /// Excludes anything released on or after this date, and keeps anything with
         /// no release date at all.
         ///
@@ -225,35 +222,13 @@ public actor LibraryRepository {
                     sql: Self.studioMatchSQL, arguments: [Self.studioPattern(studio)]
                 )
             }
-            if let country {
-                request = request.filter(
-                    sql: Self.countryMatchSQL, arguments: [Self.studioPattern(country)]
-                )
-            }
-            if let season, let chosen = AnimeSeason(id: season) {
-                request = request.filter(sql: chosen.filterSQL, arguments: chosen.arguments)
-            }
 
+            // In SQL, before LIMIT: filtering a page afterwards left short pages
+            // and duplicate rows, and a count that never matched the grid.
+            request = request.filter(filter)
             request = Self.order(request, by: sort, descending: isDescending,
                                  titleOrder: LibraryTitleOrder.order(for: libraryId))
 
-            if unwatchedOnly {
-                // Filtered in SQL, before LIMIT — not in Swift afterwards.
-                //
-                // Filtering the page after it came back meant a window of 60 rows
-                // could yield 12 entries, and the grid advanced its offset by 12.
-                // The next window started at 12 and re-emitted everything unwatched
-                // between 12 and 59: duplicate tiles, duplicate ids inside a
-                // ForEach, and a grid that never reconciled with the header count —
-                // which was right, because `count(_:)` below always did this in SQL.
-                //
-                // Same predicate as the count, deliberately: two spellings of one
-                // filter is how they drift apart.
-                request = request.filter(
-                    sql: "NOT EXISTS (SELECT 1 FROM userData "
-                       + "WHERE userData.itemId = item.id AND userData.played = 1)"
-                )
-            }
 
             return try LibraryEntry.fetchAll(db, request.limit(limit, offset: offset))
         }

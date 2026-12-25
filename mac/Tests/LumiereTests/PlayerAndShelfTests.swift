@@ -55,7 +55,8 @@ func registerNewShelfTests(_ t: TestRunner) {
                   let next = order.firstIndex(of: .nextUp)
             else { return t.expect(false, "both sections should be in the default order") }
             // Each sits directly beneath the shelf whose question it finishes.
-            t.expectEqual(finish, resume + 1)
+            // The room's collections come between them, in the room only.
+            t.expectEqual(finish, resume + 2)
             t.expectEqual(forgotten, next + 1)
         }
 

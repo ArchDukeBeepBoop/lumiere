@@ -26,6 +26,7 @@ struct HeroHomeView: View {
     var onSeeAllForgotten: () -> Void = {}
     /// See `ClassicHomeView`.
     let onSeeAllNextUp: () -> Void
+    var onSeeAllCollections: () -> Void = {}
     let shelfLibraries: [LibraryRecord]
     var app: AppModel?
     var repository: LibraryRepository?

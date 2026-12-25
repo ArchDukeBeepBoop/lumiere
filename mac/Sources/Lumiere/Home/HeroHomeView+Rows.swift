@@ -121,6 +121,9 @@ extension HeroHomeView {
                 ContinueFranchiseBanner(banner: banner, serverURL: serverURL, pipeline: pipeline)
             }
 
+        case .roomCollections:
+            posterShelf("Collections", entries: RoomCollections.shared.entries, action: onSeeAllCollections)
+
         case .pinnedCollections:
             ForEach(PinnedCollectionRows.shared.rows) { row in
                 posterShelf(row.name, entries: row.entries, action: nil, shape: shape(for: section))

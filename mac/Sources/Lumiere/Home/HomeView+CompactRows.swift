@@ -90,6 +90,11 @@ extension CompactHomeView {
                 ContinueFranchiseBanner(banner: banner, serverURL: serverURL, pipeline: pipeline)
             }
 
+        case .roomCollections:
+            if !RoomCollections.shared.entries.isEmpty {
+                posterSection("Collections", all: RoomCollections.shared.entries, action: onSeeAllCollections)
+            }
+
         case .pinnedCollections:
             ForEach(PinnedCollectionRows.shared.rows) { row in
                 posterSection(row.name, all: row.entries)

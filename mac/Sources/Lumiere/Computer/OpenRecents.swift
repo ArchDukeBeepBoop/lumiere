@@ -71,7 +71,7 @@ struct OpenRecentMenu: View {
     var body: some View {
         Menu("Open Recent") {
             ForEach(recents.prefix(15), id: \.self) { url in
-                Button(ComputerRecentList.title(for: url)) { app.open([url]) }
+                Button(ComputerNames.title(for: url)) { app.open([url]) }
             }
             if !recents.isEmpty { Divider() }
             Button("Clear Menu") { OpenRecents.clear() }.disabled(recents.isEmpty)

@@ -15,7 +15,7 @@ func registerHomeOrderTests(_ t: TestRunner) async {
             let order = HomeOrder.defaultOrder(libraryIds: libraries)
             t.expectEqual(order.first, .spotlight)
             t.expectEqual(order.last, .latest(libraryId: "lib-tv"))
-            t.expectEqual(order.count, 16 + libraries.count)
+            t.expectEqual(order.count, 17 + libraries.count)
         }
 
         t.test("an order an earlier version saved untouched follows the new default") {
@@ -39,7 +39,7 @@ func registerHomeOrderTests(_ t: TestRunner) async {
 
         t.test("a stored order is honoured, including moved Latest rows") {
             let wanted: [HomeSection] = [
-                .latest(libraryId: "lib-anime"), .continueWatching, .spotlight,
+                .latest(libraryId: "lib-anime"), .continueWatching, .roomCollections, .spotlight,
                 .quickLinks, .libraries, .finishSeason, .genres, .nextUp,
                 .forgotten, .continueSeries, .continueFranchise, .becauseYouWatched, .pinnedCollections, .recentlyAdded, .topFilms, .topSeries, .topAnime,
                 .latest(libraryId: "lib-movies"), .latest(libraryId: "lib-tv"),
@@ -56,7 +56,7 @@ func registerHomeOrderTests(_ t: TestRunner) async {
             )
             let resolved = HomeOrder.resolve(stored: stored, libraryIds: libraries)
             t.expect(!resolved.contains(.latest(libraryId: "lib-gone")))
-            t.expectEqual(resolved.count, 16 + libraries.count)
+            t.expectEqual(resolved.count, 17 + libraries.count)
         }
 
         t.test("a row dragged several places lands where it was dropped") {
@@ -70,7 +70,7 @@ func registerHomeOrderTests(_ t: TestRunner) async {
             // The order someone actually made: Continue Watching first, Top 10
             // Films last. A library added afterwards must not jump the queue and
             // must not land under the row they deliberately buried.
-            var custom: [HomeSection] = [.continueWatching, .spotlight, .quickLinks,
+            var custom: [HomeSection] = [.continueWatching, .roomCollections, .spotlight, .quickLinks,
                                          .libraries, .finishSeason, .genres, .nextUp,
                                          .forgotten, .continueSeries, .continueFranchise, .becauseYouWatched, .pinnedCollections, .recentlyAdded,
                                          .topSeries, .topAnime,
@@ -81,7 +81,7 @@ func registerHomeOrderTests(_ t: TestRunner) async {
                 stored: HomeOrder.encode(custom),
                 libraryIds: ["lib-movies", "lib-anime", "lib-tv"]
             )
-            custom.insert(.latest(libraryId: "lib-anime"), at: 16)
+            custom.insert(.latest(libraryId: "lib-anime"), at: 17)
             t.expectEqual(resolved, custom)
         }
 
@@ -108,7 +108,7 @@ func registerHomeOrderTests(_ t: TestRunner) async {
                 stored: "spotlight,nonsense,latest:,continueWatching",
                 libraryIds: libraries
             )
-            t.expectEqual(resolved.count, 16 + libraries.count)
+            t.expectEqual(resolved.count, 17 + libraries.count)
             t.expectEqual(resolved.first, .spotlight)
         }
 

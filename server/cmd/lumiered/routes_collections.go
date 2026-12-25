@@ -58,6 +58,11 @@ func registerContainers(authed *http.ServeMux, db *store.Store, items api.ItemsH
 	authed.HandleFunc("POST /Lumiere/Collections/Themes/Run", suggest.RunThemes)
 	// The storage page. See api/stats.go.
 	authed.HandleFunc("GET /Lumiere/Stats", suggest.Stats)
+	// What is trending, popular and well rated, and the rest a library is
+	// filtered by. See api/standings.go and api/facts.go.
+	standings := &api.StandingsHandler{Store: db, DataDir: dataDir, Log: log}
+	background.Go("standings", standings.Keep)
+	authed.HandleFunc("GET /Lumiere/Facts", standings.Facts)
 	// Anime franchises from AniList. See api/collection_anilist.go.
 	authed.HandleFunc("GET /Lumiere/Collections/AniList", suggest.AniListStatus)
 	authed.HandleFunc("POST /Lumiere/Collections/AniList", suggest.SetAniListLibraries)

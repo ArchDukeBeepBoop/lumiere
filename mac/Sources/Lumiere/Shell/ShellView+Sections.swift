@@ -43,7 +43,8 @@ extension ShellView {
                     },
                     onSeeAllResume: { path.append(ResumeRoute()) },
                     onSeeAllForgotten: { path.append(ResumeRoute(shelf: .forgotten)) },
-                    onSeeAllNextUp: { path.append(NextUpRoute()) }
+                    onSeeAllNextUp: { path.append(NextUpRoute()) },
+                    onSeeAllCollections: { path.append(RoomCollectionsRoute()) }
                 )
             case .library(let id, let name):
                 // Music and playlists first: nothing about them is in the local cache,
@@ -107,7 +108,7 @@ extension ShellView {
                 )
             case .computer:
                 ComputerView(
-                    repository: repository, pipeline: pipeline, serverURL: serverURL, app: app,
+                    repository: repository, app: app,
                     onOpenFolder: { route = .library(id: $0.id, name: $0.name) }
                 )
             case .downloaded:

@@ -31,12 +31,8 @@ public extension LibraryRepository {
         sort: Sort = .title,
         genre: String? = nil,
         studio: String? = nil,
-        /// An ISO country code. See `ItemRecord.countries`.
-        country: String? = nil,
-        /// An anime season's id, "2024-4". See `AnimeSeason`.
-        season: String? = nil,
         searchTerm: String? = nil,
-        unwatchedOnly: Bool = false
+        filter: TitleFilter = .none
     ) async throws -> [AlphabetAnchor] {
         // Only meaningful in name order. In date-added order the letters are
         // scattered through the list, and jumping to "S" would land somewhere
@@ -73,11 +69,6 @@ public extension LibraryRepository {
             }
             if let privacy { request = request.filter(sql: privacy) }
             request = request.filter(sql: HiddenCollections.filterSQL)
-            if unwatchedOnly {
-                request = request.filter(sql:
-                    "NOT EXISTS (SELECT 1 FROM userData "
-                  + "WHERE userData.itemId = item.id AND userData.played = 1)")
-            }
             if let searchTerm, !searchTerm.isEmpty {
                 // Token-by-token against the normalised key, exactly as `entries`
                 // builds it — the same helper, so the two cannot drift.
@@ -96,16 +87,8 @@ public extension LibraryRepository {
                     sql: Self.studioMatchSQL, arguments: [Self.studioPattern(studio)]
                 )
             }
-            if let country {
-                request = request.filter(
-                    sql: Self.countryMatchSQL, arguments: [Self.studioPattern(country)]
-                )
-            }
-            if let season, let chosen = AnimeSeason(id: season) {
-                request = request.filter(sql: chosen.filterSQL, arguments: chosen.arguments)
-            }
 
-            return try Row.fetchAll(db, request)
+            return try Row.fetchAll(db, request.filter(filter))
         }
 
         var anchors: [AlphabetAnchor] = []

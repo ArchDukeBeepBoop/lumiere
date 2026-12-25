@@ -14,6 +14,7 @@ extension AppModel {
         let seconds = Date().timeIntervalSince(startedAt)
         Diagnostics.log(String(format: "[launch] ready in %.2fs", seconds))
         Task { await fillPosterSourcesOnce() }
+        Task { await keepFactsFresh() }
     }
 
     /// Whether the app is finished starting up and worth showing.

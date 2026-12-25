@@ -54,12 +54,6 @@ func registerAnimeSeasonTests(_ t: TestRunner) {
             t.expectEqual(AnimeSeason(year: 2024, month: 1)?.quarter, .winter)
             t.expectEqual(AnimeSeason(year: 2024, month: 13), nil)
         }
-        t.test("an id round-trips, and the season's dates bound it") {
-            let fall = AnimeSeason(year: 2024, quarter: .fall)
-            t.expectEqual(AnimeSeason(id: fall.id), fall)
-            t.expectEqual(fall.arguments, ["2024-10-01", "2025-01-01"])
-            t.expectEqual(AnimeSeason(year: 2024, quarter: .spring).arguments, ["2024-04-01", "2024-07-01"])
-        }
         t.test("newer seasons sort first") {
             let list = [AnimeSeason(year: 2023, quarter: .fall), AnimeSeason(year: 2024, quarter: .winter)].sorted(by: >)
             t.expectEqual(list.first?.title, "Winter 2024")

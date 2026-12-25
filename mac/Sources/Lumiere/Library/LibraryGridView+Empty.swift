@@ -1,27 +1,12 @@
 import SwiftUI
 import LumiereKit
 
-/// The grid's empty states and its sort labels.
+/// The grid's empty states.
 ///
 /// Split from LibraryGridView.swift to keep it under the project's 300-line limit;
 /// the related-collections scan was what pushed it over. Nothing private here —
 /// Swift's `private` is file-scoped, so the halves have to see each other.
 extension LibraryGridView {
-
-    func label(for sort: LibraryRepository.Sort) -> String {
-        switch sort {
-        case .title: return "Title"
-        case .dateAdded: return "Date added"
-        case .releaseDate: return "Release date"
-        case .rating: return "Rating"
-        case .runtime: return "Runtime"
-        case .watched: return "Most watched"
-        // Never reachable from this menu — see `Sort.userSelectable` — but named
-        // rather than defaulted, so adding a sort later is a compile error here
-        // instead of a row that silently reads "Title".
-        case .latestContent: return "Latest"
-        }
-    }
 
     @ViewBuilder
     var emptyState: some View {
@@ -32,24 +17,14 @@ extension LibraryGridView {
                 .controlSize(.large)
         } else if !isLoading && entries.isEmpty {
             VStack(spacing: Theme.Space.sm) {
-                Image(systemName: unwatchedOnly ? "checkmark.circle" : "film.stack")
+                Image(systemName: filter.watch == .unwatched ? "checkmark.circle" : "film.stack")
                     .font(Theme.Glyph.hero())
                     .foregroundStyle(Theme.Palette.textDisabled)
                 Text(emptyTitle)
                     .font(Theme.Font.sectionHeader)
                     .foregroundStyle(Theme.Palette.textPrimary)
-                if unwatchedOnly || genre != nil || studio != nil || country != nil || season != nil
-                    || !searchTerm.isEmpty {
-                    Button("Clear filters") {
-                        unwatchedOnly = false
-                        genre = nil
-                        studio = nil
-                        country = nil
-                        season = nil
-                        // Was omitted, so the one filter you can empty the grid
-                        // with by accident was the one Clear would not clear.
-                        shelfFilter = ""
-                    }
+                if isFiltered {
+                    Button("Clear Filters", action: clearFilters)
                     .buttonStyle(.plain)
                     .font(Theme.Font.caption)
                     .foregroundStyle(Theme.Palette.accent)
@@ -60,39 +35,15 @@ extension LibraryGridView {
 
     var searchTerm: String { shelfFilter.trimmingCharacters(in: .whitespaces) }
 
-    /// Says which filter emptied the view, rather than implying the library is.
-    ///
-    /// The search term comes first and is checked everywhere, because it is the
-    /// filter most easily emptied by accident and the only one with no visible
-    /// chip to explain itself. It was not consulted at all: typing three letters
-    /// that matched nothing produced "This library is empty", which on a library
-    /// of this size reads as data loss rather than a miss.
-    ///
-    /// Every clause below names *all* the active filters rather than the first
-    /// one found, for the same reason — "Nothing from Bones" while
-    /// unwatched-only is on blames the studio for the wrong thing.
+    /// Says what emptied the view, rather than implying the library is. The
+    /// chips above name the filters; the search term has no chip, so it is
+    /// named here.
     var emptyTitle: String {
-        let term = searchTerm
-        var scope: [String] = []
-        if let studio { scope.append("from \(studio)") }
-        if let country { scope.append("from \(LibraryRepository.countryName(country))") }
-        if let genre { scope.append("in \(genre)") }
-        if let chosen = season.flatMap(AnimeSeason.init(id:)) { scope.append("from \(chosen.title)") }
-
-        if !term.isEmpty {
-            let where_ = scope.isEmpty ? "" : " " + scope.joined(separator: " ")
-            return unwatchedOnly
-                ? "Nothing unwatched matching \u{201C}\(term)\u{201D}\(where_)"
-                : "No matches for \u{201C}\(term)\u{201D}\(where_)"
-        }
-        if !scope.isEmpty {
-            let where_ = scope.joined(separator: " ")
-            return unwatchedOnly
-                ? "Nothing unwatched \(where_)"
-                : "Nothing \(where_)"
-        }
-        if unwatchedOnly { return "You've watched everything here" }
-        return "This library is empty"
+        if !searchTerm.isEmpty { return "No matches for \u{201C}\(searchTerm)\u{201D}" }
+        var others = filter
+        others.watch = nil
+        if filter.watch == .unwatched, others.isEmpty { return "You've watched everything here" }
+        return filter.isEmpty ? "This library is empty" : "Nothing here is all of these"
     }
 }
 

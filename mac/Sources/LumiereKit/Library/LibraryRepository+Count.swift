@@ -19,11 +19,7 @@ public extension LibraryRepository {
         searchTerm: String? = nil,
         genre: String? = nil,
         studio: String? = nil,
-        /// An ISO country code. See `ItemRecord.countries`.
-        country: String? = nil,
-        /// An anime season's id, "2024-4". See `AnimeSeason`.
-        season: String? = nil,
-        unwatchedOnly: Bool = false
+        filter: TitleFilter = .none
     ) async throws -> Int {
         // Counted in SQL, including the unwatched case. This used to fetch up to
         // 5,000 full rows and count them in Swift — every filter change on a large
@@ -77,20 +73,7 @@ public extension LibraryRepository {
                     sql: Self.studioMatchSQL, arguments: [Self.studioPattern(studio)]
                 )
             }
-            if let country {
-                request = request.filter(
-                    sql: Self.countryMatchSQL, arguments: [Self.studioPattern(country)]
-                )
-            }
-            if let season, let chosen = AnimeSeason(id: season) {
-                request = request.filter(sql: chosen.filterSQL, arguments: chosen.arguments)
-            }
-            if unwatchedOnly {
-                request = request.filter(
-                    sql: "NOT EXISTS (SELECT 1 FROM userData WHERE userData.itemId = item.id AND userData.played = 1)"
-                )
-            }
-            return try request.fetchCount(db)
+            return try request.filter(filter).fetchCount(db)
         }
     }
 }

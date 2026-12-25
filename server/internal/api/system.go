@@ -60,7 +60,8 @@ var Build string
 //	20 the storage page (Lumiere/Stats?private=1): sizes, ratings, watched and unwatched
 //	21 music shelves, radio and loudness (Lumiere/Music/Shelf, /Radio, Items/{id}/Loudness)
 //	22 a sign-in renewed (Lumiere/Devices/Renew), every episode with no subtitles queued (Subtitles/Queue/Missing), artists' photos
-const APILevel = 22
+//	23 what titles can be filtered and ordered by (Lumiere/Facts): trending, popular, status, languages
+const APILevel = 23
 
 // Identity is what this server calls itself. Held rather than computed per
 // request because the Id must not change between two requests — see identity.go.

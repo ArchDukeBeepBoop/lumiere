@@ -167,6 +167,7 @@ extension HomeModel {
         libraryCards = cards
         // The pinned collections' rows, refreshed with the cards.
         await PinnedCollectionRows.shared.load(repository: repository)
+        await RoomCollections.shared.load(repository: repository)
         // Not awaited: a request per recent title, and the banner patches
         // itself in when it has an answer.
         let repository = self.repository

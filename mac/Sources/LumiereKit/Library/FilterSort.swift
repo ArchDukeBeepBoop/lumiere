@@ -36,6 +36,11 @@ public struct FilterSort: Equatable, Sendable {
         case .runtime: return "Runtime"
         case .watched: return "Most watched"
         case .latestContent: return "Latest"
+        case .trending: return "Trending"
+        case .popularMonth: return "Popular this month"
+        case .popularYear: return "Popular this year"
+        case .popular: return "Most popular"
+        case .best: return "Best rated"
         }
     }
 
@@ -47,7 +52,7 @@ public struct FilterSort: Equatable, Sendable {
         case .title: return ["SortName"]
         case .dateAdded: return ["DateCreated", "SortName"]
         case .releaseDate, .latestContent: return ["PremiereDate", "SortName"]
-        case .rating: return ["CommunityRating", "SortName"]
+        case .rating, .best, .trending, .popularMonth, .popularYear, .popular: return ["CommunityRating", "SortName"]
         case .runtime: return ["Runtime", "SortName"]
         case .watched: return ["PlayCount", "SortName"]
         }

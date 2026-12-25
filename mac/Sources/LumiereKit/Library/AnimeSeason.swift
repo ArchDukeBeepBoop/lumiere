@@ -1,5 +1,4 @@
 import Foundation
-import GRDB
 
 /// An anime season — "Fall 2024" — as the industry counts them: by the month
 /// a show began. Winter is January to March, spring April to June, summer
@@ -33,50 +32,13 @@ public struct AnimeSeason: Hashable, Sendable, Identifiable, Comparable {
         self.init(year: year, quarter: quarter)
     }
 
-    /// "2024-4", what a filter stores.
+    /// "2024-4".
     public var id: String { "\(year)-\(quarter.rawValue)" }
-
-    public init?(id: String) {
-        let parts = id.split(separator: "-").compactMap { Int($0) }
-        guard parts.count == 2, let quarter = Quarter(rawValue: parts[1]) else { return nil }
-        self.init(year: parts[0], quarter: quarter)
-    }
 
     /// "Fall 2024".
     public var title: String { "\(quarter.name) \(year)" }
 
     public static func < (a: AnimeSeason, b: AnimeSeason) -> Bool {
         (a.year, a.quarter.rawValue) < (b.year, b.quarter.rawValue)
-    }
-
-    /// The season's months, as a clause over `item.releaseDate` (stored as
-    /// "yyyy-MM-dd …", so a string comparison is a date comparison).
-    public var filterSQL: String { "(item.releaseDate >= ? AND item.releaseDate < ?)" }
-
-    public var arguments: StatementArguments {
-        let first = (quarter.rawValue - 1) * 3 + 1
-        let end = quarter == .fall ? String(format: "%04d-01-01", year + 1)
-                                   : String(format: "%04d-%02d-01", year, first + 3)
-        return [String(format: "%04d-%02d-01", year, first), end]
-    }
-}
-
-public extension LibraryRepository {
-    /// The seasons a library's titles began in, newest first — the Season
-    /// filter's choices, so it never offers a season with nothing in it.
-    func animeSeasons(libraryId: String, types: [JellyfinItem.ItemType]) async throws -> [AnimeSeason] {
-        let typeList = types.map { "'\($0.rawValue)'" }.joined(separator: ",")
-        let months: [String] = try await database.writer.read { db in
-            try String.fetchAll(db, sql: """
-                SELECT DISTINCT substr(releaseDate, 1, 7) FROM item
-                WHERE libraryId = ? AND releaseDate IS NOT NULL AND extraType IS NULL
-                \(types.isEmpty ? "" : "AND type IN (\(typeList))")
-                """, arguments: [libraryId])
-        }
-        let seasons = Set(months.compactMap { month -> AnimeSeason? in
-            let parts = month.split(separator: "-").compactMap { Int($0) }
-            return parts.count == 2 ? AnimeSeason(year: parts[0], month: parts[1]) : nil
-        })
-        return seasons.sorted(by: >)
     }
 }

@@ -186,6 +186,7 @@ struct ShellView: View {
                 .navigationDestination(for: LatestRoute.self) { latestPage(for: $0).pushedPage() }
                 .navigationDestination(for: ResumeRoute.self) { resumePage($0).pushedPage() }
                 .navigationDestination(for: NextUpRoute.self) { _ in nextUpPage.pushedPage() }
+                .navigationDestination(for: RoomCollectionsRoute.self) { _ in roomCollectionsPage.pushedPage() }
                 // Cast members push onto the same stack for the same reason
                 // genres do: following a face out of a film and coming back to
                 // it is one history, and the person page is reachable from a

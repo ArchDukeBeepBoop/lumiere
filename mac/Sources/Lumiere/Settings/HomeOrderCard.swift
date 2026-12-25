@@ -17,13 +17,16 @@ struct HomeOrderCard: View {
 
     @AppStorage(HomeOrder.storageKey) private var storedOrder = ""
     @AppStorage(HomeOrder.hiddenKey) private var storedHidden = ""
+    @Environment(AppModel.self) private var app: AppModel?
     /// The row a drag is over, drawn highlighted.
     @State private var dropTarget: String?
 
     private var hidden: Set<String> { HomeOrder.hidden(from: storedHidden) }
 
     private var order: [HomeSection] {
+        // The room's own shelf is listed only in the room.
         HomeOrder.resolve(stored: storedOrder, libraryIds: libraries.map(\.id))
+            .filter { $0 != .roomCollections || app?.isShowingPrivateLibraries == true }
     }
 
     private func name(for libraryId: String) -> String? {

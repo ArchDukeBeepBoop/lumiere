@@ -22,7 +22,7 @@ public enum ProgrammeLabel {
         case .forgotten: return "REDISCOVER"
         case .recentlyAdded, .latest: return "NEW ARRIVALS"
         case .topFilms, .topSeries, .topAnime: return "RANKED"
-        case .pinnedCollections: return "THE COLLECTION"
+        case .pinnedCollections, .roomCollections: return "THE COLLECTION"
         case .spotlight, .quickLinks, .libraries, .genres: return nil
         }
     }

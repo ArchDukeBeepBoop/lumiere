@@ -10,6 +10,8 @@ enum RoomShared {
         FavouriteStudios.shared.clearForRoomChange()
         FavouritePeople.shared.clearForRoomChange()
         PinnedCollectionRows.shared.clearForRoomChange()
+        ComputerModel.shared.clearForRoomChange()
+        RoomCollections.shared.clearForRoomChange()
         ContinueFranchise.shared.clearForRoomChange()
         PlayQueue.shared.clear()
         RemovalCenter.shared.pending = nil

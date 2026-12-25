@@ -241,12 +241,7 @@ struct PosterCard: View {
                 // live there — and the full name is on the item's own page.
                 .lineLimit(titleLines.limit, reservesSpace: titleLines.reservesSpace)
                 .truncationMode(.middle)
-            if let subtitle = subtitleOverride ?? cardSubtitle {
-                Text(subtitle)
-                    .font(isLarge ? Theme.Font.captionLarge : Theme.Font.caption)
-                    .foregroundStyle(Theme.Palette.textMuted)
-                    .lineLimit(1)
-            }
+            CardCaption(text: subtitleOverride ?? cardSubtitle, rating: entry.item.communityRating, isLarge: isLarge)
         }
     }
 }

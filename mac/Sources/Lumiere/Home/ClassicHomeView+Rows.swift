@@ -217,6 +217,9 @@ extension ClassicHomeView {
                 ContinueFranchiseBanner(banner: banner, serverURL: serverURL, pipeline: pipeline)
             }
 
+        case .roomCollections:
+            progressRow("Collections", entries: RoomCollections.shared.entries, action: onSeeAllCollections)
+
         case .pinnedCollections:
             ForEach(PinnedCollectionRows.shared.rows) { row in
                 let shape = shape(for: section)

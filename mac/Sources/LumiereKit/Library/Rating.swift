@@ -1,5 +1,12 @@
 import Foundation
 
+public extension Preference {
+    /// The rating on every poster's caption line. See `Rating`.
+    static let ratingsOnTiles = Key("ratingsOnTiles", default: true)
+    /// The pane beside On This Computer's list. See `ComputerPreview`.
+    static let computerShowsPreview = Key("computerShowsPreview", default: true)
+}
+
 /// How a 0–10 community rating is written, everywhere it is written.
 ///
 /// One figure, no decimal point. `8.6` reads as a measurement — as though the
