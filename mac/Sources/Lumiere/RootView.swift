@@ -44,6 +44,7 @@ struct RootView: View {
         // The grain sits over the page colour and under everything else: this
         // background is layered above the one glassBackground adds below it.
         .background { PaperGrainLayer().ignoresSafeArea() }
+        .background { DamaskLayer().environment(app).ignoresSafeArea() }
         // Paper is opaque stock: no desktop showing through it.
         // Nor Black: glass would put the desktop where the black should be.
         .glassBackground(isGlass && BlackTheme.allowsGlass(theme), opacity: glassOpacity)

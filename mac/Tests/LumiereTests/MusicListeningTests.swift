@@ -21,6 +21,18 @@ func registerMusicListeningTests(_ t: TestRunner) {
             t.expect(MusicPlayRule.counts(heard: 240, duration: 3600), "four minutes of a long one")
             t.expect(!MusicPlayRule.counts(heard: 0, duration: 0), "an unknown length is not a play")
         }
+        // regression: nothing on screen emptied the queue, so the player could not be closed (2026-12-25).
+        t.test("regression: the music player closes from the bar, the full view, the MiniPlayer and the menu") {
+            for file in ["Music/MiniPlayerBar", "Music/FullscreenPlayerView", "Music/MusicMiniPlayer", "Menu/AppCommands"] {
+                t.expect(source("Sources/Lumiere/\(file).swift").contains("app.closeMusic()"), "\(file) cannot close it")
+            }
+            t.expect(source("Sources/Lumiere/Music/MusicMiniPlayerView.swift").contains("action: onEnd"))
+            let model = source("Sources/Lumiere/AppModel+Music.swift")
+            let close = model.components(separatedBy: "func closeMusic()").last?.components(separatedBy: "\n    }").first ?? ""
+            for step in ["isFullscreen = false", "music.clear()", "MusicMiniPlayer.shared.expand()", "removeObject(forKey: Self.queueKey)"] {
+                t.expect(close.contains(step), "closing skips \(step)")
+            }
+        }
         t.test("loud songs come down to the target and quiet ones are left alone") {
             t.expect(abs(Loudness.gain(lufs: -8) - 0.501) < 0.01)
             t.expectEqual(Loudness.gain(lufs: -20), 1)

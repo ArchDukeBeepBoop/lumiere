@@ -9,6 +9,7 @@ struct MusicMiniPlayerView: View {
     let pipeline: ImagePipeline
     let serverURL: URL
     let onExpand: () -> Void
+    let onEnd: () -> Void
     let onFloatChange: (Bool) -> Void
     /// The window grows to hold Up Next and gives the height back after — the
     /// artwork keeps its size. Squeezed into the same square, the list shrank
@@ -66,6 +67,7 @@ struct MusicMiniPlayerView: View {
                     icon("list.bullet", help: showsQueue ? "Hide Up Next" : "Up Next") {
                         showsQueue.toggle()
                     }
+                    icon("xmark", help: "Close the music player", action: onEnd)
                 }
                 Spacer()
                 if let entry = music.current {

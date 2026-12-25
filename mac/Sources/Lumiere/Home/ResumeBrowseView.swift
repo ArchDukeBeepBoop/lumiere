@@ -36,6 +36,9 @@ struct ResumeBrowseView: View {
     @Environment(AppModel.self) private var app: AppModel?
     @State private var entries: [LibraryEntry] = []
     @State private var isLoading = true
+    /// The library picked in the header; this visit's only.
+    @State private var library: String?
+    @AppStorage(Preference.seeAllStillWidth.name) private var cardWidth = Preference.seeAllStillWidth.defaultValue
     @State private var entryActions = EntryActionState()
     /// The sidebar's library order, so the blocks agree with it.
     @State private var libraryOrder: [(id: String, name: String)] = []
@@ -50,13 +53,7 @@ struct ResumeBrowseView: View {
     /// everything at once.
     static let limit = 500
 
-    private var columns: [GridItem] {
-        [GridItem(
-            .adaptive(minimum: Theme.Art.continueCardWidth),
-            spacing: Theme.Space.tileGap,
-            alignment: .top
-        )]
-    }
+    private var columns: [GridItem] { SeeAllCard.columns(cardWidth) }
 
     /// One block per library, in the sidebar's order. See `LibraryGrouping`.
     ///
@@ -65,9 +62,11 @@ struct ResumeBrowseView: View {
     /// across five libraries — an anime episode, a film and a home video in one
     /// undivided grid, with nothing saying which is which. The same reasoning as
     /// Favourites and the genre pages, which already group.
-    private var sections: [LibraryGrouping.Section] {
+    private var allSections: [LibraryGrouping.Section] {
         LibraryGrouping.sections(entries: entries, order: libraryOrder)
     }
+
+    private var sections: [LibraryGrouping.Section] { LibraryGrouping.showing(library, of: allSections) }
 
     private var actionContext: EntryActionContext {
         EntryActionContext(app: app, repository: repository, refreshRow: refreshRow)
@@ -76,10 +75,8 @@ struct ResumeBrowseView: View {
     var body: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: Theme.Space.lg) {
-                ShelfTitleCard(
-                    title: pageTitle,
-                    subtitle: entries.isEmpty ? nil : countText
-                )
+                SeeAllHeader(title: pageTitle, subtitle: entries.isEmpty ? nil : countText,
+                             sections: allSections, library: $library, card: .still)
                 if shelf == .continueWatching {
                     // The whole history, its own page since 2026-12-21. See `HistoryView`.
                     NavigationLink(value: HistoryRoute()) {
@@ -97,7 +94,7 @@ struct ResumeBrowseView: View {
                     ForEach(sections) { section in
                         // Only when there is more than one: a heading over the single
                         // group it describes is a label saying what you can see.
-                        if sections.count > 1 {
+                        if allSections.count > 1 {
                             ShelfTitleCard(
                                 title: section.name,
                                 subtitle: "\(section.entries.count) \(noun)"
@@ -132,7 +129,7 @@ struct ResumeBrowseView: View {
                 NavigationLink(value: DetailRoute.forEntry(entry)) {
                     WideCard(
                         entry: entry, serverURL: serverURL, pipeline: pipeline,
-                        width: Theme.Art.continueCardWidth,
+                        width: CGFloat(cardWidth),
                         // The show's art, as on the shelf, so a season's worth of
                         // episodes does not read as a wall of unrelated frame grabs.
                         preferSeriesThumb: true,

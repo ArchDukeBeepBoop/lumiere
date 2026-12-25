@@ -23,6 +23,9 @@ struct NextUpBrowseView: View {
     @Environment(AppModel.self) private var app: AppModel?
     @State private var entries: [LibraryEntry] = []
     @State private var isLoading = true
+    /// The library picked in the header; this visit's only.
+    @State private var library: String?
+    @AppStorage(Preference.seeAllPosterWidth.name) private var cardWidth = Preference.seeAllPosterWidth.defaultValue
     @State private var entryActions = EntryActionState()
     /// The sidebar's library order, so the blocks agree with it.
     @State private var libraryOrder: [(id: String, name: String)] = []
@@ -40,18 +43,14 @@ struct NextUpBrowseView: View {
     /// having nothing to watch.
     private static let timeout: TimeInterval = 10
 
-    private var columns: [GridItem] {
-        [GridItem(
-            .adaptive(minimum: Theme.Art.shelfPosterWidth),
-            spacing: Theme.Space.tileGap,
-            alignment: .top
-        )]
-    }
+    private var columns: [GridItem] { SeeAllCard.columns(cardWidth) }
 
     /// One block per library, in the sidebar's order. See `LibraryGrouping`.
-    private var sections: [LibraryGrouping.Section] {
+    private var allSections: [LibraryGrouping.Section] {
         LibraryGrouping.sections(entries: entries, order: libraryOrder)
     }
+
+    private var sections: [LibraryGrouping.Section] { LibraryGrouping.showing(library, of: allSections) }
 
     private var actionContext: EntryActionContext {
         EntryActionContext(app: app, repository: repository, refreshRow: refreshRow)
@@ -60,10 +59,8 @@ struct NextUpBrowseView: View {
     var body: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: Theme.Space.lg) {
-                ShelfTitleCard(
-                    title: "Next Up",
-                    subtitle: entries.isEmpty ? nil : countText
-                )
+                SeeAllHeader(title: "Next Up", subtitle: entries.isEmpty ? nil : countText,
+                             sections: allSections, library: $library, card: .poster)
 
                 if entries.isEmpty, !isLoading {
                     empty
@@ -71,7 +68,7 @@ struct NextUpBrowseView: View {
                     ForEach(sections) { section in
                         // Only when there is more than one: a heading over the single
                         // group it describes is a label saying what you can see.
-                        if sections.count > 1 {
+                        if allSections.count > 1 {
                             ShelfTitleCard(
                                 title: section.name,
                                 subtitle: "\(section.entries.count) waiting"
@@ -106,7 +103,7 @@ struct NextUpBrowseView: View {
                 NavigationLink(value: DetailRoute.forEntry(entry)) {
                     PosterCard(
                         entry: entry, serverURL: serverURL, pipeline: pipeline,
-                        width: Theme.Art.shelfPosterWidth,
+                        width: CGFloat(cardWidth),
                         metadata: entryActions.actions(for: entry, in: actionContext)
                     )
                 }

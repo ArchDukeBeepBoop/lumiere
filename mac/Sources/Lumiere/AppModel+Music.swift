@@ -101,6 +101,15 @@ extension AppModel {
         }
     }
 
+    /// Closes the player wherever it is showing: the song stops, the queue
+    /// empties, and the next launch does not bring it back.
+    func closeMusic() {
+        music.isFullscreen = false
+        music.clear()
+        MusicMiniPlayer.shared.expand()
+        UserDefaults.standard.removeObject(forKey: Self.queueKey)
+    }
+
     /// Music started in the room ends with it, before Control Center may name
     /// things again. Told by what was queued on the way in: songs are never
     /// synced, so none of them knows its own library.

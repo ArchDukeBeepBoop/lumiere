@@ -22,7 +22,8 @@ import (
 //	8  absolute numbers the import misread (absolute.go); a Season folder's
 //	   strays named for an earlier season (followfolders.go)
 //	9  shows joined by the start of a folder's name (splitnames.go)
-const RepairVersion = 9
+//	10 videos taken out of shows made from their folder (foldershows.go)
+const RepairVersion = 10
 
 const metaRepairVersion = "repair_version"
 

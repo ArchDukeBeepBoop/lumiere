@@ -44,6 +44,7 @@ struct AppCommands: Commands {
         CommandGroup(after: .windowArrangement) {
             Button("Switch to MiniPlayer") { MusicMiniPlayer.shared.toggle(app: app) }
                 .keyboardShortcut("m", modifiers: [.command, .option])
+            Button("Close Music Player") { app.closeMusic() }
         }
 
         // The quick hide: stop, leave the private room, go Home. For someone

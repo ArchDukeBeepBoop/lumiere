@@ -78,17 +78,11 @@ extension ClassicHomeView {
     func progressRow(
         _ title: String, entries: [LibraryEntry], action: (() -> Void)? = nil, shape: ShelfShape = .poster
     ) -> some View {
-        Shelf(
-            title: title, subtitle: serverName, action: action,
-            itemCount: entries.count, itemWidth: ShapedShelfCards.width(shape)
-        ) {
-            ShapedShelfCards(entries: entries, shape: shape, serverURL: serverURL, pipeline: pipeline,
-                             metadata: { shelfActions(for: $0) })
-        }
+        shapedShelf(title, subtitle: serverName, entries: entries, action: action, shape: shape)
     }
 
     func shape(for section: HomeSection) -> ShelfShape {
-        HomeShelfShapes.shape(for: section, in: sections, varied: variedShelves)
+        model.shelfShape(for: section, in: sections, varied: variedShelves)
     }
 
     var nextUpRow: some View {
@@ -222,11 +216,7 @@ extension ClassicHomeView {
 
         case .pinnedCollections:
             ForEach(PinnedCollectionRows.shared.rows) { row in
-                let shape = shape(for: section)
-                Shelf(title: row.name, itemCount: row.entries.count, itemWidth: ShapedShelfCards.width(shape)) {
-                    ShapedShelfCards(entries: row.entries, shape: shape, serverURL: serverURL, pipeline: pipeline,
-                                     metadata: { shelfActions(for: $0) })
-                }
+                shapedShelf(row.name, entries: row.entries, shape: shape(for: section))
             }
 
         case .latest(let libraryId):
@@ -245,15 +235,18 @@ extension ClassicHomeView {
     /// button for something already on screen and lost the shelf's own ordering.
     /// See `LatestBrowseView`.
     func latestRow(_ library: LibraryRecord, entries: [LibraryEntry], shape: ShelfShape = .poster) -> some View {
-        Shelf(
-            title: "Latest \(library.name)",
-            subtitle: serverName, note: model.note(for: .latest(libraryId: library.id)),
-            action: { onSeeAllLatest(library) },
-            itemCount: entries.count,
-            itemWidth: ShapedShelfCards.width(shape)
-        ) {
-            ShapedShelfCards(entries: entries, shape: shape, serverURL: serverURL, pipeline: pipeline,
-                             metadata: { shelfActions(for: $0) })
-        }
+        shapedShelf("Latest \(library.name)", subtitle: serverName, note: model.note(for: .latest(libraryId: library.id)),
+                    entries: entries, action: { onSeeAllLatest(library) }, shape: shape)
+    }
+
+    private func shapedShelf(
+        _ title: String, subtitle: String? = nil, note: String? = nil, entries: [LibraryEntry],
+        action: (() -> Void)? = nil, shape: ShelfShape
+    ) -> some View {
+        ShapedShelf(
+            title: title, subtitle: subtitle, note: note, action: action, entries: entries, shape: shape,
+            repository: model.repository, serverURL: serverURL, pipeline: pipeline,
+            onPlay: { app?.nowPlayingItemId = $0 }, metadata: { shelfActions(for: $0) }
+        )
     }
 }

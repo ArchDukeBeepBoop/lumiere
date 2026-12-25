@@ -37,6 +37,18 @@ struct RoomCollectionsView: View {
     @Environment(AppModel.self) private var app: AppModel?
     @State private var entries: [LibraryEntry] = []
     @State private var entryActions = EntryActionState()
+    /// The library picked in the header; this visit's only.
+    @State private var library: String?
+    @AppStorage(Preference.seeAllPosterWidth.name) private var cardWidth = Preference.seeAllPosterWidth.defaultValue
+
+    private var sections: [LibraryGrouping.Section] {
+        LibraryGrouping.sections(entries: entries, order: (app?.visibleLibraries ?? []).map { ($0.id, $0.name) })
+    }
+    /// One run by name, whichever libraries they are from.
+    private var shown: [LibraryEntry] {
+        let ids = Set(LibraryGrouping.showing(library, of: sections).flatMap(\.entries).map(\.id))
+        return entries.filter { ids.contains($0.id) }
+    }
 
     private var context: EntryActionContext {
         EntryActionContext(app: app, repository: repository, refreshRow: { _ in await load() })
@@ -45,15 +57,16 @@ struct RoomCollectionsView: View {
     var body: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: Theme.Space.lg) {
-                ShelfTitleCard(title: "Collections", subtitle: entries.isEmpty ? nil : "\(entries.count) collections")
+                SeeAllHeader(title: "Collections", subtitle: entries.isEmpty ? nil : "\(entries.count) collections",
+                             sections: sections, library: $library, card: .poster)
                 LazyVGrid(
-                    columns: [GridItem(.adaptive(minimum: Theme.Art.shelfPosterWidth), spacing: Theme.Space.tileGap, alignment: .top)],
+                    columns: SeeAllCard.columns(cardWidth),
                     spacing: Theme.Space.xl
                 ) {
-                    ForEach(entries) { entry in
+                    ForEach(shown) { entry in
                         NavigationLink(value: DetailRoute.forEntry(entry)) {
                             PosterCard(entry: entry, serverURL: serverURL, pipeline: pipeline,
-                                       width: Theme.Art.shelfPosterWidth,
+                                       width: CGFloat(cardWidth),
                                        metadata: entryActions.actions(for: entry, in: context))
                         }
                         .buttonStyle(.plain)

@@ -97,7 +97,7 @@ struct HeroBackdrop: View {
                 // works: the title block has to be read against it, not through it.
                 .overlay { BackdropTextWash() }
 
-                details
+                details(compact: geometry.size.height < HeroSize.compactBelow)
             }
             .onHover { isHoveringPicture = $0 }
         }
@@ -110,10 +110,10 @@ struct HeroBackdrop: View {
     /// start immediately under it, so that is the join a reader's eye follows. The
     /// sides and top get a much shorter fade — enough to soften the cut against the
     /// window, not enough to eat into the composition.
-    private var details: some View {
+    private func details(compact: Bool) -> some View {
         VStack(alignment: .leading, spacing: Theme.Space.md) {
             if Preference.programmeLabels.value { ProgrammeEyebrow(text: ProgrammeLabel.tonight, onArtwork: true) }
-            title
+            title(compact: compact)
             metadataLine
 
             if !badges.isEmpty {
@@ -129,7 +129,7 @@ struct HeroBackdrop: View {
             // different kinds of sentence — running them together as one grey
             // paragraph is how the reason stops being read.
             // In the curator's voice (IDENTITY.md §4): a sentence, not a badge.
-            if let reason {
+            if let reason, !compact {
                 Text(reason.hasSuffix(".") ? reason : reason + ".")
                     .font(Theme.Font.voiceHero)
                     .lineLimit(1)
@@ -148,7 +148,7 @@ struct HeroBackdrop: View {
                     // there. White at 78% with a shadow reads on any still.
                     .foregroundStyle(Theme.Palette.onArtworkTextMuted)
                     .shadow(color: .black.opacity(0.55), radius: 4, y: 1)
-                    .lineLimit(3)
+                    .lineLimit(compact ? 1 : 3)
                     .frame(maxWidth: 620, alignment: .leading)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -161,11 +161,11 @@ struct HeroBackdrop: View {
         // old value: that gap is about the backdrop the block sits on rather than
         // about the page's left edge.
         .padding(.horizontal, Theme.Space.shelfInset)
-        .padding(.vertical, Theme.Space.xxl)
+        .padding(.vertical, compact ? Theme.Space.lg : Theme.Space.xxl)
     }
 
     @ViewBuilder
-    private var title: some View {
+    private func title(compact: Bool) -> some View {
         // A logo, when the server has one, is what makes this look like a film
         // rather than a database row.
         if let logo = ImageRequest.logo(
@@ -175,7 +175,7 @@ struct HeroBackdrop: View {
             RemoteImage(request: logo, pipeline: pipeline, contentMode: .fit)
                 .frame(
                     maxWidth: Theme.Art.heroLogoWidth,
-                    maxHeight: Theme.Art.heroLogoHeight,
+                    maxHeight: Theme.Art.heroLogoHeight * (compact ? 0.65 : 1),
                     alignment: .leading
                 )
         } else {
@@ -193,7 +193,7 @@ struct HeroBackdrop: View {
                 // enough to cross several parts of a frame at once, so it meets
                 // more variety of brightness than anything else here.
                 .shadow(color: .black.opacity(0.6), radius: 8, y: 2)
-                .lineLimit(2)
+                .lineLimit(compact ? 1 : 2)
         }
     }
 

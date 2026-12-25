@@ -1,3 +1,4 @@
+import LumiereKit
 import SwiftUI
 
 /// The hover gesture and the motion around it.
@@ -72,6 +73,13 @@ public extension Theme {
         /// How much of the poster's colour goes into the stock.
         public static let ticketTint: Double = 0.24
 
+        /// A contact sheet's cover, and the frames beside it: two to its height.
+        /// See `ContactCard`.
+        public static let contactCoverHeight: CGFloat = 240
+        public static let contactFrameHeight: CGFloat = 116
+        /// A loose video on the private room's shelves, two rows deep.
+        public static let roomFrameWidth: CGFloat = 264
+
         /// A genre card. 16:9 and narrower than a continue card, so a genre row
         /// reads as navigation rather than as a second continue-watching shelf.
         public static let genreCardWidth: CGFloat = 300
@@ -120,4 +128,13 @@ public extension Theme {
         /// One position marker in the hero's rotation.
         public static let heroPageDot: CGFloat = 6
     }
+}
+
+extension Theme.Palette {
+    /// The private room's damask. See-through, so it stays one tone above
+    /// whichever page colour is under it.
+    static let damaskThread = Color(nsColor: NSColor(name: nil) { appearance in
+        appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua && !PaperTheme.isOn
+            ? NSColor(hex: 0x8A52A5, alpha: 0.17) : NSColor(hex: 0x5A2A6E, alpha: 0.07)
+    })
 }

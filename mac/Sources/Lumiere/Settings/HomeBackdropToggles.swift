@@ -4,6 +4,7 @@ import LumiereKit
 /// The big artwork across the top of Home — one switch for the library, one
 /// for the private room.
 struct HomeBackdropToggles: View {
+    @Environment(AppModel.self) private var app: AppModel?
     @AppStorage(Preference.homeShowsBackdrop.name) private var home = Preference.homeShowsBackdrop.defaultValue
     @AppStorage(Preference.homeFollowsHover.name) private var followsHover = Preference.homeFollowsHover.defaultValue
     @AppStorage(Preference.homeVariedShelves.name) private var varied = Preference.homeVariedShelves.defaultValue
@@ -20,8 +21,11 @@ struct HomeBackdropToggles: View {
             .foregroundStyle(Theme.Palette.textMuted)
             .fixedSize(horizontal: false, vertical: true)
         Toggle("Change Home's background to the title pointed at", isOn: $followsHover)
-        Toggle("Tickets on some shelves", isOn: $varied)
-        Text("Every other shelf shows its titles as cinema tickets: the poster, the facts and a few lines of the story. Off, every shelf is posters.")
+        let inRoom = app?.isShowingPrivateLibraries == true
+        Toggle(inRoom ? "Contact sheets on some shelves" : "Tickets on some shelves", isOn: $varied)
+        Text(inRoom
+            ? "Shows appear as their cover beside their episodes; click a frame to play it. Loose videos appear as two rows of frames. Off, every shelf is posters."
+            : "Every other shelf shows its titles as cinema tickets: the poster, the facts and a few lines of the story. Off, every shelf is posters.")
             .font(Theme.Font.caption)
             .foregroundStyle(Theme.Palette.textMuted)
             .fixedSize(horizontal: false, vertical: true)

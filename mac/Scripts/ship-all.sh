@@ -51,6 +51,12 @@ echo "==> Building Lumiere and the server (the server keeps running)"
 # Never over something being watched. A busy Lumiere is playing, syncing or
 # prefetching; quitting it for an install once stopped a film mid-scene.
 if [ "$FORCE" = 0 ] && PID=$(pgrep -x Lumiere); then
+    # Music takes next to no processor, so sound is asked about on its own.
+    if pmset -g assertions | grep -E "Created for PID: $PID\.|pid $PID\(" > /dev/null; then
+        echo "==> Holding: Lumiere is playing something."
+        echo "    Everything is checked; run again when it has stopped, or with --force."
+        exit 2
+    fi
     CPU=$(ps -o %cpu= -p "$PID" | tr -d ' ' | cut -d. -f1)
     if [ "${CPU:-0}" -gt 10 ]; then
         echo "==> Holding: Lumiere is busy (${CPU}% CPU — playing or syncing)."

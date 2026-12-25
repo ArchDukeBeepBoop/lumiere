@@ -189,7 +189,7 @@ func returnToFolders(db *sql.DB, log *slog.Logger) (int, error) {
 // their names, and returns how much changed.
 func untangleShows(db *sql.DB, log *slog.Logger) (int, error) {
 	total := 0
-	for _, step := range []func(*sql.DB, *slog.Logger) (int, error){splitYearFolders, splitNamedOnFolders, returnToFolders} {
+	for _, step := range []func(*sql.DB, *slog.Logger) (int, error){unfoldFolderShows, splitYearFolders, splitNamedOnFolders, returnToFolders} {
 		n, err := step(db, log)
 		total += n
 		if err != nil {

@@ -49,8 +49,8 @@ func registerHomeShelfShapeTests(_ t: TestRunner) {
             t.expect(ticket.contains("MetadataContextMenu(actions: metadata)"))
         }
         t.test("both layouts draw their shelves through the one shaped row") {
-            t.expect(source("Sources/Lumiere/Home/HeroHomeView+Rows.swift").contains("ShapedShelfCards("))
-            t.expect(source("Sources/Lumiere/Home/ClassicHomeView+Rows.swift").contains("ShapedShelfCards("))
+            t.expect(source("Sources/Lumiere/Home/HeroHomeView+Rows.swift").contains("ShapedShelf("))
+            t.expect(source("Sources/Lumiere/Home/ClassicHomeView+Rows.swift").contains("ShapedShelf("))
             t.expect(source("Sources/Lumiere/Home/ShapedShelfCards.swift").contains("metadata: metadata(entry)"))
         }
     }

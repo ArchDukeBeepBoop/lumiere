@@ -207,6 +207,10 @@ func RelinkSeasonExtras(db *sql.DB, roots []Root, log *slog.Logger) (int, error)
 		if layout.Kind != KindEpisode {
 			continue
 		}
+		// A clip in a folder of videos stays one. See foldershows.go.
+		if among, err := amongLooseVideos(db, root.LibraryID, f.path); err != nil || among {
+			continue
+		}
 		extra := ExtraType(root.Path, f.path)
 		if extra == "" && f.extra != "" {
 			// Jellyfin's numeric codes — "0" is Clip — become the word.

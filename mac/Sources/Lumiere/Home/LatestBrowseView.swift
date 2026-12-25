@@ -36,33 +36,45 @@ struct LatestBrowseView: View {
     /// What a shelf's See All promises.
     static let limit = 50
 
-    private var columns: [GridItem] {
-        [GridItem(
-            .adaptive(minimum: Theme.Art.shelfPosterWidth),
-            spacing: Theme.Space.tileGap,
-            alignment: .top
-        )]
+    /// The library on show; nil is every one the room shows. Starts at the shelf's own.
+    @State private var library: String?
+    @State private var loadNumber = 0
+    @AppStorage(Preference.seeAllPosterWidth.name) private var posterWidth = Preference.seeAllPosterWidth.defaultValue
+    @AppStorage(Preference.seeAllFrameWidth.name) private var frameWidth = Preference.seeAllFrameWidth.defaultValue
+    @AppStorage(Preference.homeVariedShelves.name) private var variedShelves = Preference.homeVariedShelves.defaultValue
+
+    init(libraryId: String, libraryName: String, repository: LibraryRepository, pipeline: ImagePipeline, serverURL: URL) {
+        self.libraryId = libraryId
+        self.libraryName = libraryName
+        self.repository = repository
+        self.pipeline = pipeline
+        self.serverURL = serverURL
+        _library = State(initialValue: libraryId)
     }
+
+    /// Loose videos keep the shape they had on the room's shelf. See `ShapedShelf`.
+    private var card: SeeAllCard {
+        app?.isShowingPrivateLibraries == true && variedShelves && ContactSheet.isMostlyVideos(entries) ? .frame : .poster
+    }
+
+    private var name: String? {
+        guard let library else { return nil }
+        return app?.visibleLibraries.first { $0.id == library }?.name ?? libraryName
+    }
+    private var title: String { name.map { "Latest \($0)" } ?? "Latest in Every Library" }
 
     var body: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: Theme.Space.lg) {
-                ShelfTitleCard(
-                    title: "Latest \(libraryName)",
-                    subtitle: entries.isEmpty ? nil : "\(entries.count) most recent"
-                )
+                header
 
                 if entries.isEmpty, !isLoading {
                     empty
                 } else {
-                    LazyVGrid(columns: columns, spacing: Theme.Space.xl) {
+                    LazyVGrid(columns: SeeAllCard.columns(card == .frame ? frameWidth : posterWidth), spacing: Theme.Space.xl) {
                         ForEach(entries) { entry in
                             NavigationLink(value: DetailRoute.forEntry(entry)) {
-                                PosterCard(
-                                    entry: entry, serverURL: serverURL,
-                                    pipeline: pipeline, width: Theme.Art.shelfPosterWidth,
-                                    metadata: entryActions.actions(for: entry, in: actionContext)
-                                )
+                                tile(entry)
                             }
                             .buttonStyle(.plain)
                         }
@@ -73,9 +85,10 @@ struct LatestBrowseView: View {
             .padding(.vertical, Theme.Space.xl)
         }
         .polishedScrolling()
-        .discreetNavigationTitle("Latest \(libraryName)")
+        .discreetNavigationTitle(title)
         .entryActions(entryActions, in: actionContext)
-        .task { await load() }
+        .task { if entries.isEmpty { await load() } }
+        .onChange(of: library) { entries = []; Task { await load() } }
         // Only a row we already show. Watch state does not decide what belongs
         // here — the date added does — so an unknown id is not this page's
         // business, and reloading for one would cost the reader their place in a
@@ -89,7 +102,43 @@ struct LatestBrowseView: View {
         }
     }
 
-/// The shared right-click menu. See `EntryActionState`.
+    private var header: some View {
+        HStack(alignment: .lastTextBaseline, spacing: Theme.Space.md) {
+            ShelfTitleCard(title: title, subtitle: entries.isEmpty ? nil : "\(entries.count) most recent")
+            Spacer(minLength: 0)
+            // Music has its own pages, and no Latest one.
+            if let libraries = app?.visibleLibraries.filter({ $0.collectionType != "music" }), libraries.count > 1 {
+                Picker("Library", selection: $library) {
+                    Text("All libraries").tag(String?.none)
+                    Divider()
+                    ForEach(libraries, id: \.id) { Text($0.name).tag(String?.some($0.id)) }
+                }
+                .labelsHidden()
+                .fixedSize()
+            }
+            SeeAllSizeSlider(card: card)
+                // A new kind of card is a new slider, reading its own size.
+                .id(card)
+                .padding(.trailing, Theme.Space.shelfInset)
+        }
+    }
+
+    @ViewBuilder
+    private func tile(_ entry: LibraryEntry) -> some View {
+        let metadata = entryActions.actions(for: entry, in: actionContext)
+        if card == .frame {
+            WideCard(entry: entry, serverURL: serverURL, pipeline: pipeline, width: CGFloat(frameWidth),
+                     titleOverride: FolderTitle.title(for: entry, style: titleStyle, folderLibraryIds: folderLibraryIds),
+                     metadata: metadata, onPlay: { app?.nowPlayingItemId = entry.id })
+        } else {
+            PosterCard(entry: entry, serverURL: serverURL, pipeline: pipeline, width: CGFloat(posterWidth),
+                       metadata: metadata)
+        }
+    }
+
+    @AppStorage("titleStyle") private var titleStyle: TitleStyle = .metadataTitle
+    @Environment(\.folderLibraryIds) private var folderLibraryIds
+    /// The shared right-click menu. See `EntryActionState`.
     @State private var entryActions = EntryActionState()
 
     private var actionContext: EntryActionContext {
@@ -106,22 +155,25 @@ struct LatestBrowseView: View {
 
     private var empty: some View {
         // The shared empty state, so every empty page reads the same.
-        EmptyStateView(reason: .empty(icon: "clock", title: "Nothing added to \(libraryName) yet",
+        EmptyStateView(reason: .empty(icon: "clock", title: "Nothing added to \(name ?? "your libraries") yet",
                                       detail: "New films and episodes appear here as the server finds them."))
             .padding(.vertical, Theme.Space.xxxl)
     }
 
+    /// Numbered, so a slow answer for the library just left never lands on this one.
     private func load() async {
-        guard entries.isEmpty else { return }
+        loadNumber += 1
+        let mine = loadNumber
         isLoading = true
-        defer { isLoading = false }
-        // The shelf's own loader, asked for more. Same types, same ranking, same
-        // folding of a season's worth of episodes into one tile — so this is
-        // literally the shelf continued rather than a second idea of "latest".
-        entries = await HomeModel.latestTiles(
-            repository: repository, libraryId: libraryId,
+        // The shelf's own loader, asked for more, so this is the shelf continued.
+        let fresh = await HomeModel.latestTiles(
+            repository: repository, libraryId: library,
             hidden: (try? await repository.hiddenShelfIds()) ?? [],
             target: Self.limit
         )
+        guard mine == loadNumber else { return }
+        isLoading = false
+        // The loader gives nothing for a failed read too, so nothing replaces nothing only.
+        if !fresh.isEmpty { entries = fresh }
     }
 }

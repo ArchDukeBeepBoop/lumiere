@@ -17,7 +17,7 @@ public enum RoomPreferences {
     public static let keys: [String] = [
         // Preference.*
         "allowsRemoval", "animeDefaultsToJapanese", "autoSkipsIntros", "changeCheckSeconds",
-        "collectionDefaultOrder", "filterPageSort", "librarySorts", "ratingsOnTiles", "computerShowsPreview", "computerPlace", "personPageSort", "storageBoard", "historyFilter", "favouritesSort", "continuesAcrossSeasons", "creditsWindowMinutes",
+        "seeAllPosterWidth", "seeAllStillWidth", "seeAllFrameWidth", "collectionDefaultOrder", "filterPageSort", "librarySorts", "ratingsOnTiles", "computerShowsPreview", "computerPlace", "personPageSort", "storageBoard", "historyFilter", "favouritesSort", "continuesAcrossSeasons", "creditsWindowMinutes",
         "episodesFollowFilename", "explainsSpotlight", "followsLinkedChapters", "framesEpisodes",
         "hidesSingleFilmCollections", "homeFollowsHover", "homeVariedShelves", "curatorNotes", "programmeLabels", "houseLights", "homeShowsAllShelves", "homeShowsBackdrop",
         "includesSpecialsInOrder", "latestIncludesVideos", "leadsWithProgress", "mergesUpNext",
@@ -49,7 +49,7 @@ public enum RoomPreferences {
     public static let sharedKeys: [String] = [
         // What defines the room itself: its lock, its look, what it blocks.
         "roomRequiresUnlock", "roomLockMinutes", "roomClosesOnLock", "roomLeavesNoPictures", "roomStaleDays", "roomUsesOwnTheme", "roomThemeWarm", "roomDimsCovers", "roomBlocksCapture",
-        "roomBlursCovers", "roomAmbientGlow", "roomLook", "roomHidesTitles", "roomGlobalHideKey", "roomMasksNowPlaying", "looksUpPrivateLibraries", "widgetShowsResume",
+        "roomBlursCovers", "roomAmbientGlow", "roomDamask", "roomBackdropPercent", "roomLook", "roomHidesTitles", "roomGlobalHideKey", "roomMasksNowPlaying", "looksUpPrivateLibraries", "widgetShowsResume",
         // The app's appearance and theme, which the room draws its own over.
         "appearance", PaperTheme.storageKey, "paperGrain", "paperRules",
         // Read at launch, which is always outside the room.

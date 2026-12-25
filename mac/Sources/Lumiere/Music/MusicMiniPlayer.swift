@@ -27,6 +27,7 @@ final class MusicMiniPlayer {
         let view = MusicMiniPlayerView(
             music: app.music, pipeline: pipeline, serverURL: serverURL,
             onExpand: { [weak self] in self?.expand() },
+            onEnd: { app.closeMusic() },
             onFloatChange: { [weak self] floats in self?.window?.level = floats ? .floating : .normal },
             onQueueToggle: { [weak self] shows, height in self?.grow(shows ? height : -height) }
         )

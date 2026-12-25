@@ -86,6 +86,8 @@ enum SettingsDefaults {
         Preference.roomDimsCovers.name: Preference.roomDimsCovers.defaultValue,
         Preference.roomBlocksCapture.name: Preference.roomBlocksCapture.defaultValue,
         Preference.roomBlursCovers.name: Preference.roomBlursCovers.defaultValue,
+        Preference.roomBackdropPercent.name: Preference.roomBackdropPercent.defaultValue,
+        Preference.roomDamask.name: Preference.roomDamask.defaultValue,
         Preference.roomAmbientGlow.name: Preference.roomAmbientGlow.defaultValue,
         Preference.roomLook.name: Preference.roomLook.defaultValue,
         Preference.roomHidesTitles.name: Preference.roomHidesTitles.defaultValue,

@@ -35,6 +35,7 @@ struct GenreBrowseView: View {
     /// back to "Action" a week later filtered to a library you have forgotten
     /// choosing reads as a genre that has lost most of its titles.
     @State private var shelfFilter: String?
+    @AppStorage(Preference.seeAllPosterWidth.name) private var cardWidth = Preference.seeAllPosterWidth.defaultValue
     @State private var entries: [LibraryEntry] = []
     @State private var total = 0
     @State private var isLoading = true
@@ -51,13 +52,7 @@ struct GenreBrowseView: View {
     /// genre can be most of a large library, so this must never be "fetch it all".
     private let pageSize = 60
 
-    private var columns: [GridItem] {
-        [GridItem(
-            .adaptive(minimum: Theme.Art.shelfPosterWidth),
-            spacing: Theme.Space.tileGap,
-            alignment: .top
-        )]
-    }
+    private var columns: [GridItem] { SeeAllCard.columns(cardWidth) }
 
     var body: some View {
         ScrollView {
@@ -72,7 +67,7 @@ struct GenreBrowseView: View {
                     // video beside each other and nothing saying so. See
                     // `LibraryGrouping`.
                     ForEach(sections) { section in
-                        if sections.count > 1 {
+                        if allSections.count > 1 {
                             ShelfTitleCard(
                                 title: section.name,
                                 subtitle: "\(section.entries.count) in \(genre)"
@@ -85,7 +80,7 @@ struct GenreBrowseView: View {
                                         entry: entry,
                                         serverURL: serverURL,
                                         pipeline: pipeline,
-                                        width: Theme.Art.shelfPosterWidth,
+                                        width: CGFloat(cardWidth),
                                         metadata: entryActions.actions(
                                             for: entry, in: actionContext
                                         )
@@ -134,8 +129,7 @@ struct GenreBrowseView: View {
 
     /// What is on screen: one shelf, or all of them.
     private var sections: [LibraryGrouping.Section] {
-        guard let shelfFilter else { return allSections }
-        return allSections.filter { $0.id == shelfFilter }
+        LibraryGrouping.showing(shelfFilter, of: allSections)
     }
 
     private var header: some View {
@@ -146,7 +140,9 @@ struct GenreBrowseView: View {
             FilterSortControl(stored: $storedSort, fallback: .genreDefault) { _ in
                 Task { await resort() }
             }
-            shelfPicker
+            SeeAllLibraryPicker(sections: allSections, library: $shelfFilter)
+            SeeAllSizeSlider(card: .poster)
+                .padding(.trailing, Theme.Space.shelfInset)
         }
     }
 
@@ -159,32 +155,6 @@ struct GenreBrowseView: View {
             return "\(shown) of \(total) titles"
         }
         return "\(total) titles"
-    }
-
-    /// Picks one shelf out of the several a genre gathers from.
-    ///
-    /// A genre crosses every library — "Action" reaches films, anime and home video
-    /// at once — and the headings say which is which but do not help you get to one:
-    /// the anime block can be four hundred posters below the films. This narrows the
-    /// page to a single shelf.
-    ///
-    /// Absent when there is nothing to choose between. A picker with one option in it
-    /// is a control that cannot do anything, which is worse than no control.
-    @ViewBuilder
-    private var shelfPicker: some View {
-        if allSections.count > 1 {
-            Picker("Shelf", selection: $shelfFilter) {
-                Text("All shelves").tag(String?.none)
-                Divider()
-                ForEach(allSections) { section in
-                    Text("\(section.name) (\(section.entries.count))")
-                        .tag(String?.some(section.id))
-                }
-            }
-            .labelsHidden()
-            .frame(maxWidth: 240)
-            .padding(.trailing, Theme.Space.shelfInset)
-        }
     }
 
     /// The shared right-click menu. See `EntryActionState`.

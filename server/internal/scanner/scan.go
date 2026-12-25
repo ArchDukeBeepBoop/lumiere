@@ -83,6 +83,12 @@ func (s *Scanner) ScanLibrary(libraryID, root string, onProgress func(Result)) (
 			}
 			if isFolders {
 				file.Layout = plainFolderFile(file.Path, file.Layout)
+				if file.Layout.Kind == KindEpisode {
+					if among, err := amongLooseVideos(s.Store.DB, libraryID, file.Path); err == nil && among {
+						title, year := looseTitle(file.Path)
+						file.Layout = Layout{Kind: KindLoose, Title: title, Year: year}
+					}
+				}
 			}
 			if err := s.insert(libraryID, root, file, &result); err != nil {
 				// One file that will not insert is not a scan that should stop.

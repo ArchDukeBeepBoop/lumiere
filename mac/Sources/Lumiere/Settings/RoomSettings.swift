@@ -15,6 +15,8 @@ struct RoomSettings: View {
     @AppStorage(Preference.roomDimsCovers.name) private var dims = Preference.roomDimsCovers.defaultValue
     @AppStorage(Preference.roomBlursCovers.name) private var blurs = Preference.roomBlursCovers.defaultValue
     @AppStorage(Preference.roomAmbientGlow.name) private var glows = Preference.roomAmbientGlow.defaultValue
+    @AppStorage(Preference.roomBackdropPercent.name) private var backdropPercent = Preference.roomBackdropPercent.defaultValue
+    @AppStorage(Preference.roomDamask.name) private var damask = Preference.roomDamask.defaultValue
     @AppStorage(Preference.widgetShowsResume.name) private var widget = Preference.widgetShowsResume.defaultValue
     @AppStorage(Preference.roomLook.name) private var look = Preference.roomLook.defaultValue
     @AppStorage(Preference.roomHidesTitles.name) private var hidesTitles = Preference.roomHidesTitles.defaultValue
@@ -65,6 +67,11 @@ struct RoomSettings: View {
             .disabled(blurs)
         Toggle("Blur private covers until pointed at", isOn: $blurs)
         Toggle("Glow from the artwork in the room's dark theme", isOn: $glows)
+        Picker("Height of the backdrop on the room's Home", selection: $backdropPercent) {
+            Text("Full").tag(100)
+            ForEach([80, 60], id: \.self) { Text("\($0)%").tag($0) }
+        }
+        Toggle("Damask pattern behind the room's pages", isOn: $damask)
         Toggle("Show Continue Watching in desktop widgets", isOn: $widget)
             .onChange(of: widget) { Task { await app?.client?.setWidgetEnabled(widget) } }
         Toggle("Look up private libraries on the movie database", isOn: $looksUp)

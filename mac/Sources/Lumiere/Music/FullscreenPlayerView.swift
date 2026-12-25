@@ -95,6 +95,17 @@ struct FullscreenPlayerView: View {
                 .keyboardShortcut(.cancelAction)
                 .labelledHelp("Back to browsing")
                 Spacer()
+                Button {
+                    app.closeMusic()
+                } label: {
+                    Image(systemName: "xmark")
+                        .font(Theme.Glyph.lg(.semibold))
+                        .foregroundStyle(Theme.Palette.textSecondary)
+                        .frame(width: 34, height: 30)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .labelledHelp("Close the music player")
             }
             .padding(Theme.Space.lg)
 

@@ -160,7 +160,7 @@ struct FolderBrowserView: View {
             Divider()
             withMoveSheet(content)
         }
-        .background(Theme.Palette.canvas)
+        .background { PageGround() }
         // The shared sheets. Most stay shut here — see `allowsMetadata` in
         // `actions(for:)` — but Add to Playlist is offered and needs a host, or
         // it is a menu item that opens nothing.

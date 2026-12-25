@@ -30,10 +30,13 @@ struct Shelf<Content: View>: View {
     /// behaviour for the case the arithmetic cannot describe.
     var itemCount: Int?
     var itemWidth: CGFloat?
+    /// The row's whole width, from a caller whose tiles vary but who can add them up.
+    var totalWidth: CGFloat?
     @ViewBuilder var content: Content
 
     /// The exact width of `itemCount` tiles with a gap between each pair.
     private var contentWidth: CGFloat? {
+        if let totalWidth { return totalWidth }
         guard let itemCount, let itemWidth, itemCount > 0 else { return nil }
         return CGFloat(itemCount) * itemWidth
             + CGFloat(max(0, itemCount - 1)) * Theme.Space.tileGap

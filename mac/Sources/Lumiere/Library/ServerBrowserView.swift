@@ -155,7 +155,7 @@ struct ServerBrowserView: View {
             Divider()
             content
         }
-        .background(Theme.Palette.canvas)
+        .background { PageGround() }
         // One task keyed on both, not one task each. Two of them fired together on
         // first appearance and cancelled each other out: the first `load` bumped
         // the generation and started a request; the second bumped it again and then

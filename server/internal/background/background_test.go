@@ -37,7 +37,11 @@ func TestAPanicInBackgroundWorkIsLoggedAndSurvived(t *testing.T) {
 		m["boom"]++ // the nil-map write that used to end the process
 	})
 	<-done
-	time.Sleep(10 * time.Millisecond) // the deferred recover runs after close
+	// The recover runs after close, and logs last: wait for the line itself,
+	// since a busy Mac takes longer than any fixed pause.
+	for end := time.Now().Add(10 * time.Second); out.String() == "" && time.Now().Before(end); {
+		time.Sleep(time.Millisecond)
+	}
 	if Panics() != before+1 {
 		t.Fatalf("panics %d, want %d", Panics(), before+1)
 	}

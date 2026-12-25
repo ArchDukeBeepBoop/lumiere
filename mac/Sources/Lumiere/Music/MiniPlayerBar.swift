@@ -40,6 +40,9 @@ struct MiniPlayerBar: View {
                             .labelledHelp("Switch to MiniPlayer (⌥⌘M)")
                     }
                     expandButton
+                    Divider().frame(height: 22)
+                    iconButton("xmark", size: 12) { app.closeMusic() }
+                        .labelledHelp("Close the music player")
                 }
                 .padding(.horizontal, Theme.Space.lg)
                 .padding(.vertical, Theme.Space.sm)

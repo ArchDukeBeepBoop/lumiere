@@ -18,17 +18,21 @@ struct TagBrowseView: View {
     /// Nil until the server answers; a failure is its own state, never "none".
     @State private var entries: [LibraryEntry]?
     @State private var failed = false
+    /// The library picked in the header; this visit's only.
+    @State private var library: String?
+    @AppStorage(Preference.seeAllPosterWidth.name) private var cardWidth = Preference.seeAllPosterWidth.defaultValue
     @State private var libraryOrder: [(id: String, name: String)] = []
     @State private var entryActions = EntryActionState()
 
-    private var columns: [GridItem] {
-        [GridItem(.adaptive(minimum: Theme.Art.shelfPosterWidth), spacing: Theme.Space.tileGap, alignment: .top)]
+    private var columns: [GridItem] { SeeAllCard.columns(cardWidth) }
+    private var allSections: [LibraryGrouping.Section] {
+        LibraryGrouping.sections(entries: entries ?? [], order: libraryOrder)
     }
 
     var body: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: Theme.Space.lg) {
-                ShelfTitleCard(title: tag, subtitle: subtitle)
+                SeeAllHeader(title: tag, subtitle: subtitle, sections: allSections, library: $library, card: .poster)
                 content
             }
             .padding(.vertical, Theme.Space.xl)
@@ -51,16 +55,16 @@ struct TagBrowseView: View {
         } else if entries == nil {
             ProgressView().frame(maxWidth: .infinity).padding(.vertical, Theme.Space.xxl)
         } else {
-            let sections = LibraryGrouping.sections(entries: entries ?? [], order: libraryOrder)
+            let sections = LibraryGrouping.showing(library, of: allSections)
             ForEach(sections) { section in
-                if sections.count > 1 {
+                if allSections.count > 1 {
                     ShelfTitleCard(title: section.name, subtitle: "\(section.entries.count) tagged \(tag)")
                 }
                 LazyVGrid(columns: columns, spacing: Theme.Space.xl) {
                     ForEach(section.entries) { entry in
                         NavigationLink(value: DetailRoute.forEntry(entry)) {
                             PosterCard(entry: entry, serverURL: serverURL, pipeline: pipeline,
-                                       width: Theme.Art.shelfPosterWidth,
+                                       width: CGFloat(cardWidth),
                                        metadata: entryActions.actions(for: entry, in: actionContext))
                         }
                         .buttonStyle(.plain)

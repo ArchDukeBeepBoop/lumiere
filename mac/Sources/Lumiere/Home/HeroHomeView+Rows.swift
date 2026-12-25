@@ -147,19 +147,15 @@ extension HeroHomeView {
         _ title: String, entries: [LibraryEntry], action: (() -> Void)?, shape: ShelfShape = .poster,
         note: String? = nil
     ) -> some View {
-        Shelf(
-            title: title, note: note,
-            action: action,
-            itemCount: entries.count,
-            itemWidth: ShapedShelfCards.width(shape)
-        ) {
-            ShapedShelfCards(entries: entries, shape: shape, serverURL: serverURL, pipeline: pipeline,
-                             metadata: { shelfActions(for: $0) })
-        }
+        ShapedShelf(
+            title: title, note: note, action: action, entries: entries, shape: shape,
+            repository: model.repository, serverURL: serverURL, pipeline: pipeline,
+            onPlay: { app?.nowPlayingItemId = $0 }, metadata: { shelfActions(for: $0) }
+        )
     }
 
     func shape(for section: HomeSection) -> ShelfShape {
-        HomeShelfShapes.shape(for: section, in: sections, varied: variedShelves)
+        model.shelfShape(for: section, in: sections, varied: variedShelves)
     }
 
     func resumeShelf(_ title: String, _ entries: [LibraryEntry], seeAll: (() -> Void)?,
