@@ -144,6 +144,11 @@ func (e *Enricher) Credit(ctx context.Context, item Pending, series bool) (int, 
 	if err != nil {
 		return 0, err
 	}
+	return e.fileCredits(item, credits)
+}
+
+// fileCredits keeps one title's credits and marks it asked.
+func (e *Enricher) fileCredits(item Pending, credits []Credit) (int, error) {
 	if _, err := e.Store.DB.Exec(`
 		INSERT INTO item_value (item_id, kind, value) VALUES (?, 'credits:asked', ?)
 		ON CONFLICT DO NOTHING`, item.ID, time.Now().UTC().Format(time.RFC3339)); err != nil {

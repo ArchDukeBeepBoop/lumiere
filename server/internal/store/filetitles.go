@@ -22,9 +22,19 @@ import (
 // Clips`. See ParseSpecial.
 var filenameTitle = regexp.MustCompile(`(?i)(?:\b\d{1,2}x\d{1,4}|\bS\d{1,2}E\d{1,4}|-\s*special\s*\d{1,3}|\bSP\d{1,3}(?:E\d{1,3})?)\s*-\s*(.+)$`)
 
+// dashedTitles read the title after the dashed numbering of episodePatterns.
+var dashedTitles = []*regexp.Regexp{
+	regexp.MustCompile(`(?i)\s-\s+season\s\d{1,2}\s-\s+episode\s\d{1,3}[\s.–-]+(.+)$`),
+	regexp.MustCompile(`(?i)\s-\s+season\s\d{1,2}\s-\s+\d{1,3}\s+[-–]\s+(.+)$`),
+	regexp.MustCompile(`\s-\s\d{1,2}\s-\s\d{1,3}\s+[-–]\s+(.+)$`),
+}
+
 // TitleFromFilename is the episode title a filename carries, if any.
 func TitleFromFilename(name string) (string, bool) {
 	match := filenameTitle.FindStringSubmatch(name)
+	for i := 0; match == nil && i < len(dashedTitles); i++ {
+		match = dashedTitles[i].FindStringSubmatch(name)
+	}
 	if match == nil {
 		return "", false
 	}

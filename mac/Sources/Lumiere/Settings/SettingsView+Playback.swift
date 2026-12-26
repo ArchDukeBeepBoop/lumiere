@@ -21,6 +21,7 @@ extension SettingsView {
         ) {
             Toggle("Play files straight from disk", isOn: $playsFromDisk)
             caption("When the server is on this Mac, files are opened from disk instead of streamed, which makes seeking faster.")
+            DiskAwakeToggle()
 
             Toggle("Pause the sound while scrubbing", isOn: $pausesWhileScrubbing)
             caption("Paused, dragging is silent and playback resumes when you let go.")

@@ -14,6 +14,7 @@ enum RoomShared {
         RoomCollections.shared.clearForRoomChange()
         ContinueFranchise.shared.clearForRoomChange()
         PlayQueue.shared.clear()
+        PencilDrawings.shared.clear()
         RemovalCenter.shared.pending = nil
     }
 }

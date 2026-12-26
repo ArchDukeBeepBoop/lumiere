@@ -111,8 +111,8 @@ final class ServerProcess {
         // The server's own defaults are the values for this machine; only what
         // the person chose in Settings is passed, and Start Fresh when asked.
         var arguments: [String] = []
-        if let mirror = BackupRestorer.mirrorFolder {
-            arguments += ["-backup-mirror", mirror.path]
+        if let mirror = BackupRestorer.mirrorPath {
+            arguments += ["-backup-mirror", mirror]
         }
         if let pictures = UserDefaults.standard.string(forKey: PictureFolder.key), !pictures.isEmpty {
             arguments += ["-cache", pictures]

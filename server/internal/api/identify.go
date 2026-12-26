@@ -91,6 +91,8 @@ func (h IdentifyHandler) Apply(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	h.rematch(r.Context(), itemID)
+
 	// Artwork last and best-effort: a title corrected without its poster is a
 	// success with a gap, and failing the whole call would undo nothing — the
 	// name is already written.
@@ -112,6 +114,26 @@ func (h IdentifyHandler) Apply(w http.ResponseWriter, r *http.Request) {
 
 	h.Log.Info("identified", "item", itemID, "provider", req.SearchProviderName)
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// rematch reads the new match's own text now, so the page is right when the sheet
+// closes. If it cannot, the mark stays and the next pass does it.
+func (h IdentifyHandler) rematch(ctx context.Context, itemID string) {
+	token := metadata.ReadToken(h.DataDir)
+	if token == "" {
+		return
+	}
+	e := &metadata.Enricher{Store: h.Store, TMDB: metadata.NewTMDB(token), ImageDir: h.ImageDir, Log: h.Log}
+	item := metadata.Pending{ID: itemID}
+	if h.Store.DB.QueryRow(`SELECT i.type, i.name, COALESCE(i.production_year, 0), v.value FROM item i
+		JOIN item_value r ON r.item_id = i.id AND r.kind = ?
+		JOIN item_value v ON v.item_id = i.id AND v.kind = 'provider:Tmdb' WHERE i.id = ?`,
+		store.MatchRefreshKind, itemID).Scan(&item.Type, &item.Name, &item.Year, &item.TmdbID) != nil {
+		return
+	}
+	if _, err := e.Rematch(ctx, item); err != nil {
+		h.Log.Info("identify: the match's text waits for the next pass", "item", itemID, "reason", err)
+	}
 }
 
 func (h IdentifyHandler) enrichSeason(ctx context.Context, itemID, tmdbID, number string) {

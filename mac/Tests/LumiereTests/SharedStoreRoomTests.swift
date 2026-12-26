@@ -55,6 +55,7 @@ func registerSharedStoreRoomTests(_ t: TestRunner) async {
                 "PlaylistImportPrompt", "OpenInbox", "MusicMiniPlayer", "HomeAmbient", "LibraryHealthWatch",
                 "HoverReset", "DockTarget", "ServerStartup", "PictureInPicture",
                 "NowPlaying", "MusicNowPlaying", // inRoom
+                "DiskKeeper", // files to wake the disk with, never shown or logged
             ]
             let clears = source("Sources/Lumiere/RoomShared.swift")
             t.expect(source("Sources/Lumiere/AppModel+Privacy.swift").contains("RoomShared.clear()"))

@@ -45,6 +45,9 @@ func (h *MetadataHandler) anythingPending(token string) bool {
 	if media.PendingMusicCovers(h.Store.DB) {
 		return true
 	}
+	if corrected, _ := e.PendingRematch(1); len(corrected) > 0 {
+		return true
+	}
 	if located, _ := e.PendingCountries(1); len(located) > 0 {
 		return true
 	}

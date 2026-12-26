@@ -19,7 +19,7 @@ public enum RoomPreferences {
         "allowsRemoval", "animeDefaultsToJapanese", "autoSkipsIntros", "changeCheckSeconds",
         "seeAllPosterWidth", "seeAllStillWidth", "seeAllFrameWidth", "collectionDefaultOrder", "filterPageSort", "librarySorts", "ratingsOnTiles", "computerShowsPreview", "computerPlace", "personPageSort", "storageBoard", "historyFilter", "favouritesSort", "continuesAcrossSeasons", "creditsWindowMinutes",
         "episodesFollowFilename", "explainsSpotlight", "followsLinkedChapters", "framesEpisodes",
-        "hidesSingleFilmCollections", "homeFollowsHover", "homeVariedShelves", "curatorNotes", "programmeLabels", "houseLights", "homeShowsAllShelves", "homeShowsBackdrop",
+        "hidesSingleFilmCollections", "homeFollowsHover", "homeVariedShelves", "cardStyles", "curatorNotes", "programmeLabels", "houseLights", "homeShowsAllShelves", "homeShowsBackdrop",
         "includesSpecialsInOrder", "latestIncludesVideos", "leadsWithProgress", "mergesUpNext",
         "offersRecapSkip", "pausesWhileScrubbing", "playsFromDisk", "playsNextAutomatically",
         "remembersFlip", "roundsRatings", "screensaverMinutes", "scrollSeeks", "seekLanding",
@@ -60,6 +60,8 @@ public enum RoomPreferences {
         "musicEvensVolume", "musicKeepsPlaying", "musicRemembersQueue",
         // How this Mac's GPU draws video: a fact about the machine, not a taste.
         "metalVideo", "videoOffMain",
+        // The same disk, whichever room its films are in.
+        "keepsDiskAwake",
         // Files opened from disk, and the player sidebar's last tab: bookkeeping.
         "remembersRecentFiles", "playerSidebarTab",
         // The server's menu icon (from LumiereControl, 2026-11-23): this Mac's, not a room's.

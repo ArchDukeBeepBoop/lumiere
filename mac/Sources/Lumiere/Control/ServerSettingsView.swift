@@ -75,7 +75,7 @@ private struct GeneralPane: View {
                 LabeledContent("Second copy") {
                     HStack {
                         if !mirror.isEmpty {
-                            Text(URL(fileURLWithPath: mirror).lastPathComponent)
+                            Text((mirror as NSString).lastPathComponent)
                                 .foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
                             Button("Remove") { setMirror("") }
                         }

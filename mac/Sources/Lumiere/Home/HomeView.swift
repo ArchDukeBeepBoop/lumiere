@@ -70,6 +70,11 @@ struct HomeView: View {
 
     @AppStorage(Preference.roomLook.name) private var roomLook = Preference.roomLook.defaultValue
 
+    private struct Reading: Equatable {
+        let token: UInt64
+        let repository: ObjectIdentifier
+    }
+
     var body: some View {
         Group {
             if let app, RoomLook.usesRoomHome(inRoom: app.isShowingPrivateLibraries,
@@ -169,9 +174,12 @@ struct HomeView: View {
         // queries simply start returning different rows — so without a key here the
         // home screen would keep showing the answer from before.
         .onDisappear { model?.isOnScreen = false }
-        .task(id: app?.homeReloadToken ?? 0) {
+        .task(id: Reading(token: app?.homeReloadToken ?? 0, repository: ObjectIdentifier(repository))) {
             let inRoom = app?.isShowingPrivateLibraries ?? false
-            let model = model ?? HomeModel(repository: repository, inRoom: inRoom)
+            // Never one reading a repository the app has replaced: a room change is
+            // told to the app's, and this would go on answering for the old room.
+            let kept = self.model?.repository === repository ? self.model : nil
+            let model = kept ?? HomeModel(repository: repository, inRoom: inRoom)
             // A kept model that missed the switch is cleared, never left drawing
             // the other room. See `HomeModel.init`.
             if model.inRoom != inRoom { model.clearForRoomChange(inRoom: inRoom) }

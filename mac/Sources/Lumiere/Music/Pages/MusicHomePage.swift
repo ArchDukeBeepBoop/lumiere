@@ -9,6 +9,7 @@ struct MusicHomePage: View {
     @State private var artists: [MusicCard] = []
     @State private var failure: String?
     @State private var isLoading = true
+    @AppStorage(Preference.homeVariedShelves.name) private var varied = Preference.homeVariedShelves.defaultValue
 
     var body: some View {
         ScrollView {
@@ -38,8 +39,9 @@ struct MusicHomePage: View {
     @ViewBuilder
     private func albums(_ kind: MusicShelfKind, _ title: String, subtitle: String? = nil) -> some View {
         if let albums = shelves[kind], !albums.isEmpty {
-            Shelf(title: title, subtitle: subtitle, itemCount: albums.count, itemWidth: 170) {
-                ForEach(albums) { AlbumTile(album: $0, context: context) }
+            Shelf(title: title, subtitle: subtitle, itemCount: albums.count,
+                  itemWidth: varied ? 170 + Theme.Art.recordPeek + Theme.Art.recordNudge : 170) {
+                ForEach(albums) { AlbumTile(album: $0, context: context, asRecord: varied) }
             }
         }
     }

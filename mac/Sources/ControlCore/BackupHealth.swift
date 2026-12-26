@@ -10,6 +10,11 @@ public struct BackupHealth: Equatable, Sendable {
     public let text: String
     public let warning: Bool
 
+    public init(text: String, warning: Bool) {
+        self.text = text
+        self.warning = warning
+    }
+
     public static let staleAfter: TimeInterval = 48 * 3600
 
     /// - Parameters:

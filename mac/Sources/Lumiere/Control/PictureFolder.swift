@@ -18,7 +18,7 @@ struct PictureFolderSection: View {
         Section {
             LabeledContent("Pictures and previews") {
                 HStack {
-                    Text(folder.isEmpty ? "This Mac" : URL(fileURLWithPath: folder).lastPathComponent)
+                    Text(folder.isEmpty ? "This Mac" : (folder as NSString).lastPathComponent)
                         .foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
                         .help(folder.isEmpty ? "Inside the server's own folder on this Mac" : folder)
                     if !folder.isEmpty { Button("Use This Mac") { set("") } }

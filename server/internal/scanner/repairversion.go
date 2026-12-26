@@ -23,7 +23,9 @@ import (
 //	   strays named for an earlier season (followfolders.go)
 //	9  shows joined by the start of a folder's name (splitnames.go)
 //	10 videos taken out of shows made from their folder (foldershows.go)
-const RepairVersion = 10
+//	11 episodes given their season's number (dashednumbers.go); titles wearing an
+//	   earlier match's description (store/rematch.go)
+const RepairVersion = 11
 
 const metaRepairVersion = "repair_version"
 

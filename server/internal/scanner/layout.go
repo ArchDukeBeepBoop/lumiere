@@ -181,13 +181,17 @@ func seasonNumber(folder string) (int, bool) {
 	return 0, false
 }
 
+// seasonWord is a season's own number, which is never the episode's.
+var seasonWord = regexp.MustCompile(`(?i)\bseason[\s._-]*\d{1,3}\b`)
+
 // episodeFromName pulls a bare episode number out of a filename.
 //
 // Only inside a season folder, which is what makes a bare number safe to read:
 // the season is already known from the path, so the one remaining number is the
 // episode. Zero where there is nothing to read — an unnumbered extra.
 func episodeFromName(base string) int {
-	digits := regexp.MustCompile(`\d{1,4}`).FindAllString(sceneTag.ReplaceAllString(base, ""), -1)
+	base = seasonWord.ReplaceAllString(sceneTag.ReplaceAllString(base, ""), "")
+	digits := regexp.MustCompile(`\d{1,4}`).FindAllString(base, -1)
 	for _, run := range digits {
 		if n, err := strconv.Atoi(run); err == nil && n > 0 && n < 2000 {
 			return n

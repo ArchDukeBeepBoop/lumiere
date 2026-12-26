@@ -86,23 +86,7 @@ struct RootView: View {
             }
         }
         .task {
-            await app.restoreSession()
-            // Not awaited. Probing libmpv is `mpv_create` + `mpv_initialize` +
-            // destroy, and the first core init in a process costs 0.57s — measured
-            // against this very dylib, with the second and third probes at 0.026s,
-            // so it is one-time ffmpeg and option-table setup rather than anything
-            // this app controls. Awaiting it put that 0.57s between the saved
-            // session and the first query, with nothing else in flight and the
-            // launch screen up. Nothing on the home path reads the result: the
-            // first readers are the player and the settings screen, minutes later.
-            app.mpvProbe = Task { await app.probeMPV() }
-            // LUMIERE_DEMO=1 seeds a synthetic library so the UI can be built and
-            // measured without a server. Does nothing otherwise.
-            if DemoFixtures.isEnabled {
-                await app.enterDemoMode()
-            } else {
-                await app.start()
-            }
+            await app.launchOnce()
         }
     }
 }

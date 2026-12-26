@@ -22,10 +22,10 @@ struct HomeBackdropToggles: View {
             .fixedSize(horizontal: false, vertical: true)
         Toggle("Change Home's background to the title pointed at", isOn: $followsHover)
         let inRoom = app?.isShowingPrivateLibraries == true
-        Toggle(inRoom ? "Contact sheets on some shelves" : "Tickets on some shelves", isOn: $varied)
+        Toggle(inRoom ? "Contact sheets on some shelves" : "Cards made for each library", isOn: $varied)
         Text(inRoom
             ? "Shows appear as their cover beside their episodes; click a frame to play it. Loose videos appear as two rows of frames. Off, every shelf is posters."
-            : "Every other shelf shows its titles as cinema tickets: the poster, the facts and a few lines of the story. Off, every shelf is posters.")
+            : "Films appear as tickets, anime as manga volumes, series as video tapes. Shelves that mix libraries take turns with posters. Off, every shelf is posters.")
             .font(Theme.Font.caption)
             .foregroundStyle(Theme.Palette.textMuted)
             .fixedSize(horizontal: false, vertical: true)

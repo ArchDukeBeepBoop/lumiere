@@ -197,10 +197,21 @@ func renumberAbsoluteMisreads(db *sql.DB, log *slog.Logger) (int, error) {
 	if err != nil || len(found) == 0 {
 		return 0, err
 	}
+	moved, held, err := moveMisreads(db, "absolute", found)
+	if err == nil {
+		log.Info("repair: absolute episode numbers read as the files give them", "episodes", moved, "heldBack", held)
+	}
+	return moved, err
+}
+
+// moveMisreads gives each row its season and number, all in one transaction,
+// except any that would share a number with another. Returns how many moved and
+// how many were held back.
+func moveMisreads(db *sql.DB, step string, found []absoluteMisread) (int, int, error) {
 	held := unmovable(db, found)
 	tx, err := db.Begin()
 	if err != nil {
-		return 0, err
+		return 0, 0, err
 	}
 	defer tx.Rollback()
 	moved := 0
@@ -210,27 +221,26 @@ func renumberAbsoluteMisreads(db *sql.DB, log *slog.Logger) (int, error) {
 		}
 		season, err := ensureSeason(tx, m.library, m.series, Layout{Season: m.season, SeriesPath: m.seriesPath})
 		if err != nil {
-			return 0, err
+			return 0, 0, err
 		}
 		if _, err := tx.Exec(`
 			INSERT INTO repair_log (step, item_id, season_id, parent_id, parent_index_number, at)
-			SELECT 'absolute', id, season_id, parent_id, parent_index_number, datetime('now') FROM item WHERE id = ?`, m.id); err != nil {
-			return 0, err
+			SELECT ?, id, season_id, parent_id, parent_index_number, datetime('now') FROM item WHERE id = ?`, step, m.id); err != nil {
+			return 0, 0, err
 		}
 		if _, err := tx.Exec(`UPDATE item SET season_id = ?, parent_id = ?, parent_index_number = ?, index_number = ?
 			WHERE id = ?`, season, season, m.season, m.number, m.id); err != nil {
-			return 0, err
+			return 0, 0, err
 		}
 		if err := releaseBorrowed(tx, m.id); err != nil {
-			return 0, err
+			return 0, 0, err
 		}
 		moved++
 	}
 	if err := tx.Commit(); err != nil {
-		return 0, err
+		return 0, 0, err
 	}
-	log.Info("repair: absolute episode numbers read as the files give them", "episodes", moved, "heldBack", len(held))
-	return moved, nil
+	return moved, len(held), nil
 }
 
 // releaseBorrowed gives up what an episode was named, dated and described with

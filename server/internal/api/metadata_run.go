@@ -110,6 +110,22 @@ func (h *MetadataHandler) nameAll(ctx context.Context, enricher *metadata.Enrich
 
 // creditsAndRest is the rest of a pass: credits, artwork, orders, frames.
 func (h *MetadataHandler) creditsAndRest(ctx context.Context, enricher *metadata.Enricher, token string) {
+	// Titles whose match was corrected, first. See metadata.Rematch.
+	corrected, err := enricher.PendingRematch(perPass)
+	if err != nil {
+		h.Log.Error("metadata: could not list corrected matches", "error", err)
+	}
+	for _, item := range corrected {
+		_, err := enricher.Rematch(ctx, item)
+		if h.shouldStop(token, err) {
+			return
+		}
+		if err != nil {
+			h.Log.Info("metadata: corrected match not read", "item", item.ID, "reason", err)
+		}
+		time.Sleep(betweenRequests)
+	}
+
 	// Then the credits of anything matched before the pass learned to ask
 	// for them — a film named by an earlier version, a show the import
 	// brought without its cast.

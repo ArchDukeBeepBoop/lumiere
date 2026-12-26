@@ -8,16 +8,20 @@ import (
 	"strings"
 )
 
-// episodePatterns are the two spellings that state a season *and* an episode.
+// episodePatterns are the spellings that state a season *and* an episode.
 //
-// Only these two. A bare number in a filename is not evidence — "Gallery Fake
+// Only these. A bare number in a filename is not evidence — "Gallery Fake
 // 2005" and "Episode 1080p" both contain one — and a wrong number is worse than
 // no number: it reorders the season and sends a metadata lookup to the wrong
-// episode. `S01E02` and `1x02` are unambiguous, and between them they cover
-// every file in this library that carries numbering at all.
+// episode. `S01E02` and `1x02` are unambiguous. The last three set both numbers
+// off with dashes: `Show - Season 1 - 7 - Title`, `Show - Season 2 - Episode 1. Title`
+// and `Show - 1 - 7 – Title`, whose season was read as the episode (2026-12-26).
 var episodePatterns = []*regexp.Regexp{
 	regexp.MustCompile(`(?i)\bs(\d{1,3})[\s._-]*e(\d{1,4})\b`),
 	regexp.MustCompile(`(?i)\b(\d{1,3})x(\d{1,4})\b`),
+	regexp.MustCompile(`(?i)\s-\s+season\s(\d{1,2})\s-\s+episode\s(\d{1,3})\b`),
+	regexp.MustCompile(`(?i)\s-\s+season\s(\d{1,2})\s-\s+(\d{1,3})(?:\s+[-–]\s|\s*$)`),
+	regexp.MustCompile(`\s-\s(\d{1,2})\s-\s(\d{1,3})\s+[-–]\s`),
 }
 
 // episodeOnlyPatterns are the spellings that state an episode and *not* a

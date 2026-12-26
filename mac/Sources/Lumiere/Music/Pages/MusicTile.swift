@@ -44,6 +44,8 @@ struct MusicTile: View {
     let pipeline: ImagePipeline
     var width: CGFloat = 170
     var isRound = false
+    /// Its record half out of the sleeve.
+    var showsRecord = false
     var onPlay: (() -> Void)?
     let onOpen: () -> Void
     @State private var isHovering = false
@@ -57,6 +59,13 @@ struct MusicTile: View {
                     .clipShape(shape)
                     .overlay { shape.strokeBorder(Theme.Palette.hairline, lineWidth: 1) }
                     .contentShape(shape)
+                    .background(alignment: .trailing) {
+                        if showsRecord {
+                            RecordDisc(picture: picture, pipeline: pipeline, size: width - Theme.Space.sm)
+                                .offset(x: Theme.Art.recordPeek + (isHovering ? Theme.Art.recordNudge : 0))
+                                .animation(Theme.Motion.hover, value: isHovering)
+                        }
+                    }
             }
             .buttonStyle(.plain)
             .labelledHelp("Open \(name)")
@@ -87,6 +96,7 @@ struct MusicTile: View {
             .lineLimit(1)
             .frame(width: width, alignment: isRound ? .center : .leading)
         }
+        .padding(.trailing, showsRecord ? Theme.Art.recordPeek + Theme.Art.recordNudge : 0)
         .onHover { isHovering = $0 }
     }
 
@@ -120,6 +130,7 @@ struct AlbumTile: View {
     var width: CGFloat = 170
     /// The year where the artist is already the page.
     var showsYear = false
+    var asRecord = false
     @Environment(\.displayScale) private var scale
 
     var body: some View {
@@ -127,7 +138,7 @@ struct AlbumTile: View {
             name: album.item.name,
             detail: showsYear ? album.item.productionYear.map(String.init) : album.item.albumArtist,
             picture: .poster(for: album, serverURL: context.serverURL, width: width, scale: scale),
-            pipeline: context.pipeline, width: width,
+            pipeline: context.pipeline, width: width, showsRecord: asRecord,
             onPlay: { context.playAlbum(album) },
             onOpen: { context.open(MusicPlace(id: album.id, name: album.item.name, kind: .musicAlbum)) }
         )

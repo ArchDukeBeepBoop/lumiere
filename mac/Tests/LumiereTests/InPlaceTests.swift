@@ -101,6 +101,15 @@ func registerRoomScopeTests(_ t: TestRunner) {
         // regression: closing the player rebuilt Home's model, which always
         // started outside the room — it drew the regular room's remembered
         // Next Up (97) in the room and dropped every reload (2026-12-08).
+        // regression: started to the menu bar, then opened, the private room was empty (2026-12-26).
+        t.test("regression: a window that opens again does not start the app again, and Home reads the app's own repository") {
+            let launch = source("Sources/Lumiere/AppModel+Launch.swift"), window = source("Sources/Lumiere/RootView.swift")
+            t.expect(window.contains("await app.launchOnce()"))
+            t.expect(!window.contains("restoreSession()") && !window.contains("app.start()"), "a window's task runs once for each opening")
+            t.expect(launch.contains("if launch == nil {") && launch.contains("launch = Task {"), "and is cancelled with the window")
+            let home = source("Sources/Lumiere/Home/HomeView.swift")
+            t.expect(home.contains("self.model?.repository === repository") && home.contains("ObjectIdentifier(repository)"))
+        }
         t.test("regression: a Home model made in the room knows it is in the room") {
             let model = source("Sources/Lumiere/Home/HomeModel.swift")
             t.expect(model.contains("init(repository: LibraryRepository, inRoom: Bool)"),

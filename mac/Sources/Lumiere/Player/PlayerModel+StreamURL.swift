@@ -51,7 +51,7 @@ extension PlayerModel {
         // `DiskPlayback` for why: a seek over loopback HTTP costs four times
         // what the same seek costs off the disk.
         let fromDisk = Preference.playsFromDisk.value
-        if let file = DiskPlayback.fileURL(
+        if let file = await DiskPlayback.file(
             path: source.path, directPlay: decision.route == .directPlay, enabled: fromDisk
         ) {
             Diagnostics.log("[playback] \(itemId) playing from disk")
@@ -104,9 +104,11 @@ extension PlayerModel {
             Diagnostics.log("[playback] \(itemId) links \(linked.unresolved) segment(s) the library does not have")
             missingLinkedSegments = linked.unresolved
         }
-        return linked.borrowed.compactMap { item in
-            DiskPlayback.fileURL(path: item.path, directPlay: true, enabled: fromDisk)
-                ?? StreamBuilder.linkedFileURL(serverURL: client.session.serverURL, itemId: item.id)
+        var files: [URL] = []
+        for item in linked.borrowed {
+            if let file = await DiskPlayback.file(path: item.path, directPlay: true, enabled: fromDisk)
+                ?? StreamBuilder.linkedFileURL(serverURL: client.session.serverURL, itemId: item.id) { files.append(file) }
         }
+        return files
     }
 }

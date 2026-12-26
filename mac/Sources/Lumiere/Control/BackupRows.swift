@@ -54,9 +54,10 @@ struct BackupRows: View {
                     openWindow(id: BackupBrowser.windowID)
                 }
             } else {
-                MenuNote(text: "No backups yet. The server makes one each day.")
+                MenuNote(text: backups.listing == nil ? "Checking the backups…"
+                         : "No backups yet. The server makes one each day.")
             }
-            let old = OldCopies.list(in: BackupRestorer.dataDir)
+            let old = backups.listing?.old ?? []
             if !old.isEmpty {
                 let total = ByteCountFormatter.string(
                     fromByteCount: old.reduce(0) { $0 + $1.bytes }, countStyle: .file)
@@ -86,5 +87,6 @@ struct BackupRows: View {
         guard alert.runModal() == .alertFirstButtonReturn else { return }
         let moved = OldCopies.trash(old)
         backups.note("Moved \(moved) old copies to the Trash.")
+        backups.refresh()
     }
 }

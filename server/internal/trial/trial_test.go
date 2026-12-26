@@ -131,11 +131,11 @@ func TestTrialOnARealLibrary(t *testing.T) {
 			t.Logf("%s in %s", name, took.Round(time.Millisecond))
 		}
 	}
-	for _, k := range []string{"items", "episodes", "watched", "unseated", "wrongSeason", "blankShows", "strayCollections", "emptyCollections", "collectionMembers", "absoluteMisreads", "folderStrays", "joinedShows", "folderShows"} {
+	for _, k := range []string{"items", "episodes", "watched", "unseated", "wrongSeason", "blankShows", "strayCollections", "emptyCollections", "collectionMembers", "absoluteMisreads", "seasonNumbered", "folderStrays", "joinedShows", "folderShows"} {
 		t.Logf("%-10s %7d → %7d", k, before[k], after[k])
 	}
 	for kind := range after {
-		if kind == "items" || kind == "episodes" || kind == "watched" || kind == "unseated" || kind == "wrongSeason" || kind == "blankShows" || strings.HasSuffix(kind, "Collections") || kind == "collectionMembers" || kind == "LibraryShrank" || kind == "BackupUnusable" || kind == "OrderSuggestions" || kind == "UnplacedFiles" || kind == "absoluteMisreads" || kind == "folderStrays" || kind == "joinedShows" || kind == "folderShows" {
+		if kind == "items" || kind == "episodes" || kind == "watched" || kind == "unseated" || kind == "wrongSeason" || kind == "blankShows" || strings.HasSuffix(kind, "Collections") || kind == "collectionMembers" || kind == "LibraryShrank" || kind == "BackupUnusable" || kind == "OrderSuggestions" || kind == "UnplacedFiles" || kind == "absoluteMisreads" || kind == "seasonNumbered" || kind == "folderStrays" || kind == "joinedShows" || kind == "folderShows" {
 			continue
 		}
 		t.Logf("%-16s %7d → %7d", kind, before[kind], after[kind])
@@ -172,6 +172,10 @@ func TestTrialOnARealLibrary(t *testing.T) {
 	// One Piece's 401 left as S4E01, a Season 2's 1x20 left in Season 1.
 	if after["absoluteMisreads"] > 0 {
 		t.Errorf("%d episodes still carry the import's misreading of their number", after["absoluteMisreads"])
+	}
+	// Ten episodes all called "Blood and Duty".
+	if after["seasonNumbered"] > 0 {
+		t.Errorf("%d episodes still carry their season's number as their own", after["seasonNumbered"])
 	}
 	if after["folderStrays"] > 0 {
 		t.Errorf("%d episodes still wait outside the Season folder they sit in", after["folderStrays"])
@@ -221,6 +225,9 @@ func snapshot(t *testing.T, path string) map[string]int {
 	// Counted by the repairs' own selection, so a step dropped from Repair
 	// shows here as rows left behind. See scanner/absolute.go, followfolders.go.
 	if counts["absoluteMisreads"], err = scanner.CountAbsoluteMisreads(db); err != nil {
+		t.Fatal(err)
+	}
+	if counts["seasonNumbered"], err = scanner.CountSeasonNumbered(db); err != nil {
 		t.Fatal(err)
 	}
 	if counts["joinedShows"], err = scanner.CountJoinedShows(db); err != nil {

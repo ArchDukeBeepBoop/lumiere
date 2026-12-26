@@ -77,8 +77,8 @@ func repair(db *sql.DB, log *slog.Logger) (int, error) {
 	} else {
 		folded += moved
 	}
-	// The import's misreading of One Piece's 401 as S4E01. See absolute.go.
-	if moved, err := renumberAbsoluteMisreads(db, log); err != nil {
+	// 401 read as S4E01, `Season 1 - 7` as episode 1. See absolute.go, dashednumbers.go.
+	if moved, err := renumberMisreads(db, log); err != nil {
 		return 0, err
 	} else {
 		folded += moved
@@ -129,7 +129,7 @@ func repair(db *sql.DB, log *slog.Logger) (int, error) {
 		log.Info("repair: seasons named after their show given their numbers back", "count", renamed)
 		folded += renamed
 	}
-	if cleared, err := unblockEpisodeNames(db, log); err != nil {
+	if cleared, err := releaseForNaming(db, log); err != nil {
 		return 0, err
 	} else {
 		folded += cleared

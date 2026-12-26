@@ -13,15 +13,12 @@ import Foundation
 @Observable
 final class BackupRestorer {
 
-    struct Backup: Identifiable {
-        let url: URL
-        let date: Date
-        /// From the second folder rather than the first.
-        var onMirror = false
-        var id: URL { url }
-    }
+    typealias Backup = BackupListing.Backup
 
-    private(set) var backups: [Backup] = []
+    /// Nil until the disks have answered once.
+    private(set) var listing: BackupListing?
+    var backups: [Backup] { listing?.backups ?? [] }
+    private var isReading = false
     private(set) var message: String?
 
     static let dataDir = FileManager.default.homeDirectoryForCurrentUser
@@ -35,51 +32,29 @@ final class BackupRestorer {
 
     static let mirrorKey = "backupMirrorPath"
 
-    /// The second folder chosen in Settings, ideally on another disk.
-    static var mirrorFolder: URL? {
-        UserDefaults.standard.string(forKey: mirrorKey).map { URL(fileURLWithPath: $0) }
-    }
+    /// The second folder chosen in Settings, ideally on another disk. A path, as
+    /// a `URL` made from one asks the disk about it. See `BackupListing`.
+    static var mirrorPath: String? { UserDefaults.standard.string(forKey: mirrorKey) }
 
     func note(_ text: String) { message = text }
 
-    /// Both folders, newest first. A copy in both is listed once, from the
-    /// first folder; one only on the second disk — because the first was
-    /// emptied — is listed from there, which is the point of having it.
+    /// Off the main thread, one read at a time: a disk that never answers holds
+    /// one, not the app. What was read before stays on screen meanwhile.
     func refresh() {
-        var seen = Set<String>()
-        let folders = [(Self.backupDir, false)] + (Self.mirrorFolder.map { [($0, true)] } ?? [])
-        backups = folders.flatMap { dir, onMirror in
-            let files = (try? FileManager.default.contentsOfDirectory(
-                at: dir, includingPropertiesForKeys: [.contentModificationDateKey])) ?? []
-            return files
-                .filter { $0.lastPathComponent.hasPrefix("library-") && $0.pathExtension == "db" }
-                .filter { seen.insert($0.lastPathComponent).inserted }
-                .compactMap { url in
-                    let date = (try? url.resourceValues(forKeys: [.contentModificationDateKey]))?
-                        .contentModificationDate
-                    return date.map { Backup(url: url, date: $0, onMirror: onMirror) }
-                }
+        guard !isReading else { return }
+        isReading = true
+        let backupDir = Self.backupDir, dataDir = Self.dataDir, mirror = Self.mirrorPath
+        Task {
+            listing = await Task.detached(priority: .userInitiated) {
+                BackupListing.read(backupDir: backupDir, mirrorPath: mirror, dataDir: dataDir)
+            }.value
+            isReading = false
         }
-        .sorted { $0.date > $1.date }
     }
 
-    /// Where the copies are and how old, for the Restore row.
+    /// How old the copies are, for the Restore row.
     var health: BackupHealth {
-        let mirror = Self.mirrorFolder.map { folder -> (name: String, newest: Date?, attached: Bool) in
-            let newest = (try? FileManager.default.contentsOfDirectory(
-                at: folder, includingPropertiesForKeys: [.contentModificationDateKey]))?
-                .filter { $0.pathExtension == "db" }
-                .compactMap { try? $0.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate }
-                .max()
-            let attached = FileManager.default.fileExists(atPath: folder.path)
-            // The volume's name says more than the folder's: "on Media"
-            let volume = (try? folder.resourceValues(forKeys: [.volumeNameKey]))?.volumeName
-            let name = folder.path.hasPrefix("/Volumes/") ? (volume ?? folder.lastPathComponent)
-                : folder.lastPathComponent
-            return (name, newest, attached)
-        }
-        return BackupHealth.summarize(newest: backups.first { !$0.onMirror }?.date,
-                                      mirror: mirror, now: Date())
+        listing?.health(now: Date()) ?? BackupHealth(text: "Checking…", warning: false)
     }
 
     /// Asks, then restores.

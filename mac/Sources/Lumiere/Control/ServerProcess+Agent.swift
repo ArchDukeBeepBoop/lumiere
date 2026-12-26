@@ -21,7 +21,7 @@ extension ServerProcess {
     /// What Settings chose, where the server will read it at its next start.
     func writeSettings() {
         try? ServerFiles.writeSettings(
-            backupMirror: BackupRestorer.mirrorFolder?.path,
+            backupMirror: BackupRestorer.mirrorPath,
             cache: UserDefaults.standard.string(forKey: PictureFolder.key))
     }
 

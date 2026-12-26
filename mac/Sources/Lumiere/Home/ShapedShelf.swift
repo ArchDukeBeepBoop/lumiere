@@ -19,11 +19,7 @@ struct ShapedShelf: View {
     var body: some View {
         switch shape {
         case .poster, .ticket:
-            Shelf(title: title, subtitle: subtitle, note: note, action: action,
-                  itemCount: entries.count, itemWidth: ShapedShelfCards.width(shape)) {
-                ShapedShelfCards(entries: entries, shape: shape, serverURL: serverURL, pipeline: pipeline,
-                                 metadata: metadata)
-            }
+            StyledShelf(row: self)
         case .contact:
             ContactShelf(row: self)
         case .frames:

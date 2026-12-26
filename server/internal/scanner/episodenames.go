@@ -54,3 +54,18 @@ func unblockEpisodeNames(db *sql.DB, log *slog.Logger) (int, error) {
 }
 
 const metaEpisodeNamesUnblocked = "episode_names_unblocked_v3"
+
+// releaseForNaming marks, once each, what the naming pass should look at again:
+// episodes an older pass wrote off, and titles still wearing an earlier match's
+// description. See store/rematch.go.
+func releaseForNaming(db *sql.DB, log *slog.Logger) (int, error) {
+	cleared, err := unblockEpisodeNames(db, log)
+	if err != nil {
+		return cleared, err
+	}
+	marked, err := (&store.Store{DB: db}).SeedMatchRefresh()
+	if marked > 0 {
+		log.Info("repair: corrected matches to be read again", "titles", marked)
+	}
+	return cleared + marked, err
+}

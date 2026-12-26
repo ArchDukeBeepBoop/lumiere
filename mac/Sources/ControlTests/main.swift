@@ -187,6 +187,8 @@ do {
            "a second folder that never got a copy is a warning")
 }
 
+backupListingTests()
+
 print("launchd job")
 do {
     let running = """

@@ -6,6 +6,27 @@ import LumiereKit
 /// Split from AppModel.swift for the project's 300-line rule.
 extension AppModel {
 
+    /// Starts the app up, once however often the window opens.
+    ///
+    /// SwiftUI runs a window's task again each time the window comes back, and cancels
+    /// it when the window closes. Started to the menu bar, the app then built a second
+    /// repository when its window was opened: Home read the first, the private room was
+    /// told to the second, and the room came up empty (2026-12-26). So the work is the
+    /// app's own, and a window only waits for it.
+    func launchOnce() async {
+        if launch == nil {
+            launch = Task {
+                await restoreSession()
+                // Not awaited: the first libmpv start in a process costs 0.57s, and
+                // nothing on the way to Home reads the answer.
+                mpvProbe = Task { await probeMPV() }
+                // LUMIERE_DEMO=1 seeds a synthetic library, for work without a server.
+                if DemoFixtures.isEnabled { await enterDemoMode() } else { await start() }
+            }
+        }
+        await launch?.value
+    }
+
     /// Logs how long the launch screen was up. Called when the home screen reports
     /// its first load.
     func noteReady() {
@@ -13,6 +34,7 @@ extension AppModel {
         didNoteReady = true
         let seconds = Date().timeIntervalSince(startedAt)
         Diagnostics.log(String(format: "[launch] ready in %.2fs", seconds))
+        DiskKeeper.shared.start(self)
         Task { await fillPosterSourcesOnce() }
         Task { await keepFactsFresh() }
     }

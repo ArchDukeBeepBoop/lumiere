@@ -199,6 +199,7 @@ final class AppModel {
     }
 
     var mpvProbe: Task<Void, Never>?
+    @ObservationIgnored var launch: Task<Void, Never>?  // See `launchOnce`.
 
     func probeMPV() async {
         let version = await Task.detached(priority: .utility) { MPVRuntime.probe() }.value
@@ -209,9 +210,6 @@ final class AppModel {
     var isSignedIn: Bool { client != nil }
 
     var serverURL: URL? { client?.session.serverURL }
-
-    // `SyncProgress` and `SyncSummary` are declared in AppModel+Sync.swift, with the
-    // loop that fills them and this file's 300-line limit in mind.
 
     /// What the last completed pass did. Read by the sync panel, written by the
     /// sync loop.
@@ -252,7 +250,7 @@ final class AppModel {
         isRestoring = false
     }
 
-    /// Completes startup. Called once from the root view's task.
+    /// Completes startup. Called once, by `launchOnce`.
     ///
     /// The sync starts here rather than from the shell's `.task`, and that is the
     /// whole point: `init` sets `client` from the restored session, so `isSignedIn`

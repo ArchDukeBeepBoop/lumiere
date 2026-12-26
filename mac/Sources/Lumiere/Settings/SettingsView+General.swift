@@ -57,6 +57,7 @@ extension SettingsView {
         // The room's own rows: in the private room its libraries, outside
         // everything else. Each room keeps its own order (`RoomPreferences`).
         HomeOrderCard(libraries: app.visibleLibraries) { app.reapplyLibraryOrder() }
+        if !app.isShowingPrivateLibraries { LibraryCardsCard(libraries: app.visibleLibraries) }
     }
 
     /// The keys that let titles be named and fixed. Library, not Look: they

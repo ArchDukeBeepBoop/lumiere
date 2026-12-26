@@ -1,7 +1,7 @@
 import Foundation
 
 /// The shape of a home shelf's cards: portrait posters, or tickets, which lie
-/// on their side with the whole poster as the stub. See `TicketCard`.
+/// on their side: a cinema ticket, or the card its library calls for. See `CardStyle`.
 ///
 /// The private room has its own two: a show's cover beside its episodes
 /// (`ContactCard`), and loose videos as two rows of frames.
@@ -11,17 +11,21 @@ public enum ShelfShape: String, Sendable {
 
 /// Which shelves are tickets when Home's shelves are varied (`Preference.homeVariedShelves`).
 ///
-/// Shelves of titles take turns down the page as it is drawn, tickets first, so
-/// no two like it sit together. A Top 10 is ranked posters: it is never a
-/// ticket, and the shelf under it is. Continue Watching and Next Up keep their
-/// stills, which show the scene you stopped at.
+/// A library's own shelf always wears its library's card, and no two libraries'
+/// cards are alike. Shelves that mix libraries take turns with posters. A Top 10
+/// is ranked posters: it is never a ticket, and the mixed shelf under it is.
+/// Continue Watching and Next Up keep their stills, which show the scene you
+/// stopped at.
 public enum HomeShelfShapes {
     /// `sections`: what the page draws, in order, empty shelves already left out.
-    public static func shape(for section: HomeSection, in sections: [HomeSection], varied: Bool) -> ShelfShape {
+    public static func shape(for section: HomeSection, in sections: [HomeSection], varied: Bool,
+                             librariesKeepCards: Bool = true) -> ShelfShape {
         guard varied, takesTurns(section) else { return .poster }
         var last = ShelfShape.poster
         for each in sections {
-            if takesTurns(each) {
+            if librariesKeepCards, case .latest = each {
+                last = .ticket
+            } else if takesTurns(each) {
                 last = last == .poster ? .ticket : .poster
             } else if isRanking(each) {
                 last = .poster
@@ -39,7 +43,7 @@ public enum HomeShelfShapes {
         guard varied, takesTurns(section) else { return .poster }
         if isVideos(section) { return .frames }
         let shows = sections.filter { !isVideos($0) }
-        return shape(for: section, in: shows, varied: true) == .ticket ? .contact : .poster
+        return shape(for: section, in: shows, varied: true, librariesKeepCards: false) == .ticket ? .contact : .poster
     }
 
     public static func takesTurns(_ section: HomeSection) -> Bool {
