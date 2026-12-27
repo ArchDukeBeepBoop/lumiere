@@ -160,3 +160,18 @@ func TestSeedMarksTitlesSharingADescriptionOnce(t *testing.T) {
 		t.Error("marked again")
 	}
 }
+
+func TestRegressionATitleWithTwoMatchesIsNotRewrittenFromEither(t *testing.T) {
+	e, _ := corrected(t, web)
+	e.Store.DB.Exec(`INSERT INTO item_value (item_id, kind, value) VALUES ('a', 'provider:Tmdb', '3')`)
+	if left, err := e.PendingRematch(10); err != nil || len(left) != 0 {
+		t.Fatalf("a title with two matches is listed %d times (%v)", len(left), err)
+	}
+	// Identify settles it, and then it is read.
+	if err := e.Store.ApplyIdentification("a", store.Identification{Name: "Angels", ProviderIDs: map[string]string{"Tmdb": "2"}}); err != nil {
+		t.Fatal(err)
+	}
+	if left, _ := e.PendingRematch(10); len(left) != 1 || left[0].TmdbID != "2" {
+		t.Errorf("settled, and still not read: %v", left)
+	}
+}

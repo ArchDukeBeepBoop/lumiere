@@ -10,7 +10,8 @@ import (
 )
 
 // PendingRematch lists films and shows whose text is to be read again from their
-// match. See store.MatchRefreshKind.
+// match. See store.MatchRefreshKind. One with two matches waits for Identify:
+// either could be the wrong one.
 func (e *Enricher) PendingRematch(limit int) ([]Pending, error) {
 	rows, err := e.Store.DB.Query(`
 		SELECT item.id, item.type, item.name, COALESCE(item.production_year, 0), v.value
@@ -18,6 +19,7 @@ func (e *Enricher) PendingRematch(limit int) ([]Pending, error) {
 		JOIN item ON item.id = r.item_id AND item.type IN ('Movie', 'Series')
 		JOIN item_value v ON v.item_id = item.id AND v.kind = 'provider:Tmdb'
 		WHERE r.kind = '`+store.MatchRefreshKind+`' AND `+store.LookupAllowedClause+`
+		  AND (SELECT count(*) FROM item_value c WHERE c.item_id = item.id AND c.kind = 'provider:Tmdb') = 1
 		LIMIT ?`, limit)
 	if err != nil {
 		return nil, err
