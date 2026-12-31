@@ -4,6 +4,7 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -61,25 +62,28 @@ fun AlbumScreen(state: AppState, id: String) {
     val songs = page.value?.songs.orEmpty()
     val play = remember { FocusRequester() }
     StartOn(play)
-    Row(Modifier.fillMaxSize().pageGround().padding(horizontal = TvSpace.margin, vertical = 36.dp),
-        horizontalArrangement = Arrangement.spacedBy(44.dp)) {
-        Column(Modifier.width(260.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            AlbumArt(server.imageUrl(id, "Primary", album?.primaryTag, 520), Modifier.size(260.dp), 10.dp, open = true)
-            Text(album?.name.orEmpty(), style = TvType.title, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            if (album != null) Text(listOfNotNull(album.albumArtist, album.year?.toString(), counted(songs.size, "song")).joinToString(" · "), style = TvType.meta)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                LButton(onClick = { state.listen(songs) }, modifier = Modifier.focusRequester(play)) {
-                    Icon(Icons.Default.PlayArrow, null, Modifier.size(18.dp)); Text("Play")
+    BoxWithConstraints(Modifier.fillMaxSize().pageGround()) {
+        // The song's bar takes some of the page's height, and the buttons under the cover keep theirs.
+        val side = (maxHeight - 72.dp - 170.dp).coerceIn(120.dp, 260.dp)
+        Row(Modifier.fillMaxSize().padding(horizontal = TvSpace.margin, vertical = 36.dp), Arrangement.spacedBy(44.dp)) {
+            Column(Modifier.width(260.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                AlbumArt(server.imageUrl(id, "Primary", album?.primaryTag, 520), Modifier.size(side), 10.dp, open = true)
+                Text(album?.name.orEmpty(), style = TvType.title, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                if (album != null) Text(listOfNotNull(album.albumArtist, album.year?.toString(), counted(songs.size, "song")).joinToString(" · "), style = TvType.meta)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    LButton(onClick = { state.listen(songs) }, modifier = Modifier.focusRequester(play)) {
+                        Icon(Icons.Default.PlayArrow, null, Modifier.size(18.dp)); Text("Play")
+                    }
+                    LButton(primary = false, onClick = { state.listen(songs.shuffled()) }) { Text("Shuffle") }
+                    album?.libraryId?.let { library -> LButton(primary = false, onClick = { state.act { state.tune(library, MusicStation.Like(id), album.name) } }) { Text("Radio") } }
                 }
-                LButton(primary = false, onClick = { state.listen(songs.shuffled()) }) { Text("Shuffle") }
-                album?.libraryId?.let { library -> LButton(primary = false, onClick = { state.act { state.tune(library, MusicStation.Like(id), album.name) } }) { Text("Radio") } }
             }
-        }
-        page.problem?.let { Unanswered(it, again = page::again) }
-        CompositionLocalProvider(LocalBringIntoViewSpec provides rememberTvScroll(Follow.Reach)) {
-            LazyColumn(Modifier.fillMaxSize().leftSideways(), contentPadding = PaddingValues(top = 8.dp, bottom = 48.dp)) {
-                itemsIndexed(songs, key = { _, song -> song.id }) { i, song ->
-                    TrackRow(song, server, showArt = false) { state.listen(songs, i) }
+            page.problem?.let { Unanswered(it, again = page::again) }
+            CompositionLocalProvider(LocalBringIntoViewSpec provides rememberTvScroll(Follow.Reach)) {
+                LazyColumn(Modifier.fillMaxSize().leftSideways(), contentPadding = PaddingValues(top = 8.dp, bottom = 48.dp)) {
+                    itemsIndexed(songs, key = { _, song -> song.id }) { i, song ->
+                        TrackRow(song, server, showArt = false, margin = 12.dp) { state.listen(songs, i) }
+                    }
                 }
             }
         }

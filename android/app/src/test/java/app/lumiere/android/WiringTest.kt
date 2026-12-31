@@ -127,13 +127,6 @@ class WiringTest {
     @Test fun `regression - the TV's transport waits for the picture`() =
         holds("player/Controls.kt", "AnimatedVisibility(transport.up && (film.seen || !film.waiting),")
 
-    /** regression: with music playing, the song's card on the TV's Home lay over the name of the title in the spotlight. */
-    @Test fun `regression - the song on Home stands across from the title's name`() {
-        val spotlight = Sources.main("ui/TvSpotlight.kt")
-        assertTrue("if (song != null) Box(Modifier.align(Alignment.TopEnd)" in spotlight)
-        assertTrue("the remote comes back to Play from there", "KEYCODE_DPAD_DOWN -> on == Spot.Song && runCatching { play.requestFocus() }" in spotlight)
-    }
-
     /** regression: Down from the story in Edit Details landed on Cancel: a plain row that is no group is never asked where it is entered. */
     @Test fun `regression - a plain row that says where it is entered is a group`() {
         val plain = Regex("""(?<!Lazy)\b(Row|Column|Box)\(Modifier[^\n]*\.entered\(""")

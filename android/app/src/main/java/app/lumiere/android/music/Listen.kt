@@ -1,8 +1,6 @@
 package app.lumiere.android.music
 
-import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
-import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -19,6 +17,7 @@ import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CalendarToday
@@ -28,13 +27,14 @@ import androidx.compose.material.icons.filled.Shuffle
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextOverflow
@@ -47,17 +47,19 @@ import app.lumiere.android.api.Item
 import app.lumiere.android.api.MusicShelf
 import app.lumiere.android.api.MusicStation
 import app.lumiere.android.api.Server
+import app.lumiere.android.api.artists
 import app.lumiere.android.api.inWords
 import app.lumiere.android.api.musicShelf
 import app.lumiere.android.api.radio
 import app.lumiere.android.api.topArtists
 import app.lumiere.android.api.tryTo
-import app.lumiere.android.ui.Follow
 import app.lumiere.android.ui.IosType
 import app.lumiere.android.ui.LocalFormFactor
 import app.lumiere.android.ui.NothingHere
 import app.lumiere.android.ui.Notice
 import app.lumiere.android.ui.Palette
+import app.lumiere.android.ui.SteeredList
+import app.lumiere.android.ui.SteeredPage
 import app.lumiere.android.ui.TvSpace
 import app.lumiere.android.ui.TvType
 import app.lumiere.android.ui.Unanswered
@@ -66,11 +68,11 @@ import app.lumiere.android.ui.WhileSeen
 import app.lumiere.android.ui.acrossThePage
 import app.lumiere.android.ui.cards.Disc
 import app.lumiere.android.ui.cards.posterColour
+import app.lumiere.android.ui.endsAtRight
 import app.lumiere.android.ui.entered
 import app.lumiere.android.ui.focusCard
 import app.lumiere.android.ui.iosClick
 import app.lumiere.android.ui.kept
-import app.lumiere.android.ui.rememberTvScroll
 import app.lumiere.android.ui.wayIn
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
@@ -117,6 +119,21 @@ internal val STATIONS: List<Station> = listOf(
 suspend fun AppState.tune(library: String, station: MusicStation, name: String) {
     val songs = server?.radio(library, station).orEmpty()
     if (songs.isEmpty()) Notice.show("There are no songs for $name.") else listen(songs)
+}
+
+/** [song] plays on, and songs that go with it follow in place of the rest of the queue. */
+internal suspend fun AppState.goOnLike(song: Item, library: String) {
+    val more = server?.radio(library, MusicStation.Like(song.id), listOf(song.id)).orEmpty()
+    if (Music.current?.id != song.id) return
+    if (more.isEmpty()) Notice.show("There are no songs like this one.") else { Music.goOnWith(more); Notice.show("Songs like this one play next") }
+}
+
+/** The page of who [song] is by, with their guests' entries folded in as in the list of artists. */
+internal suspend fun AppState.openArtistOf(song: Item, library: String) {
+    val name = song.albumArtist ?: song.artists.firstOrNull() ?: return
+    val found = server?.artists(session?.userId ?: return, library, 0, 5000).orEmpty().let(ArtistGroups::group)
+    val who = found.firstOrNull { it.item.name.equals(name, ignoreCase = true) } ?: found.firstOrNull { it.item.name.equals(ArtistGroups.lead(name), ignoreCase = true) }
+    if (who == null) Notice.show("There is no page for $name.") else push(Screen.Artist(who.item, library, who.ids, who.imageId, who.imageTag))
 }
 
 /** The page's rows, the same on a phone and on a TV: only how each is drawn differs. */
@@ -195,33 +212,49 @@ internal fun StationCard(s: Station, press: Modifier) = Row(press.width(214.dp).
     }
 }
 
-/** The front page on a TV, a row at a time. */
-@OptIn(ExperimentalFoundationApi::class)
+/** The front page on a TV. Each row comes to one line, as Home's do, and going along or about in one moves nothing. */
 @Composable
-internal fun TvListen(state: AppState, server: Server, library: String) {
+internal fun TvListen(state: AppState, server: Server, library: String, tabs: FocusRequester) {
     val page = rememberListen(server, library)
-    val varied = state.settings.variedShelves
-    CompositionLocalProvider(LocalBringIntoViewSpec provides rememberTvScroll(Follow.Reach)) {
-        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = TvSpace.margin, end = TvSpace.margin, bottom = 96.dp)) {
-            page.problem?.let { item { Unanswered(it) { state.act { page.load() } } } }
-            if (page.isEmpty) item { NothingHere("Songs you add on the Mac show up here.") }
-            else item { TvShelf("Stations", "Endless music from your own library", STATIONS, { it.name }) { s, on ->
-                StationCard(s, on.focusCard { state.act { state.tune(library, s.of, s.name) } })
-            } }
-            fun records(name: String, note: String?, albums: List<Item>) {
-                if (albums.isNotEmpty()) item(name) { TvShelf(name, note, albums, { it.id }) { album, on ->
-                    Record(album, server, 150.dp, varied, TvType.meta, on.focusCard { state.push(Screen.Album(album.id)) })
-                } }
+    val list = rememberLazyListState()
+    /** The row the remote is in, by name: one that comes in above it changes its number. */
+    var at by remember { mutableStateOf<String?>(null) }
+    val rows = buildList<Pair<String, @Composable () -> Unit>> {
+        page.problem?.let { why -> add("Trouble" to { Unanswered(why) { state.act { page.load() } } }) }
+        if (page.isEmpty) add("Nothing" to { NothingHere("Songs you add on the Mac show up here.") })
+        else add("Stations" to { TvShelf("Stations", "Endless music from your own library", STATIONS, { it.name }) { s, on ->
+            StationCard(s, on.focusCard { state.act { state.tune(library, s.of, s.name) } })
+        } })
+        fun records(name: String, note: String?, albums: List<Item>) {
+            if (albums.isNotEmpty()) add(name to { TvShelf(name, note, albums, { it.id }) { album, on ->
+                Record(album, server, 150.dp, state.settings.variedShelves, TvType.meta, on.focusCard { state.push(Screen.Album(album.id)) })
+            } })
+        }
+        records("Recently Played", null, page.of(MusicShelf.Played))
+        val songs = page.of(MusicShelf.TopSongs)
+        if (songs.isNotEmpty()) add("Top Songs" to { Box(Modifier.acrossThePage()) { TvSongs("Top 10 Songs", songs, server, numbered = true) { state.listen(songs, it) } } })
+        if (page.of(MusicShelf.TopAlbums).isNotEmpty()) add("Top Albums" to { TvTopAlbums(state, server, page.of(MusicShelf.TopAlbums)) {} })
+        if (page.artists.isNotEmpty()) add("Top Artists" to { TvTopArtists(state, server, library, page.artists) {} })
+        for ((shelf, name) in RECORDS) records(name, "A different handful every day".takeIf { shelf == MusicShelf.Rediscover }, page.of(shelf))
+    }
+    SteeredList(list, rows.indexOfFirst { it.first == at }.takeIf { it >= 0 }, landing = 0f)
+    BackToTop(tabs, { list.firstVisibleItemIndex > 0 }) { list.scrollToItem(0) }
+    SteeredPage {
+        LazyColumn(Modifier.fillMaxSize(), list, contentPadding = PaddingValues(start = TvSpace.margin, end = TvSpace.margin, bottom = 240.dp)) {
+            for ((name, draw) in rows) item(name) { Box(Modifier.onFocusChanged { if (it.hasFocus) at = name }) { draw() } }
+        }
+    }
+}
+
+/** Ten songs at most, in two columns: they stand on the page all at once, and the remote goes about in them without moving it. */
+@Composable
+internal fun TvSongs(name: String, songs: List<Item>, server: Server, numbered: Boolean, play: (Int) -> Unit) = Column(Modifier.fillMaxWidth()) {
+    ShelfName(name, null)
+    Row(Modifier.endsAtRight().padding(start = TvSpace.margin - 12.dp, end = TvSpace.margin - 12.dp, top = 6.dp), Arrangement.spacedBy(20.dp)) {
+        for (from in listOf(0, 5)) Column(Modifier.weight(1f)) {
+            songs.drop(from).take(5).forEachIndexed { i, song ->
+                TrackRow(song, server, showArt = true, place = (from + i + 1).takeIf { numbered }, margin = 12.dp) { play(from + i) }
             }
-            records("Recently Played", null, page.of(MusicShelf.Played))
-            val songs = page.of(MusicShelf.TopSongs)
-            if (songs.isNotEmpty()) item { Box(Modifier.acrossThePage()) { ShelfName("Top 10 Songs", null) } }
-            itemsIndexed(songs, key = { _, song -> "song ${song.id}" }) { i, song ->
-                Box(Modifier.acrossThePage()) { TrackRow(song, server, showArt = true, place = i + 1) { state.listen(songs, i) } }
-            }
-            item { TvTopAlbums(state, server, page.of(MusicShelf.TopAlbums)) {} }
-            item { TvTopArtists(state, server, library, page.artists) {} }
-            for ((shelf, name) in RECORDS) records(name, "A different handful every day".takeIf { shelf == MusicShelf.Rediscover }, page.of(shelf))
         }
     }
 }
@@ -232,9 +265,9 @@ internal fun ShelfName(name: String, note: String?) = Column(Modifier.padding(st
     note?.let { Text(it, style = TvType.meta) }
 }
 
-/** A named row that the remote enters at its first card, or at the one it left. */
+/** A named row that the remote enters at its first card, or at the one it left. [margins]: those of the list it stands in. */
 @Composable
-internal fun <T> TvShelf(name: String, note: String?, held: List<T>, key: (T) -> Any, card: @Composable (T, Modifier) -> Unit) = Column(Modifier.acrossThePage()) {
+internal fun <T> TvShelf(name: String, note: String?, held: List<T>, key: (T) -> Any, margins: Dp = TvSpace.margin, card: @Composable (T, Modifier) -> Unit) = Column(Modifier.acrossThePage(margins)) {
     val first = remember { WayIn() }
     ShelfName(name, note)
     LazyRow(Modifier.entered(first), horizontalArrangement = Arrangement.spacedBy(20.dp), contentPadding = PaddingValues(TvSpace.margin, 14.dp)) {

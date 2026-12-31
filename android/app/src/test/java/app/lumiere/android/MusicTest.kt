@@ -97,7 +97,7 @@ class MusicTest {
     /** regression: with music on, the TV remote's Play/Pause started whatever film it was on, and the music could not be paused by it. */
     @Test fun `regression - Play and Pause on the TV's remote is the music's while it is heard`() {
         val play = Sources.body(Sources.main("RemoteKeys.kt"), "private fun play(")
-        assertTrue("first of all", play.indexOf("if (Music.isPlaying && event.keyCode == KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE)") in 0..<play.indexOf("state.focusedItem"))
+        assertTrue("first of all", play.indexOf("if ((Music.isPlaying || SongBar.on) && event.keyCode == KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE)") in 0..<play.indexOf("state.focusedItem"))
     }
 
     /** regression: with the screen off a song stopped once what had been read ahead ran out. */

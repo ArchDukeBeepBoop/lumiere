@@ -1,7 +1,10 @@
 package api
 
 import (
+	"encoding/json"
 	"net/http"
+	"os"
+	"path/filepath"
 
 	"lumiere-server/internal/store"
 )
@@ -18,7 +21,31 @@ func (h AuthHandler) Devices(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusInternalServerError, errorBody{"lookup failed"})
 		return
 	}
+	for i := range list {
+		list[i].Update = updateFor(h.DataDir, list[i])
+	}
 	writeJSON(w, http.StatusOK, map[string]any{"Devices": list})
+}
+
+// updateFor says whether a newer copy of a device's app waits here: "waiting", "none", or
+// "" when which app it is, its build, or the copy here is not known.
+func updateFor(dataDir string, d store.SignedInDevice) string {
+	if d.Build == 0 || (d.Channel != "tv" && !channels[d.Channel]) {
+		return ""
+	}
+	dir := filepath.Join(dataDir, "android")
+	if d.Channel != "tv" {
+		dir = filepath.Join(dir, d.Channel)
+	}
+	var here struct{ VersionCode int }
+	raw, err := os.ReadFile(filepath.Join(dir, "version.json"))
+	if err != nil || json.Unmarshal(raw, &here) != nil || here.VersionCode == 0 {
+		return ""
+	}
+	if here.VersionCode > d.Build {
+		return "waiting"
+	}
+	return "none"
 }
 
 // SignOutDevice is DELETE /Lumiere/Devices/{id}: that device is signed out

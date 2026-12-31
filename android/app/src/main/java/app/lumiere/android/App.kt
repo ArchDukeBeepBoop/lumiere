@@ -247,7 +247,7 @@ private fun Upkeep(state: AppState, activity: Activity, tv: Boolean) {
         while (server != null) {
             Updater.check(server)
             if (tv) Updater.ready?.let {
-                Notice.show("Update available", "Lumiere ${it.name} is on the Mac. Install it from Settings.", Icons.Default.SystemUpdate, Tint.blue)
+                Notice.show("Update available", "Lumiere ${Version.words(it.name, it.code, besides = BuildConfig.VERSION_CODE)} is on the Mac. Install it from Settings.", Icons.Default.SystemUpdate, Tint.blue)
             }
             delay(12 * 3600_000L)
         }

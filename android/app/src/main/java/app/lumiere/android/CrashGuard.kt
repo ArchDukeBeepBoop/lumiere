@@ -28,7 +28,7 @@ object CrashGuard {
         val previous = Thread.getDefaultUncaughtExceptionHandler()
         if (!recording) Thread.setDefaultUncaughtExceptionHandler { thread, error ->
             runCatching {
-                p.edit().putString("lastCrash", "app ${BuildConfig.VERSION_NAME}: " + error.stackTraceToString().take(6000)).commit()
+                p.edit().putString("lastCrash", "app ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE}): " + error.stackTraceToString().take(6000)).commit()
             }
             previous?.uncaughtException(thread, error)
         }

@@ -50,7 +50,7 @@ class Server(val baseUrl: String, private val deviceId: String, var token: Strin
     fun authorization(): String {
         val pairs = mutableListOf(
             "Client=\"Lumiere Android\"", "Device=\"${headerSafe(Build.MODEL.orEmpty())}\"",
-            "DeviceId=\"$deviceId\"", "Version=\"${BuildConfig.VERSION_NAME}\"",
+            "DeviceId=\"$deviceId\"", "Version=\"${BuildConfig.VERSION_NAME}\"", "Build=\"${BuildConfig.VERSION_CODE}\"",
         )
         token?.let { pairs += "Token=\"$it\"" }
         return "MediaBrowser " + pairs.joinToString(", ")

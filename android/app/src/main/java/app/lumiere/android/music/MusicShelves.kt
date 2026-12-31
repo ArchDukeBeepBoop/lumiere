@@ -5,6 +5,7 @@ import app.lumiere.android.api.Item
 import app.lumiere.android.api.Server
 import app.lumiere.android.api.albums
 import app.lumiere.android.api.artists
+import app.lumiere.android.api.firstFrom
 import app.lumiere.android.api.musicGenres
 import app.lumiere.android.api.playlists
 import app.lumiere.android.api.tracks
@@ -27,23 +28,65 @@ enum class TrackOrder(val label: String, val sortBy: List<String>, val descendin
     Plays("Plays", listOf("PlayCount"), true),
 }
 
+/** The orders albums can be listed in. */
+enum class AlbumOrder(val label: String, val sortBy: String, val descending: Boolean) {
+    Title("Title", "SortName", false),
+    Artist("Artist", "AlbumArtist,ProductionYear", false),
+    Newest("Newest", "ProductionYear", true),
+    Added("Date Added", "DateCreated", true),
+}
+
+/** What albums or songs are narrowed to. [decade]: its first year. */
+data class MusicChoice(val starred: Boolean = false, val unheard: Boolean = false, val genre: String? = null, val decade: Int? = null) {
+    val plain: Boolean get() = this == MusicChoice()
+
+    /** As the server is asked for it. */
+    val asked: Map<String, String?> get() = mapOf(
+        "Filters" to listOfNotNull("IsFavorite".takeIf { starred }, "IsUnplayed".takeIf { unheard }).joinToString(",").ifEmpty { null },
+        "Genres" to genre, "Years" to decade?.let { (it..it + 9).joinToString(",") },
+    )
+}
+
+/** What a long list can be jumped along by. The first stands for whatever comes before A. */
+val LETTERS: List<String> = listOf("#") + ('A'..'Z').map { it.toString() }
+
+/** Of [names], in order: the first at [letter] or after it, or null where they have all gone by. */
+fun fromLetter(names: List<String>, letter: String): Int? =
+    if (letter == LETTERS.first()) 0 else names.indexOfFirst { filed(it) >= letter.lowercase() }.takeIf { it >= 0 }
+
+/** An artist as their list has them in order. */
+private fun filed(name: String): String = name.lowercase().removePrefix("the ")
+
+/** The letter [name] is under. [artist]: listed without its "The", as titles are not. */
+fun letterOf(name: String, artist: Boolean = false): String = (if (artist) filed(name) else name).take(1).uppercase().takeIf { it in LETTERS } ?: LETTERS.first()
+
 /** What a music library's page has read of each of its tabs. */
 class MusicShelves(private val server: Server, private val userId: String, private val library: String) {
-    val albums = Pages(100, Item::id) { at, count -> server.albums(userId, library, at, count) }
+    private val albums = mutableMapOf<Pair<AlbumOrder, MusicChoice>, Pages<Item>>()
+    fun albums(order: AlbumOrder = AlbumOrder.Title, choice: MusicChoice = MusicChoice()): Pages<Item> = albums.getOrPut(order to choice) {
+        Pages(100, Item::id) { at, count -> server.albums(userId, library, at, count, order.sortBy, order.descending, narrowed = choice.asked) }
+    }
 
     /** Every artist at once, so that a guest can be folded under the artist they joined. */
     val artists = Pages(5000, { g: ArtistGroup -> g.item.id }) { at, count -> if (at == 0) ArtistGroups.group(server.artists(userId, library, 0, count)) else emptyList() }
     val genres = Pages(500, Item::id) { at, _ -> if (at == 0) server.musicGenres(userId, library) else emptyList() }
     val playlists = Pages(500, Item::id) { at, _ -> if (at == 0) server.playlists(userId) else emptyList() }
 
-    private val songs = mutableMapOf<TrackOrder, Pages<Item>>()
-    fun songs(order: TrackOrder): Pages<Item> = songs.getOrPut(order) {
-        Pages(100, Item::id) { at, count -> server.tracks(userId, library, at, count, order.sortBy, order.descending) }
+    private val songs = mutableMapOf<Pair<TrackOrder, MusicChoice>, Pages<Item>>()
+    fun songs(order: TrackOrder, choice: MusicChoice = MusicChoice()): Pages<Item> = songs.getOrPut(order to choice) {
+        Pages(100, Item::id) { at, count -> server.tracks(userId, library, at, count, order.sortBy, order.descending, narrowed = choice.asked) }
     }
 
+    /** Where the albums from [letter] on begin, by title, read that far. */
+    suspend fun albumsFrom(letter: String, choice: MusicChoice): Int? = from(letter, "MusicAlbum", choice, albums(AlbumOrder.Title, choice))
+    suspend fun songsFrom(letter: String, choice: MusicChoice): Int? = from(letter, "Audio", choice, songs(TrackOrder.Title, choice))
+
+    private suspend fun from(letter: String, type: String, choice: MusicChoice, pages: Pages<Item>): Int? =
+        if (letter == LETTERS.first()) 0 else server.firstFrom(userId, library, type, letter, choice.asked)?.let { pages.upTo(it.id) }
+
     /** As many of the songs as a queue takes, not only those read so far: in [order], or any for a shuffle. */
-    suspend fun toPlay(order: TrackOrder?): List<Item> =
-        server.tracks(userId, library, 0, 500, order?.sortBy ?: listOf("Random"), order?.descending ?: false)
+    suspend fun toPlay(order: TrackOrder?, choice: MusicChoice = MusicChoice()): List<Item> =
+        server.tracks(userId, library, 0, 500, order?.sortBy ?: listOf("Random"), order?.descending ?: false, narrowed = choice.asked)
 }
 
 /** An album, and its songs by disc and number. */

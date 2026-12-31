@@ -73,7 +73,8 @@ var Build string
 //	30 what making videos smaller has freed, and what would free the most next (Lumiere/Smaller)
 //	31 moving to the top of a library, and folders named by their path (Lumiere/Items/Move)
 //	32 a move is in the library at once (Lumiere/Items/Move says Settled), and one made in Finder too (Items/Followed)
-const APILevel = 32
+//	33 what each device runs, and whether an update waits for it (Lumiere/Devices)
+const APILevel = 33
 
 // Identity is what this server calls itself. Held rather than computed per
 // request because the Id must not change between two requests — see identity.go.

@@ -56,7 +56,7 @@ func main() {
 	leaks.EveryNight(db, leaks.Places(home(), cfg.DataDir), log)
 
 	system := api.SystemHandler{Identity: identity}
-	auth := api.AuthHandler{Store: db, Identity: identity, Log: log, Throttle: api.NewThrottle()}
+	auth := api.AuthHandler{Store: db, DataDir: cfg.DataDir, Identity: identity, Log: log, Throttle: api.NewThrottle()}
 	guard := api.Auth{Store: db, Log: log}
 
 	mux := http.NewServeMux()

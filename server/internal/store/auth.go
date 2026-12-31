@@ -62,6 +62,10 @@ type Session struct {
 	Token     string
 	AccountID string
 	DeviceID  string
+	// What the device said it runs, the last time that changed. See NoteVersion.
+	Version string
+	Build   int
+	Channel string
 }
 
 // IssueToken records a token against an account and a device.
@@ -122,8 +126,9 @@ func (s *Store) LookupToken(token string) (Session, error) {
 	// Nothing is compared in Go: the index does the work, and there is no
 	// timing signal worth chasing in an indexed lookup of a 256-bit key.
 	err := s.DB.QueryRow(
-		`SELECT account_id, device_id, last_seen FROM token WHERE token = ?`, hash,
-	).Scan(&sess.AccountID, &device, &lastSeen)
+		`SELECT account_id, device_id, last_seen, COALESCE(version, ''), COALESCE(build, 0), COALESCE(channel, '')
+		 FROM token WHERE token = ?`, hash,
+	).Scan(&sess.AccountID, &device, &lastSeen, &sess.Version, &sess.Build, &sess.Channel)
 	if errors.Is(err, sql.ErrNoRows) {
 		return Session{}, ErrNoAccount
 	}

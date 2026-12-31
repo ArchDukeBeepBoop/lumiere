@@ -69,7 +69,7 @@ class AuditTest {
             "Cards.kt" to "Cover itself", "AlbumArt.kt" to "the cover of a song or an album", "Portrait.kt" to "a face", "TitleLogo.kt" to "a name",
             "DetailScreen.kt" to "the title's own page", "TvDetail.kt" to "the title's own page", "TitleSeasons.kt" to "the title's own page", "PhoneAlbum.kt" to "the artist's own page",
             "TvActionPages.kt" to "pictures to choose from", "Season.kt" to "in the player", "TvTabs.kt" to "in the player", "Offers.kt" to "in the player", "PauseCard.kt" to "in the player",
-            "TvNowPlaying.kt" to "the song's own page", "Screensaver.kt" to "the room is shut before it starts", "Shown.kt" to "a setting's sample, of a title this room may show", "LocalLibrary.kt" to "the phone's own videos",
+            "Screensaver.kt" to "the room is shut before it starts", "Shown.kt" to "a setting's sample, of a title this room may show", "LocalLibrary.kt" to "the phone's own videos",
         )
         none("use Cover, or say here why not", lines(app, except = allowed.keys) { "AsyncImage(" in it && !it.startsWith("import ") })
         assertTrue(Sources.main("settings/Shown.kt").contains("state.visible(state.saverPool)"))
@@ -81,7 +81,7 @@ class AuditTest {
     @Test fun `regression - songs and albums have one cover`() {
         val music = app.filter { it.path.contains("/music/") || it.name in setOf("TvNowPlaying.kt", "QuickToggles.kt", "QuestTabBar.kt") }
         assertTrue(music.count { "AlbumArt(" in it.readText() } >= 8)
-        none("use AlbumArt", lines(music, except = setOf("AlbumArt.kt", "PhoneAlbum.kt", "TvNowPlaying.kt")) { "AsyncImage(" in it && !it.startsWith("import ") })
+        none("use AlbumArt", lines(music, except = setOf("AlbumArt.kt", "PhoneAlbum.kt")) { "AsyncImage(" in it && !it.startsWith("import ") })
     }
 
     /** regression: the names of the phone's pages stood at three heights. A title's own page and an artist's have theirs over the picture. */
@@ -93,7 +93,7 @@ class AuditTest {
         assertTrue("the song's too, with nothing showing round it", Sources.main("music/MiniPlayer.kt").contains(".background(Palette.chrome).padding("))
         assertTrue("and the TV's menu", Sources.main("tv/TvMenu.kt").contains(".background(lerp(Palette.surface, Ambient.colour ?: Palette.surface, 0.35f))"))
         val seeThrough = Regex("""Palette\.\w+\.copy\(alpha""")
-        none("a bar lets nothing through", listOf("Tabs.kt", "music/MiniPlayer.kt").filter { seeThrough in Sources.main(it) })
+        none("a bar lets nothing through", listOf("Tabs.kt", "music/MiniPlayer.kt", "tv/SongBar.kt").filter { seeThrough in Sources.main(it) })
         none("nor does what opens over a page", listOf("tv/TvLibrary.kt" to "fun LibrarySwitcher(", "ui/HomeScreen.kt" to "fun BoxScope.OldNews(", "ui/Frosted.kt" to "fun Modifier.frosted(", "ui/Notice.kt" to "fun OnTv(")
             .filter { (file, part) -> seeThrough in Sources.main(file).substringAfter(part).substringBefore("\n}\n") }.map { it.first })
     }

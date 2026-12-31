@@ -72,7 +72,7 @@ fun PhoneMusicScreen(state: AppState, view: Item) {
     var order by kept("order") { mutableStateOf(TrackOrder.Title) }
     val pages: Pages<*>? = when (tab) {
         MusicTab.Listen -> null
-        MusicTab.Albums -> shelves.albums
+        MusicTab.Albums -> shelves.albums()
         MusicTab.Artists -> shelves.artists
         MusicTab.Genres -> shelves.genres
         MusicTab.Songs -> shelves.songs(order)
@@ -90,7 +90,7 @@ fun PhoneMusicScreen(state: AppState, view: Item) {
             MusicTab.Listen -> line { PhoneListen(state, server, view.id) }
             MusicTab.Albums -> {
                 line { TopOf(state, server, view.id, artists = false) }
-                items(shelves.albums.rows, key = { it.id }) { AlbumCard(it, server, it.albumArtist) { state.push(Screen.Album(it.id)) } }
+                items(shelves.albums().rows, key = { it.id }) { AlbumCard(it, server, it.albumArtist) { state.push(Screen.Album(it.id)) } }
             }
             MusicTab.Artists -> {
                 line { TopOf(state, server, view.id, artists = true) }

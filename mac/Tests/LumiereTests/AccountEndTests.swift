@@ -184,6 +184,23 @@ func registerAccountEndTests(_ t: TestRunner) async {
             t.expectEqual(try FileManager.default.contentsOfDirectory(atPath: folder.path), ["another.media"])
         }
 
+        await t.test("a device is listed with what it runs, and an update only where the server says one waits") {
+            let list = """
+            {"Devices":[{"Id":"1","Device":"TV","Client":"Lumiere Android","LastSeen":"2026-12-31T00:00:00Z","Current":false,\
+            "Version":"1.7.0","Built":"2026-12-29T19:37:00Z","Update":"waiting"},\
+            {"Id":"2","Device":"Old","Client":"Lumiere Android","LastSeen":"2026-12-31T00:00:00Z","Current":false,"Built":"2026-12-23T11:30:00Z"},\
+            {"Id":"3","Device":"Older server","Client":"Lumiere Android","LastSeen":"2026-12-31T00:00:00Z","Current":false}]}
+            """
+            let server = ScriptedServer { _ in .init(body: list) }
+            let (_, _, client) = try repository(server.url)
+            let devices = try await client.signedInDevices()
+            let said = devices.map { $0.runs(timeZone: .gmt) ?? "nothing" }
+            t.expect(said.first?.hasPrefix("Lumiere 1.7.0, built ") == true && said.first?.contains("2026") == true, "\(said)")
+            t.expect(said[1].hasPrefix("Built ") && said[2] == "nothing", "\(said)")
+            t.expectEqual(devices.map(\.update), [.waiting, nil, nil], "not known is not an update, nor up to date")
+            t.expectEqual(server.requests.count, 1)
+        }
+
         await t.test("regression: a library whose first read was cut short is known") {
             let (repository, database, _) = try repository()
             try await database.writer.write { db in

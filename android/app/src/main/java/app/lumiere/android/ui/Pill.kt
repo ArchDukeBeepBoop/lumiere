@@ -89,7 +89,7 @@ fun Modifier.ignoreHeldOk(): Modifier {
 
 /** On a dialog's panel: the remote moves among its own controls and never to the page behind. */
 @OptIn(ExperimentalComposeUiApi::class)
-fun Modifier.holdsRemote(): Modifier = focusProperties { exit = { FocusRequester.Cancel } }.focusGroup()
+fun Modifier.holdsRemote(until: () -> Boolean = { false }): Modifier = focusProperties { exit = { if (until()) FocusRequester.Default else FocusRequester.Cancel } }.focusGroup()
 
 /** Over something else: a tap that misses is not for what is behind. */
 fun Modifier.takesTaps(): Modifier = pointerInput(Unit) { detectTapGestures { } }

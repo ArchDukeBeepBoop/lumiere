@@ -11,6 +11,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import app.lumiere.android.api.inWords
 import app.lumiere.android.api.tryTo
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 /**
  * A long list, read from the Mac [size] at a time as its end comes into view. A page that did not come is not the end of
@@ -50,18 +52,29 @@ class Pages<T>(
     /** Whether the row at [index] is near enough the end to read on. */
     fun wants(index: Int): Boolean = !ended && problem == null && index >= rows.size - size / 2
 
-    suspend fun more() {
-        if (ended) return
-        reading {
+    /** One reading at a time: a jump and the list's own scrolling would both add the same page, and skip the one after it. */
+    private val turn = Mutex()
+
+    suspend fun more(count: Int = size) = turn.withLock {
+        if (!ended) reading {
             val first = asked == 0
-            if (first && read.isEmpty()) read = saved(0, size)
-            val page = tryTo { load(asked, size) }.getOrElse { e ->
-                saved(asked, size).ifEmpty { problem = e.inWords(); return@reading }
+            if (first && read.isEmpty()) read = saved(0, count)
+            val page = tryTo { load(asked, count) }.getOrElse { e ->
+                saved(asked, count).ifEmpty { problem = e.inWords(); return@reading }
             }
             val before = if (first) emptyList() else read
             read = before + page
             asked += page.size
-            ended = page.size < size || read.size == before.size
+            ended = page.size < count || read.size == before.size
+        }
+    }
+
+    /** Reads on until [wanted] has come, many at a time. Where it is, or null when it never does. */
+    suspend fun upTo(wanted: String): Int? {
+        while (true) {
+            rows.indexOfFirst { id(it) == wanted }.takeIf { it >= 0 }?.let { return it }
+            if (ended || problem != null) return null
+            more(maxOf(size, 500))
         }
     }
 
@@ -73,7 +86,7 @@ class Pages<T>(
      */
     suspend fun refresh(at: Int = 0) {
         if (asked == 0) return more()
-        reading {
+        turn.withLock { reading {
             val here = rows.getOrNull(at)?.let(read::indexOf)?.coerceAtLeast(0) ?: 0
             val start = (here / size - 1).coerceAtLeast(0) * size
             val count = minOf(3 * size, asked - start)
@@ -83,7 +96,7 @@ class Pages<T>(
                 asked = start + fresh.size
                 if (fresh.size < count) ended = true
             }
-        }
+        } }
     }
 
     private inline fun reading(work: () -> Unit) {

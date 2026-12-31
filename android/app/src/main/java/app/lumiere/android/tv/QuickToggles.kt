@@ -20,11 +20,11 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Animation
 import androidx.compose.material.icons.filled.BugReport
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.NightsStay
 import androidx.compose.material.icons.filled.PhoneIphone
-import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -117,12 +117,12 @@ private fun Song(state: AppState, song: Item) {
             Icon(PlayPause.icon, PlayPause.word, tint = pillTint(Color.White))
         }
         // The panel goes with the song: this button does, and the remote with it.
-        LIconButton({ Music.stop(); state.quickToggles = false }) { Icon(Icons.Default.Stop, "Stop", tint = pillTint(Color.White)) }
+        LIconButton({ Music.stop(); state.quickToggles = false }) { Icon(Icons.Default.Close, "Close the player", tint = pillTint(Color.White)) }
     }
 }
 
 @Composable
-private fun SleepChoices() {
+internal fun SleepChoices() {
     val left = Music.sleepAt?.let { ((it - System.currentTimeMillis()) / 60_000).coerceAtLeast(0) }
     Text("Music sleep timer" + (left?.let { " · $it min left" } ?: ", in minutes"), style = MaterialTheme.typography.labelMedium)
     Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {

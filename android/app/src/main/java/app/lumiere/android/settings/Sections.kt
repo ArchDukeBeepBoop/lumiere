@@ -156,7 +156,7 @@ private fun downloads(p: Prefs, app: () -> AppState) = listOf(
 )
 
 private fun device(p: Prefs, app: () -> AppState) = listOfNotNull(
-    Opt.Action("Software Update", live = { Updater.describe(Updater.status, BuildConfig.VERSION_NAME, System.currentTimeMillis()) }) { app().updateItself() },
+    Opt.Action("Software Update", live = { Updater.describe(Updater.status, BuildConfig.VERSION_NAME, BuildConfig.VERSION_CODE, System.currentTimeMillis()) }) { app().updateItself() },
     Opt.Action("Use this phone as the TV's remote", "On the same Wi-Fi as the TV.") { app().push(Screen.Remote) }.takeIf { Flavor.phone },
     Opt.Toggle(p::remoteTouchpad, "Swipe to move and tap to choose, in place of arrows.").takeIf { Flavor.phone },
     Opt.Toggle(p::phoneRemote, "Phones on this Wi-Fi can pair with a code shown here, then steer the TV.").takeIf { Flavor.tv },

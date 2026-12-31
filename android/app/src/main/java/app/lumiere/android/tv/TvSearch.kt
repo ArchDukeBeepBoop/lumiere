@@ -111,7 +111,7 @@ fun TvSearchScreen(state: AppState) {
 private fun Words(state: AppState, finder: Finder, first: FocusRequester) {
     Text(finder.term.ifEmpty { "Search" }, inLine, style = TvType.title.copy(fontSize = 30.sp), maxLines = 1, overflow = TextOverflow.Ellipsis,
         color = if (finder.term.isEmpty()) Palette.textMuted else Palette.textPrimary)
-    Letters(finder, first)
+    Letters(finder.term, { finder.term = it }, first)
     Kept(finder) { state.push(Screen.SavedSearch(it)) }
     Hints(finder)
     if (finder.people.isNotEmpty()) Row(inLine, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -124,13 +124,14 @@ private fun Words(state: AppState, finder: Finder, first: FocusRequester) {
 /** The page's margin. Its rows pass it as they turn, so each line keeps to it by itself. */
 private val inLine = Modifier.padding(horizontal = TvSpace.margin)
 
+/** One line of letters to sweep along, typing [term]. */
 @Composable
-private fun Letters(finder: Finder, first: FocusRequester) {
+internal fun Letters(term: String, onTerm: (String) -> Unit, first: FocusRequester) {
     LazyRow(Modifier.entered(), contentPadding = PaddingValues(TvSpace.margin, 8.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
         items(KEYS) { key ->
             // The letter under the remote swells; the words beside them would push the line about.
             TvPill({
-                finder.term = when (key) { SPACE -> finder.term + " "; BACK -> finder.term.dropLast(1); CLEAR -> ""; else -> finder.term + key }
+                onTerm(when (key) { SPACE -> "$term "; BACK -> term.dropLast(1); CLEAR -> ""; else -> term + key })
             }, if (key == KEYS.first()) Modifier.focusRequester(first) else Modifier, focusedScale = if (key.length == 1) 1.35f else 1.1f) {
                 Text(if (key == CLEAR) key else key.uppercase(), fontSize = 18.sp)
             }

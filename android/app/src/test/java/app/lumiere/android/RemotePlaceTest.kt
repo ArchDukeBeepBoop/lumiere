@@ -40,7 +40,8 @@ class RemotePlaceTest {
 
     /** regression: a page whose titles came late, a person's for one, was left with the remote on nothing. */
     @Test fun `regression - a page still waiting for the Mac gets the remote when there is something to be on`() {
-        assertTrue(shell.contains("while (!held() && !focus.moveFocus(FocusDirection.Down)) delay("))
+        // Never to the song's bar, which is there before the page is.
+        assertTrue(shell.contains("while (!held() && !SongBar.passedOver { focus.moveFocus(FocusDirection.Down) }) delay("))
     }
 
     /** regression: a cast member's page opened with the remote on nothing. The row it had been on went whole, of which Compose tells nobody. */

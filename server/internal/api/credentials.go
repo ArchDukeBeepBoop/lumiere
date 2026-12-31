@@ -2,6 +2,7 @@ package api
 
 import (
 	"net/http"
+	"strconv"
 	"strings"
 )
 
@@ -16,7 +17,9 @@ type Credentials struct {
 	Device   string
 	DeviceID string
 	Version  string
-	Token    string
+	// Build is an Android app's own number, which tells two builds of one version apart.
+	Build int
+	Token string
 }
 
 // CredentialsFrom reads whichever of the three credential headers are present.
@@ -98,6 +101,8 @@ func parseMediaBrowser(raw string) Credentials {
 			c.DeviceID = value
 		case "version":
 			c.Version = value
+		case "build":
+			c.Build, _ = strconv.Atoi(value)
 		case "token", "accesstoken":
 			c.Token = value
 		}

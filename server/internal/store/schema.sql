@@ -401,3 +401,9 @@ CREATE TABLE IF NOT EXISTS file_check (
     item_id     TEXT PRIMARY KEY NOT NULL,
     fingerprint TEXT NOT NULL
 );
+
+-- What a device runs now, kept up as it updates: the version above was once written at
+-- sign-in alone. The build is an Android app's own number, and the channel is which of
+-- the three apps it is.
+ALTER TABLE token ADD COLUMN build INTEGER;
+ALTER TABLE token ADD COLUMN channel TEXT;

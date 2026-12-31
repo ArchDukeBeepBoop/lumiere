@@ -25,7 +25,6 @@ import app.lumiere.android.api.Item
 import app.lumiere.android.api.Server
 import app.lumiere.android.api.TICKS_PER_SECOND
 import app.lumiere.android.appScope
-import app.lumiere.android.player.Playback
 import app.lumiere.android.player.offersPlay
 import app.lumiere.android.ui.Notice
 import app.lumiere.android.widget.NowPlayingWidget
@@ -140,6 +139,13 @@ object Music {
         player?.addMediaItems(queue.songs.drop(before.songs.size).map(::mediaItem))
     }
 
+    /** The song that is on, and then [songs] in place of what was to follow. */
+    fun goOnWith(songs: List<Item>) {
+        if (isPrivate) roomSongs = roomSongs + songs.map { it.id }
+        shuffle = false
+        arrange(SongQueue(queue.songs.take(queue.at + 1), queue.at).append(songs))
+    }
+
     /** The private room shut: its song stops, and those still to come leave the queue. */
     fun leaveRoom() {
         if (roomSongs.isEmpty()) return
@@ -179,6 +185,8 @@ object Music {
         position = 0.0
         duration = 0.0
         sleepIn(null)
+        // Its session too, or the TV's own launcher goes on showing a player with nothing in it.
+        PlaybackService.musicOver(app)
         NowPlayingWidget.update(app)
     }
 
@@ -243,13 +251,7 @@ object Music {
             player?.run { pause(); seekTo(0, 0) }
         }
 
-        override fun onPlayerError(error: PlaybackException) = Notice.failed(when {
-            current?.onPhone == true -> "This song can't be played."
-            error.errorCode == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED ||
-                error.errorCode == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT -> "Couldn't reach the Mac."
-            error.errorCode == PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS -> Playback.explain(error)
-            else -> "This song can't be played here."
-        })
+        override fun onPlayerError(error: PlaybackException) = Notice.failed(whyNot(error, current))
     }
 
     private var ticker: Job? = null

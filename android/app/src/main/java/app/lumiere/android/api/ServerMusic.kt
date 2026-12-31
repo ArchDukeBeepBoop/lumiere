@@ -7,15 +7,22 @@ import org.json.JSONObject
 data class LyricLine(val text: String, val start: Double?)
 
 suspend fun Server.albums(userId: String, libraryId: String, start: Int, limit: Int, sortBy: String = "SortName",
-                          descending: Boolean = false, artistId: String? = null, genre: String? = null) = items("Items", mapOf(
+                          descending: Boolean = false, artistId: String? = null, genre: String? = null, narrowed: Map<String, String?> = emptyMap()) = items("Items", mapOf(
     "userId" to userId, "ParentId" to if (artistId == null) libraryId else null, "Recursive" to "true",
     "IncludeItemTypes" to "MusicAlbum", "SortBy" to sortBy, "ArtistIds" to artistId, "Genres" to genre,
     "SortOrder" to if (descending) "Descending" else "Ascending", "StartIndex" to "$start", "Limit" to "$limit",
+) + narrowed)
+
+suspend fun Server.artists(userId: String, libraryId: String, start: Int, limit: Int, named: String? = null) = items("Artists/AlbumArtists", mapOf(
+    "userId" to userId, "ParentId" to libraryId, "StartIndex" to "$start", "Limit" to "$limit", "SortBy" to "SortName",
+    "SearchTerm" to named,
 ))
 
-suspend fun Server.artists(userId: String, libraryId: String, start: Int, limit: Int) = items("Artists/AlbumArtists", mapOf(
-    "userId" to userId, "ParentId" to libraryId, "StartIndex" to "$start", "Limit" to "$limit", "SortBy" to "SortName",
-))
+/** The first of a library's albums or songs, by name, from [letter] on. */
+suspend fun Server.firstFrom(userId: String, libraryId: String, type: String, letter: String, narrowed: Map<String, String?>): Item? = items("Items", mapOf(
+    "userId" to userId, "ParentId" to libraryId, "Recursive" to "true", "IncludeItemTypes" to type, "SortBy" to "SortName",
+    "NameStartsWithOrGreater" to letter, "Limit" to "1",
+) + narrowed).firstOrNull()
 
 /** The ten artists most played, then most held. One with no photo carries their newest album's id in [Item.albumId]. */
 suspend fun Server.topArtists(libraryId: String): List<Item> =
@@ -55,11 +62,11 @@ suspend fun Server.musicGenres(userId: String, libraryId: String) =
 
 /** Tracks in a library, an album or by an artist, in the order asked for. */
 suspend fun Server.tracks(userId: String, parentId: String?, start: Int, limit: Int, sortBy: List<String>,
-                          descending: Boolean = false, artistId: String? = null) = items("Items", mapOf(
+                          descending: Boolean = false, artistId: String? = null, narrowed: Map<String, String?> = emptyMap()) = items("Items", mapOf(
     "userId" to userId, "ParentId" to parentId, "Recursive" to "true", "IncludeItemTypes" to "Audio",
     "SortBy" to sortBy.joinToString(","), "SortOrder" to if (descending) "Descending" else "Ascending",
     "StartIndex" to "$start", "Limit" to "$limit", "ArtistIds" to artistId,
-))
+) + narrowed)
 
 fun Server.audioUrl(itemId: String): String =
     url("Audio/$itemId/universal", mapOf("static" to "true", "MediaSourceId" to itemId)).toString()

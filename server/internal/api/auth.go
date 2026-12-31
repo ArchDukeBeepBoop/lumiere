@@ -14,6 +14,8 @@ type AuthHandler struct {
 	Store    *store.Store
 	Identity Identity
 	Log      *slog.Logger
+	// Where the Android apps' newest copies wait.
+	DataDir string
 	// Slows password guessing; nil turns it off (tests). See Throttle.
 	Throttle *Throttle
 }

@@ -4,13 +4,20 @@ import java.security.MessageDigest
 import org.json.JSONArray
 import org.json.JSONObject
 
-/** A device signed in to this account. [current]: this one. */
-data class SignIn(val id: String, val device: String, val client: String, val lastSeen: String?, val current: Boolean)
+/**
+ * A device signed in to this account. [current]: this one. [version] and [built] are what it runs, as far as the Mac knows;
+ * [updateWaits]: a newer copy of its app is on the Mac; [newest]: none is. Neither when it can't be told.
+ */
+data class SignIn(
+    val id: String, val device: String, val client: String, val lastSeen: String?, val current: Boolean,
+    val version: String = "", val built: String? = null, val updateWaits: Boolean = false, val newest: Boolean = false,
+)
 
 suspend fun Server.signIns(): List<SignIn> {
     val list = json("Lumiere/Devices").optJSONArray("Devices") ?: JSONArray()
     return List(list.length()) { i ->
-        list.getJSONObject(i).let { SignIn(it.getString("Id"), it.optString("Device"), it.optString("Client"), it.optString("LastSeen").ifEmpty { null }, it.optBoolean("Current")) }
+        list.getJSONObject(i).let { SignIn(it.getString("Id"), it.optString("Device"), it.optString("Client"), it.optString("LastSeen").ifEmpty { null }, it.optBoolean("Current"),
+            it.optString("Version"), it.optString("Built").ifEmpty { null }, it.optString("Update") == "waiting", it.optString("Update") == "none") }
     }
 }
 

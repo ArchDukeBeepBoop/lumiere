@@ -15,7 +15,8 @@ android {
         // Minutes since 2026, so every build is newer than the last, whichever copy of the code it is made from.
         val minutes = ((System.currentTimeMillis() / 1000 - 1767225600L) / 60).toInt()
         versionCode = minutes
-        versionName = "1.${minutes / 1440}.${minutes % 1440}"
+        // Lumiere's own, the same as the Mac's: release-tools/publish.sh refuses to release them apart.
+        versionName = rootProject.file("version.txt").readText().trim()
     }
     signingConfigs {
         // The key the first installs were signed with, so that an update keeps the sign-in, settings and downloads.

@@ -121,8 +121,45 @@ public struct SignedInDevice: Decodable, Sendable, Identifiable, Hashable {
     public let client: String
     public let lastSeen: String
     public let current: Bool
+    /// What it runs, as the server last heard; nil where it never said.
+    public let version: String?
+    public let built: String?
+    public let update: Update?
+
+    /// Whether a newer copy of its app is on this Mac. Nil is not known, which is not "up to date".
+    public enum Update: String, Decodable, Sendable { case waiting, newest = "none" }
+
     enum CodingKeys: String, CodingKey {
         case id = "Id", device = "Device", client = "Client", lastSeen = "LastSeen", current = "Current"
+        case version = "Version", built = "Built", update = "Update"
+    }
+
+    /// "Lumiere 1.7.0, built 29 December 2026": its version, the day it was built, or both.
+    public func runs(timeZone: TimeZone = .current) -> String? {
+        var style = Date.FormatStyle(date: .long, time: .omitted)
+        style.timeZone = timeZone
+        let day = built.flatMap { try? Date($0, strategy: .iso8601) }.map { $0.formatted(style) }
+        return switch (version, day) {
+        case let (version?, day?): "Lumiere \(version), built \(day)"
+        case let (version?, nil): "Lumiere \(version)"
+        case let (nil, day?): "Built \(day)"
+        case (nil, nil): nil
+        }
+    }
+}
+
+public extension SignedInDevice {
+    /// Invented, for drawing the list with no server.
+    static var demo: [SignedInDevice] {
+        let now = Date()
+        func one(_ id: String, _ device: String, days: Double, version: String? = nil, built: String? = nil, update: Update? = nil) -> SignedInDevice {
+            SignedInDevice(id: id, device: device, client: "Lumiere Android", lastSeen: (now - days * 86_400).ISO8601Format(),
+                           current: id == "mac", version: version, built: built, update: update)
+        }
+        return [one("mac", "Studio Mac", days: 0, version: "1.7.0"),
+                one("phone", "Pocket Phone", days: 0.1, version: "1.7.0", built: "2026-12-31T20:30:00Z", update: .newest),
+                one("tv", "Living Room TV", days: 2, built: "2026-12-23T11:30:00Z", update: .waiting),
+                one("old", "Kitchen Tablet", days: 40)]
     }
 }
 

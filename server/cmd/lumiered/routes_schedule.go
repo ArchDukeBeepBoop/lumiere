@@ -68,7 +68,7 @@ func registerSchedule(authed *http.ServeMux, db *store.Store, cfg config.Config,
 	authed.HandleFunc("POST /Audio/{id}/Lyrics", lyrics.Post)
 	convert := api.ConvertHandler{Store: db, Log: log}
 	authed.HandleFunc("GET /Videos/{id}/aac.mkv", convert.AAC)
-	android := api.AndroidHandler{DataDir: cfg.DataDir, Log: log}
+	android := api.AndroidHandler{Store: db, DataDir: cfg.DataDir, Log: log}
 	authed.HandleFunc("POST /Lumiere/Diagnostics", android.Diagnostics)
 	authed.HandleFunc("GET /Lumiere/Android/Latest", android.Latest)
 	authed.HandleFunc("GET /Lumiere/Android/lumiere.apk", android.Package)

@@ -6,9 +6,12 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -30,17 +33,20 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.lumiere.android.AppState
 import app.lumiere.android.Motion
 import app.lumiere.android.Screen
 import app.lumiere.android.api.Item
-import app.lumiere.android.music.AlbumArt
 import app.lumiere.android.music.Lyrics
 import app.lumiere.android.music.Music
+import app.lumiere.android.music.OnTheDeck
 import app.lumiere.android.music.cover
+import app.lumiere.android.music.coverColour
 import app.lumiere.android.music.lyricsOf
+import app.lumiere.android.music.toneOf
 import coil.compose.AsyncImage
 import kotlinx.coroutines.delay
 
@@ -112,23 +118,26 @@ private fun BoxScope.Words(title: Item, resumes: Boolean) {
     }
 }
 
-/** Music playing: its cover large and faint, then the time, the song and the line being sung, to be read from across the room. */
+/**
+ * Music playing: its record, then the time, the song and the line being sung, to be read from across the room. Each has a place
+ * of its own size: placed by what they held, the cover moved with the length of every line.
+ */
 @Composable
 private fun SongSaver(state: AppState, song: Item) {
     LaunchedEffect(Unit) { Idle.showing = null }
-    val art = cover(song, state.server, 640)
     val lyrics = lyricsOf(song, state.server) as? Lyrics.Lines
-    Box(Modifier.fillMaxSize().background(Color.Black), Alignment.Center) {
-        AsyncImage(art, null, Modifier.fillMaxSize().graphicsLayer { alpha = 0.3f }, contentScale = ContentScale.Crop)
-        Row(Modifier.padding(horizontal = 64.dp), Arrangement.spacedBy(48.dp), Alignment.CenterVertically) {
-            AlbumArt(art, Modifier.size(300.dp), 14.dp, open = true)
-            Column {
+    val colour = coverColour(song, state.server)
+    BoxWithConstraints(Modifier.fillMaxSize().background(Color.Black).background(toneOf(colour)), Alignment.Center) {
+        val side = minOf(maxHeight * 0.54f, maxWidth * 0.31f)
+        Row(Modifier.fillMaxWidth().padding(horizontal = 64.dp), Arrangement.spacedBy(44.dp), Alignment.CenterVertically) {
+            OnTheDeck(song, state.server, side, colour)
+            Column(Modifier.weight(1f).height(side)) {
                 TimeNow()
-                Text(song.name, style = MaterialTheme.typography.headlineMedium, color = Color.White, modifier = Modifier.padding(top = 14.dp), maxLines = 2)
-                Text(song.artistLine, style = MaterialTheme.typography.titleMedium, color = Color.White.copy(alpha = 0.7f))
+                Text(song.name, style = MaterialTheme.typography.headlineMedium, color = Color.White, modifier = Modifier.padding(top = 10.dp), maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text(song.artistLine, style = MaterialTheme.typography.titleMedium, color = Color.White.copy(alpha = 0.7f), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 val sung = lyrics?.sung?.let { lyrics.lines.getOrNull(it)?.text }.orEmpty()
-                if (sung.isNotBlank()) Crossfade(sung, label = "sung") { line ->
-                    Text(line, color = Color.White, fontSize = 30.sp, fontWeight = FontWeight.Bold, lineHeight = 38.sp, modifier = Modifier.padding(top = 28.dp), maxLines = 3)
+                Crossfade(sung, Modifier.weight(1f).fillMaxWidth().padding(top = 20.dp), label = "sung") { line ->
+                    Text(line, color = Color.White, fontSize = 28.sp, fontWeight = FontWeight.Bold, lineHeight = 36.sp, maxLines = 3, overflow = TextOverflow.Ellipsis)
                 }
             }
         }

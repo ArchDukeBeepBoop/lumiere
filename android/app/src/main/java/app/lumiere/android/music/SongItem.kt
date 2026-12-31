@@ -4,10 +4,12 @@ import android.net.Uri
 import androidx.annotation.OptIn
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
+import androidx.media3.common.PlaybackException
 import androidx.media3.common.util.UnstableApi
 import app.lumiere.android.api.Item
 import app.lumiere.android.api.Server
 import app.lumiere.android.api.audioUrl
+import app.lumiere.android.player.Playback
 
 /** A song as the player takes it: from the Mac, or this phone's own. A [private] one is not named on the lock screen. */
 internal fun songItem(song: Item, server: Server?, private: Boolean): MediaItem = MediaItem.Builder()
@@ -24,3 +26,13 @@ internal fun songItem(song: Item, server: Server?, private: Boolean): MediaItem 
 private val unnamed = MediaMetadata.Builder().setTitle("Lumiere").setDisplayTitle("Lumiere").setSubtitle("").setDescription("")
     .setArtist("").setAlbumTitle("").setAlbumArtist("").setComposer("").setWriter("").setConductor("").setGenre("").setStation("")
     .setArtworkData(ByteArray(0), MediaMetadata.PICTURE_TYPE_OTHER).build()
+
+/** Why [song] is not heard, in words. */
+@OptIn(UnstableApi::class)
+internal fun whyNot(error: PlaybackException, song: Item?): String = when {
+    song?.onPhone == true -> "This song can't be played."
+    error.errorCode == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED ||
+        error.errorCode == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT -> "Couldn't reach the Mac."
+    error.errorCode == PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS -> Playback.explain(error)
+    else -> "This song can't be played here."
+}

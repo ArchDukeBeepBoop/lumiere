@@ -37,7 +37,9 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import app.lumiere.android.music.MiniPlayer
+import app.lumiere.android.tv.SongBar
 import app.lumiere.android.tv.TvMenu
+import app.lumiere.android.tv.rightGoesToSong
 import app.lumiere.android.ui.LocalFormFactor
 import app.lumiere.android.ui.MaterialYou
 import app.lumiere.android.ui.OnPage
@@ -66,7 +68,9 @@ internal fun Shell(state: AppState, page: @Composable (Screen) -> Unit) {
     val names = state.stack.mapIndexed { i, screen -> placeOf(screen, i + 1, state.roomOpen) }
     val places = rememberPlaces(names.toSet())
     var onTabs by remember { mutableStateOf(false) }
-    if (tv) KeepsRemote(state, places, names.last()) { onTabs }
+    // The song's bar is the TV's: the headset has it among its tabs, and the phone has its own.
+    val songBar = tv && !Flavor.quest && !fullScreen
+    if (tv) KeepsRemote(state, places, names.last()) { onTabs || SongBar.on }
     val room = when {
         fullScreen -> Modifier
         tv -> Modifier.systemBarsPadding().imePadding()
@@ -77,10 +81,11 @@ internal fun Shell(state: AppState, page: @Composable (Screen) -> Unit) {
     val typing = WindowInsets.isImeVisible
     Column(Modifier.fillMaxSize().then(if (Flavor.quest && tv) Modifier.questGround() else Modifier.background(Palette.ground)).then(room)) {
         if (Flavor.quest && tv && !fullScreen) QuestTabBar(state, tabs, top, Modifier.align(Alignment.CenterHorizontally).onFocusChanged { onTabs = it.hasFocus })
-        Box(Modifier.weight(1f)) {
+        Box(Modifier.weight(1f).then(if (songBar) Modifier.rightGoesToSong() else Modifier)) {
             Pages(state, places, names, tabs, tv, page)
             if (!fullScreen) OverPages(state, tabs, tv, typing)
         }
+        if (songBar) SongBar(state)
         if (!tv && !fullScreen && !typing) PhoneTabBar(tabs, state)
     }
 }
@@ -111,7 +116,7 @@ private fun KeepsRemote(state: AppState, places: Places, name: String, onTabs: (
         fun held() = onTabs() || places[name]?.held == true
         repeat(3) { delay(120); if (held() || OnPage.back()) return@LaunchedEffect }
         // There may be nothing to go to yet: the page is still waiting for the Mac.
-        while (!held() && !focus.moveFocus(FocusDirection.Down)) delay(300)
+        while (!held() && !SongBar.passedOver { focus.moveFocus(FocusDirection.Down) }) delay(300)
     }
 }
 

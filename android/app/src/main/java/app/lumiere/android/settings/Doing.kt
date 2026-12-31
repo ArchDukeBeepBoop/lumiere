@@ -23,7 +23,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import app.lumiere.android.AppState
-import app.lumiere.android.BuildConfig
+import app.lumiere.android.Version
 import app.lumiere.android.Diagnostics
 import app.lumiere.android.PrefNames
 import app.lumiere.android.Prefs
@@ -102,7 +102,7 @@ private fun about(context: Context, mac: String?): String {
         NetworkInterface.getNetworkInterfaces().toList().flatMap { it.inetAddresses.toList() }.firstOrNull { !it.isLoopbackAddress && it is Inet4Address }?.hostAddress
     }.getOrNull()
     return listOf(
-        "Lumiere ${BuildConfig.VERSION_NAME}",
+        "Lumiere ${Version.installed}",
         "${Build.MANUFACTURER} ${Build.MODEL}, Android ${Build.VERSION.RELEASE}",
         "Memory: ${sizeInWords(memory.availMem)} free of ${sizeInWords(memory.totalMem)}",
         "Storage: ${sizeInWords(context.filesDir.usableSpace)} free of ${sizeInWords(context.filesDir.totalSpace)}",

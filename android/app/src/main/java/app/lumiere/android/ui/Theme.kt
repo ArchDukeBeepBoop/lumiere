@@ -186,4 +186,9 @@ object Stock {
     val filmBase = Color(0xFF0C0B0A)
     val filmHole = Color(0xFFADA594)
     val vinyl = Color(0xFF29292B)
+    /** The arm of the record player, and what it turns on. */
+    val arm = Color(0xFFD6D2CB)
+    val armFoot = Color(0xFF8D8A85)
+    /** What a song with no cover is shown on a tone of. */
+    val sleeve = Color(0xFF3A342E)
 }

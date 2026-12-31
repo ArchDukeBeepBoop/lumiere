@@ -86,7 +86,6 @@ internal fun TvRow(state: AppState, server: Server, row: HomeRow, screen: Dp, at
             val key = e.nativeKeyEvent
             when {
                 key.action != KeyEvent.ACTION_DOWN -> false
-                key.keyCode == KeyEvent.KEYCODE_DPAD_RIGHT -> at.along == row.cards.lastIndex
                 // The headset has no menu at the side.
                 key.keyCode == KeyEvent.KEYCODE_DPAD_LEFT && at.along == 0 && !Flavor.quest -> { if (key.repeatCount == 0) state.tvMenuOpen = true; true }
                 else -> false

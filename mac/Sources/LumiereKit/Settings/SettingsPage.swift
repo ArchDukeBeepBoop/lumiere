@@ -60,7 +60,7 @@ public enum SettingsPage: String, CaseIterable, Identifiable, Sendable {
         case .schedule: ("clock.arrow.2.circlepath", "When it scans, and when it works", "background night watched percent drive rest")
         case .providers: ("key", "Your own keys, for fixing a wrong match", "api tmdb tvdb myanimelist token scraper")
         case .serverMetadata: ("text.magnifyingglass", "Names, descriptions and posters", "scrape anilist tmdb poster unnamed")
-        case .account: ("person.crop.circle", "Password, devices, and signing out", "sign out log out user address jellyfin")
+        case .account: ("person.crop.circle", "Password, signing out, and what each device runs", "version update sign out log out user address jellyfin")
         case .health: ("stethoscope", "What is wrong, and mending it", "broken duplicate empty repair scan fix corrupt blank space freed smaller converted")
         case .overview: ("chart.bar", "How much there is, and how much is watched", "size count statistics stats largest")
         case .missingArtwork: ("photo", "Find posters, or replace them all", "fetch covers scrape")

@@ -1,5 +1,7 @@
 package app.lumiere.android.music
 
+import android.content.Context
+import android.content.Intent
 import androidx.annotation.OptIn
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
@@ -50,6 +52,9 @@ class PlaybackService : MediaSessionService() {
 
     companion object {
         private var running: PlaybackService? = null
+
+        /** Music was closed. A video that has the session keeps it. */
+        fun musicOver(context: Context) { if (video == null) context.stopService(Intent(context, PlaybackService::class.java)) }
 
         /** The video on the lock screen, or null to hand it back to music. */
         var video: Player? = null

@@ -106,7 +106,7 @@ object Updater {
         if (status is Status.Fetching) return null
         val update = ready ?: check(server) ?: return when (val s = status) {
             is Status.Unreachable -> s.why
-            else -> "Lumiere ${BuildConfig.VERSION_NAME} is the newest on the Mac."
+            else -> "Lumiere ${Version.installed} is the newest on the Mac."
         }
         status = Status.Fetching(update, null)
         val why = withContext(Dispatchers.IO) {
@@ -169,12 +169,12 @@ object Updater {
     }
 
     /** What Settings and the recovery screen say, as a title and a line under it. Pure, so it is tested. */
-    internal fun describe(s: Status, installed: String, now: Long): Pair<String, String> = when (s) {
-        Status.Idle -> "Check for Update" to "Lumiere $installed is installed. New versions come from the Mac."
+    internal fun describe(s: Status, name: String, build: Int, now: Long): Pair<String, String> = when (s) {
+        Status.Idle -> "Check for Update" to "Lumiere ${Version.words(name, build)} is installed. New versions come from the Mac."
         Status.Checking -> "Checking…" to "Asking the Mac for a newer Lumiere."
-        is Status.Current -> "Check for Update" to "Lumiere $installed is up to date. Checked ${ago(now - s.at)}."
+        is Status.Current -> "Check for Update" to "Lumiere ${Version.words(name, build)} is up to date. Checked ${ago(now - s.at)}."
         is Status.Unreachable -> "Check Again" to s.why
-        is Status.Ready -> "Update to ${s.update.name}" to "Lumiere ${s.update.name} is on the Mac. You have $installed."
+        is Status.Ready -> "Update to ${s.update.name}" to "Lumiere ${Version.words(s.update.name, s.update.code, build)} is on the Mac. You have ${Version.words(name, build, s.update.code)}."
         is Status.Fetching -> (s.fraction?.let { "Downloading… ${(it * 100).toInt()}%" } ?: "Downloading…") to
             "Lumiere ${s.update.name}, from the Mac. Keep using the app; Android asks before it installs."
         is Status.Confirming -> "Install ${s.update.name}" to "Confirm on screen. If the prompt closed, press to show it again."

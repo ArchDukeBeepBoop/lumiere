@@ -23,13 +23,17 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
+import app.lumiere.android.ui.OnPage
 import app.lumiere.android.ui.OverPage
 import app.lumiere.android.ui.TvPill
 import app.lumiere.android.ui.TvType
@@ -46,13 +50,16 @@ internal fun TvChooser(title: String, options: List<String>, current: String?, a
     val list = rememberLazyListState(now)
     val here = remember { FocusRequester() }
     LaunchedEffect(Unit) { delay(60); runCatching { here.requestFocus() } }
-    BackHandler(onBack = onClose)
+    var done by remember { mutableStateOf(false) }
+    /** What asked has the remote before this goes: gone with it, Android would give it to the first thing on the page. */
+    fun close(pick: () -> Unit) { done = true; OnPage.back(); pick(); onClose() }
+    BackHandler { close { } }
     Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.35f)), Alignment.CenterEnd) {
-        Column(Modifier.holdsRemote().padding(end = 36.dp).width(340.dp).heightIn(max = 480.dp).frosted(22).padding(10.dp)) {
+        Column(Modifier.holdsRemote { done }.padding(end = 36.dp).width(340.dp).heightIn(max = 480.dp).frosted(22).padding(10.dp)) {
             Text(title, Modifier.padding(start = 14.dp, top = 6.dp, bottom = 8.dp), style = TvType.meta)
             LazyColumn(state = list, verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 itemsIndexed(all) { i, (value, label) ->
-                    TvPill({ onPick(value); onClose() }, Modifier.fillMaxWidth().then(if (i == now) Modifier.focusRequester(here) else Modifier), shape = RoundedCornerShape(12.dp)) {
+                    TvPill({ close { onPick(value) } }, Modifier.fillMaxWidth().then(if (i == now) Modifier.focusRequester(here) else Modifier), shape = RoundedCornerShape(12.dp)) {
                         Box(Modifier.size(22.dp)) { if (value == current) Icon(Icons.Default.Check, null, Modifier.size(20.dp)) }
                         Spacer(Modifier.width(8.dp))
                         Text(label, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)

@@ -8,6 +8,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"lumiere-server/internal/store"
 )
 
 // The Android app's two ways home: what it was doing, and a newer copy of
@@ -15,6 +17,7 @@ import (
 // say what went wrong, or to be updated, than through the server it already
 // talks to.
 type AndroidHandler struct {
+	Store   *store.Store
 	DataDir string
 	Log     *slog.Logger
 }
@@ -66,6 +69,16 @@ func (h AndroidHandler) Latest(w http.ResponseWriter, r *http.Request) {
 	if dir == "" {
 		http.NotFound(w, r)
 		return
+	}
+	// Asking for its own copy is how a device says which of the apps it is.
+	if sess, ok := SessionFrom(r.Context()); ok && h.Store != nil {
+		channel := r.PathValue("channel")
+		if channel == "" {
+			channel = "tv"
+		}
+		if err := h.Store.NoteChannel(sess, channel); err != nil {
+			h.Log.Error("a device's app was not kept", "error", err)
+		}
 	}
 	raw, err := os.ReadFile(filepath.Join(dir, "version.json"))
 	if err != nil {

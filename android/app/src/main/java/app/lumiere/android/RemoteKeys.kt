@@ -7,9 +7,11 @@ import android.os.SystemClock
 import android.view.KeyEvent
 import app.lumiere.android.api.shuffleFrom
 import app.lumiere.android.music.Music
+import app.lumiere.android.tv.SongBar
 import app.lumiere.android.ui.FocusDirection
 import app.lumiere.android.ui.Idle
 import app.lumiere.android.ui.Notice
+import app.lumiere.android.ui.OnPage
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -21,6 +23,7 @@ internal class RemoteKeys(private val state: AppState, private val tick: () -> U
     private var backHeld = false
     private var menuHeld = false
     private var playHeld = false
+    private var musicClosed = false
     private var lastPlay = 0L
     private var pendingPlay: Job? = null
 
@@ -37,7 +40,8 @@ internal class RemoteKeys(private val state: AppState, private val tick: () -> U
         return when (event.keyCode) {
             KeyEvent.KEYCODE_BACK -> back(event, down)
             KeyEvent.KEYCODE_MENU -> menu(event, down)
-            KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, KeyEvent.KEYCODE_MEDIA_PLAY -> play(event, down)
+            KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, KeyEvent.KEYCODE_MEDIA_PLAY -> closesMusic(event, down) || play(event, down)
+            KeyEvent.KEYCODE_MEDIA_STOP -> (Music.current != null).also { if (it && down) closeMusic() }
             else -> false
         }
     }
@@ -90,13 +94,28 @@ internal class RemoteKeys(private val state: AppState, private val tick: () -> U
         return (!down && menuHeld).also { if (it) menuHeld = false }
     }
 
+    /** Play/Pause held while music is on closes the player, from any page. Its release is not also a press. */
+    private fun closesMusic(event: KeyEvent, down: Boolean): Boolean {
+        if (down && event.repeatCount == 3 && Music.current != null) { closeMusic(); musicClosed = true }
+        if (!musicClosed) return false
+        if (!down) musicClosed = false
+        return true
+    }
+
+    private fun closeMusic() {
+        if (SongBar.on) OnPage.back()
+        Music.stop()
+        if (state.top == Screen.NowPlaying) state.pop()
+        Notice.show("Music closed")
+    }
+
     /**
      * Play/Pause on a card plays it (a show, its next episode). Held, it shuffles; pressed twice quickly on Home, it
      * plays the first title in Up Next, wherever the remote is.
      */
     private fun play(event: KeyEvent, down: Boolean): Boolean {
-        // Music that is heard is what the button pauses, on whatever card the remote is.
-        if (Music.isPlaying && event.keyCode == KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE) {
+        // Music that is heard is what the button pauses, on whatever card the remote is. On the song's own bar it plays it, too.
+        if ((Music.isPlaying || SongBar.on) && event.keyCode == KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE) {
             if (!down) Music.toggle()
             return true
         }

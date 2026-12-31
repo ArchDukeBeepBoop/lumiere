@@ -38,7 +38,8 @@ type Auth struct {
 // is wrong the first time a subtitle or trickplay URL is added.
 func (a Auth) RequireAuth(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		token := CredentialsFrom(r.Header).Token
+		creds := CredentialsFrom(r.Header)
+		token := creds.Token
 		if token == "" {
 			unauthorized(w)
 			return
@@ -57,6 +58,9 @@ func (a Auth) RequireAuth(next http.Handler) http.Handler {
 			}
 			unauthorized(w)
 			return
+		}
+		if err := a.Store.NoteVersion(sess, creds.Version, creds.Build); err != nil && a.Log != nil {
+			a.Log.Error("a device's version was not kept", "error", err)
 		}
 		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), sessionKey{}, sess)))
 	})

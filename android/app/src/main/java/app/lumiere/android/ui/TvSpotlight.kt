@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -49,15 +48,11 @@ import androidx.compose.ui.unit.dp
 import app.lumiere.android.AppState
 import app.lumiere.android.Flavor
 import app.lumiere.android.Motion
-import app.lumiere.android.Screen
 import app.lumiere.android.api.Item
 import app.lumiere.android.api.Server
 import app.lumiere.android.api.tryTo
 import app.lumiere.android.detailOf
 import app.lumiere.android.list
-import app.lumiere.android.music.AlbumArt
-import app.lumiere.android.music.Music
-import app.lumiere.android.music.cover
 import app.lumiere.android.resume
 import coil.Coil
 import coil.request.ImageRequest
@@ -102,7 +97,7 @@ internal fun SpotlightPicture(state: AppState, server: Server, title: Item?, nex
     }
 }
 
-private enum class Spot { Play, Info, Song }
+private enum class Spot { Play, Info }
 
 /**
  * The words of the spotlight's [title], number [at] of [count], and what can be done with it. [turn] goes to the one before or
@@ -111,8 +106,6 @@ private enum class Spot { Play, Info, Song }
 @Composable
 internal fun Spotlight(state: AppState, server: Server, title: Item, at: Int, count: Int, news: String?, resting: Boolean, play: FocusRequester,
                        modifier: Modifier, turn: (Int) -> Unit) {
-    val song = Music.current?.takeIf { Music.isPlaying && !Flavor.quest }
-    val cover = remember { FocusRequester() }
     var on by remember { mutableStateOf<Spot?>(null) }
     fun Modifier.tells(spot: Spot) = onFocusChanged { if (it.hasFocus) on = spot else if (on == spot) on = null }
     // With the remote on Play or More Info the title is being read.
@@ -127,12 +120,10 @@ internal fun Spotlight(state: AppState, server: Server, title: Item, at: Int, co
             KeyEvent.KEYCODE_DPAD_LEFT -> (on == Spot.Play && count > 1).also { if (it) turn(-1) }
             KeyEvent.KEYCODE_DPAD_RIGHT -> (on == Spot.Info && count > 1).also { if (it) turn(1) }
             KeyEvent.KEYCODE_DPAD_UP -> when {
-                song != null && on != Spot.Song -> runCatching { cover.requestFocus() }.isSuccess
                 // The headset's tabs are above the page, where the remote goes by itself.
                 Flavor.quest -> false
                 else -> { state.tvMenuOpen = true; true }
             }
-            KeyEvent.KEYCODE_DPAD_DOWN -> on == Spot.Song && runCatching { play.requestFocus() }.isSuccess
             else -> false
         }
     }) {
@@ -140,10 +131,6 @@ internal fun Spotlight(state: AppState, server: Server, title: Item, at: Int, co
         if (state.roomOpen) Text("Private Room", Modifier.align(Alignment.TopStart).padding(start = TvSpace.margin, top = 28.dp)
             .background(Palette.accent, RoundedCornerShape(50)).padding(horizontal = 12.dp, vertical = 4.dp),
             style = MaterialTheme.typography.labelLarge, color = Palette.onAccent)
-        // At the right: on the left the title's name reaches as high as this.
-        if (song != null) Box(Modifier.align(Alignment.TopEnd).padding(end = TvSpace.margin, top = 28.dp)) {
-            SongBanner(song, server, Modifier.focusRequester(cover).tells(Spot.Song)) { state.push(Screen.NowPlaying) }
-        }
         Column(Modifier.align(Alignment.BottomStart).padding(start = TvSpace.margin, bottom = 30.dp).widthIn(max = 420.dp), Arrangement.spacedBy(10.dp)) {
             // The private room's is lower, and has no room for the story.
             val low = state.heroShare < 0.85f
@@ -168,18 +155,5 @@ internal fun Spotlight(state: AppState, server: Server, title: Item, at: Int, co
         if (news != null) Text(news, Modifier.align(Alignment.BottomStart).padding(start = TvSpace.margin, bottom = 2.dp), style = TvType.meta, maxLines = 1,
             overflow = TextOverflow.Ellipsis)
         PageDots(count, at, Modifier.align(Alignment.BottomEnd).padding(end = TvSpace.margin, bottom = 44.dp))
-    }
-}
-
-/** What is playing, over the spotlight. [modifier] is for its cover, which opens the player. */
-@Composable
-private fun SongBanner(song: Item, server: Server, modifier: Modifier, onOpen: () -> Unit) {
-    Row(Modifier.frosted().padding(10.dp), Arrangement.spacedBy(14.dp), Alignment.CenterVertically) {
-        AlbumArt(cover(song, server, 160), modifier.size(64.dp).focusCard(onClick = onOpen), name = song.name)
-        Column(Modifier.widthIn(max = 320.dp).padding(end = 8.dp)) {
-            Text("Now Playing", style = MaterialTheme.typography.labelMedium, color = Palette.accent)
-            Text(song.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(song.artistLine, style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        }
     }
 }

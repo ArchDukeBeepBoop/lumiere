@@ -50,13 +50,14 @@ class SignInKeeperTest {
         assertTrue(Sources.body(Sources.main("AppState.kt"), "fun signOut()").contains("keeper.end(mac)"))
     }
 
-    @Test fun `a device is said in words`() {
+    @Test fun `a device is said in words, with what it runs`() {
         val now = Instant.parse("2026-12-23T12:00:00Z")
         fun line(seen: String?, here: Boolean = false) = lineOf(SignIn("1", "TV", "Lumiere Android", seen, here), now)
-        assertEquals("This device", line("2026-12-23T11:00:00Z", here = true))
-        assertEquals("Lumiere Android, used today", line("2026-12-23T11:00:00Z"))
-        assertEquals("Lumiere Android, used yesterday", line("2026-12-22T11:00:00Z"))
-        assertEquals("Lumiere Android, used 11 days ago", line("2026-12-12T11:00:00Z"))
-        assertEquals("Lumiere Android", line(null))
+        assertEquals("This device, Lumiere ${Version.installed}", line("2026-12-23T11:00:00Z", here = true))
+        assertEquals("Lumiere 1.7.0, built 22 December 2026, used today", lineOf(SignIn("1", "TV", "Lumiere Android", "2026-12-23T11:00:00Z", false, "1.7.0", "2026-12-22T12:00:00Z"), now))
+        assertEquals("Version not known, used today", line("2026-12-23T11:00:00Z"))
+        assertEquals("Version not known, used yesterday", line("2026-12-22T11:00:00Z"))
+        assertEquals("Version not known, used 11 days ago", line("2026-12-12T11:00:00Z"))
+        assertEquals("Version not known", line(null))
     }
 }

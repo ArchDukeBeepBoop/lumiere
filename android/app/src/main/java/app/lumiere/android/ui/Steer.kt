@@ -45,16 +45,16 @@ fun Modifier.wayIn(row: WayIn): Modifier {
 }
 
 /**
- * A row the remote comes back to where it left it, and comes into by [first] or by its nearest card. That is for the arrows: a
- * card asked for itself is given the remote. A plain row, which is no list, needs focusGroup after this. Compose's own
- * focusRestorer keeps every row the remote has left, and closes the app when one of them goes from the page.
+ * A row the remote comes back to where it left it, comes into by [first] or by its nearest card, and does not leave by Right:
+ * Compose would go on up to the tabs. That is for the arrows: a card asked for itself is given the remote. A plain row needs
+ * focusGroup after this. Compose's own focusRestorer keeps every row left, and closes the app when one of them goes.
  */
 @OptIn(ExperimentalComposeUiApi::class)
 @Composable
 fun Modifier.entered(first: WayIn? = null): Modifier {
     val row = remember { FocusRequester() }
     return focusRequester(row).focusProperties {
-        exit = { row.saveFocusedChild(); FocusRequester.Default }
+        exit = { way -> row.saveFocusedChild(); if (way == FocusDirection.Right) FocusRequester.Cancel else FocusRequester.Default }
         enter = { way ->
             when {
                 way == FocusDirection.Enter -> FocusRequester.Default
@@ -65,6 +65,10 @@ fun Modifier.entered(first: WayIn? = null): Modifier {
         }
     }
 }
+
+/** Songs in columns, that Right does not leave, as it does not a row. */
+@OptIn(ExperimentalComposeUiApi::class)
+fun Modifier.endsAtRight(): Modifier = focusProperties { exit = { if (it == FocusDirection.Right) FocusRequester.Cancel else FocusRequester.Default } }.focusGroup()
 
 /** A column that is left only sideways: Up and Down stop at its ends. A page that wants the remote may still ask for it. */
 @OptIn(ExperimentalComposeUiApi::class)
