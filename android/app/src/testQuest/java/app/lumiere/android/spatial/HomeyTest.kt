@@ -15,6 +15,20 @@ class HomeyTest {
         assertTrue(ScreenGlow.strength(lit = true) < ScreenGlow.strength(lit = false))
     }
 
+    @Test fun `regression - the glow ends inside its panel on every side, with no edge to see`() {
+        // Wide, wider and tall: it was a circle, cut off above and below, seen as a ringed halo.
+        for ((w, h) in listOf(16f to 9f, 2.39f to 1f, 4f to 3f, 9f to 16f)) {
+            val (pw, ph) = ScreenGlow.size(w, h)
+            assertTrue("$w by $h", ScreenGlow.reach(w, h) < minOf(pw - w, ph - h) / 2)
+        }
+        assertEquals(1f, ScreenGlow.falloff(0f), 0f)
+        assertEquals(0f, ScreenGlow.falloff(1f), 0f)
+        // It nears nothing ever more slowly, so its end is no line, and no step on the way is a jump.
+        val steps = (0..100).map { ScreenGlow.falloff(it / 100f) }.zipWithNext { x, y -> x - y }
+        assertTrue(steps.all { it > 0f } && steps.last() < 0.001f)
+        assertTrue(steps.zipWithNext().all { (x, y) -> y <= x + 1e-6f })
+    }
+
     @Test fun `a dark film still glows in its own colour`() {
         val c = ScreenGlow.tone(FilmLight.Rgb(0.1f, 0.05f, 0.02f))
         assertEquals(1f, c.red, 1e-2f)
