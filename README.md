@@ -22,12 +22,16 @@ network.
 - **Two rooms.** A Main Room, and a Private Room for libraries you'd rather keep to yourself — off Home, search and Continue Watching until you open it, with Touch ID, blurred covers and its own settings.
 - **Find the best thing to watch.** Every library filters by genre, tag, studio, year, season, format, status, language and more, and sorts by what is trending, popular this month, this year or overall, and best rated. Ratings are on the posters.
 - **A card for every library.** On Home, films are tickets, anime are manga volumes, series are video tapes and collections are box sets. Pick each library's card in Settings, or keep posters.
+- **Folders worth browsing.** Folder view shows what is in each folder and fills the page. Move To files a video in one click, and moves made in Finder are followed.
 - **On This Computer.** A file browser for the videos already on your Mac and its drives: length, quality and size in a list, and a preview pane with stills from the file you pick, its audio and subtitle languages, and resume.
 - **Collections that make themselves.** Film series are gathered into collections room by room, with posters and overviews; identify, scan or discover more by hand.
 - **Theme collections.** Immortality, Time Loops, Cop Dramas and more, built from the movie database's keywords with designed posters and backdrops — and your own themes from any keywords.
 - **A player worth using.** Direct play whenever possible (AVPlayer or libmpv), an Apple TV–style audio and subtitles menu, chapters, skip intro and recap, Up Next at the credits, dialogue enhancement, picture in picture, and subtitle search with automatic sync.
 - **Queues and playlists.** Play Next and Add to Queue from any title; save a queue as a playlist the phone and TV can play too.
 - **At home on macOS.** Control Center's Now Playing and the media keys, Continue Watching on the Dock menu and in a desktop widget.
+- **Downloads for the road.** Pack for a Trip fills the hours you have, and a show can keep its next episodes ready by itself.
+- **Carry on elsewhere.** Stop on one device and go on from the same second on another.
+- **Settings you can find your way in.** Search them, undo a change, and let the seldom-used ones fold away. Library Health says what is wrong in a sentence and mends what it can.
 - **Live everywhere.** A change feed keeps every device current within a second; watched state and favourites made offline are delivered later.
 
 ## Getting started
@@ -47,7 +51,7 @@ network.
    cd mac && ./Scripts/install.sh
    ```
 4. **Open Lumiere.** It finds the server, asks you to create your account, and walks you through adding your libraries.
-5. **Phone and TV:** in the Mac app, turn on Settings › Library › Server Schedule › *Share on my home network*, then build the Android app (`cd android && ./gradlew assembleRelease`) and install it. It finds the server on your Wi-Fi, and the same guide runs there.
+5. **Phone and TV:** in the Mac app, turn on Settings › Server › Server Schedule › *Share on my home network*, then build the Android app (`cd android && ./gradlew assembleRelease`) and install it. It finds the server on your Wi-Fi, and the same guide runs there.
 
 ### Posters and details
 
