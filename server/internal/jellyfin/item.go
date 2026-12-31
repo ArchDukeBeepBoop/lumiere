@@ -75,7 +75,14 @@ type BaseItem struct {
 	// forever and only refetches when it changes (§7.1).
 	ImageTags map[string]string `json:"ImageTags"`
 	// Where the poster came from; see store.PosterSource. Lumiere's own field.
-	LumierePosterSource     string   `json:"LumierePosterSource,omitempty"`
+	LumierePosterSource string `json:"LumierePosterSource,omitempty"`
+	// What the file lacks: "empty", "holes" or "cut". See media.Missing. Lumiere's own field.
+	LumiereMissing string `json:"LumiereMissing,omitempty"`
+	// LumiereSize is the file's, in bytes: sent only with what is packed for a trip.
+	LumiereSize int64 `json:"LumiereSize,omitempty"`
+	// LumiereEpisodes and LumiereWatched are a show's, its specials left out: what its card says.
+	LumiereEpisodes         *int     `json:"LumiereEpisodes,omitempty"`
+	LumiereWatched          *int     `json:"LumiereWatched,omitempty"`
 	BackdropImageTags       []string `json:"BackdropImageTags"`
 	ParentBackdropItemId    string   `json:"ParentBackdropItemId,omitempty"`
 	ParentBackdropImageTags []string `json:"ParentBackdropImageTags,omitempty"`

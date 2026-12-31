@@ -45,7 +45,7 @@ struct TicketShape: Shape {
 }
 
 /// The dashed line a ticket tears along.
-private struct Perforation: Shape {
+struct Perforation: Shape {
     static let dashes = StrokeStyle(lineWidth: 1.5, dash: [4, 4])
     let tear: CGFloat
 

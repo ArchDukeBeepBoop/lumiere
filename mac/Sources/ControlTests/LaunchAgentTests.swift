@@ -51,13 +51,21 @@ func testServerLaunchAgent() {
     let build = "/Users/me/Lumiere/build/Lumiere.app/Contents/Resources/lumiered"
     expect(ServerLaunchAgent.binary(in: ServerLaunchAgent.plist(binary: URL(fileURLWithPath: installed))) == installed,
            "the agent's server is read back from its file")
-    expect(!ServerLaunchAgent.mayClaim(thisBinary: build, existingBinary: installed, exists: { _ in true }),
+    expect(!ServerLaunchAgent.mayClaim(thisBinary: build, existingBinary: installed, loadedBinary: nil, exists: { _ in true }),
            "regression: a build copy leaves an installed server serving")
-    expect(ServerLaunchAgent.mayClaim(thisBinary: installed, existingBinary: build, exists: { _ in true }),
+    expect(ServerLaunchAgent.mayClaim(thisBinary: installed, existingBinary: build, loadedBinary: build, exists: { _ in true }),
            "the installed app always takes it back")
-    expect(ServerLaunchAgent.mayClaim(thisBinary: build, existingBinary: installed, exists: { _ in false }),
+    expect(ServerLaunchAgent.mayClaim(thisBinary: build, existingBinary: installed, loadedBinary: nil, exists: { _ in false }),
            "an installed server that is gone does not hold the agent")
-    expect(ServerLaunchAgent.mayClaim(thisBinary: build, existingBinary: nil, exists: { _ in true }),
+    expect(ServerLaunchAgent.mayClaim(thisBinary: build, existingBinary: nil, loadedBinary: nil, exists: { _ in true }),
            "with no agent, any copy may start one")
+
+    // regression: a build copy opened with a home folder of its own found no agent file
+    // there, and took the running server over.
+    expect(!ServerLaunchAgent.mayClaim(thisBinary: build, existingBinary: nil, loadedBinary: installed, exists: { _ in true }),
+           "regression: a build copy leaves the installed server that is running alone, with no file to go by")
+    expect(ServerLaunchAgent.mayClaim(thisBinary: build, existingBinary: nil, loadedBinary: build, exists: { _ in true }),
+           "its own running server does not stand in its way")
+    expect(source.contains("loadedBinary: await job()?.program"), "regression: what launchd is running is asked about")
 }
 

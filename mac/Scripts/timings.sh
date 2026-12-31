@@ -18,7 +18,7 @@ fi
 { [ -f "$LOG.1" ] && cat "$LOG.1"; cat "$LOG"; } | python3 -c '
 import re, sys
 since = sys.argv[1]
-home, card, reasons = [], [], {}
+home, card, reasons, opened, stalls = [], [], {}, [], []
 for line in sys.stdin:
     stamp = line.split(" ", 1)[0]
     if since and stamp < since:
@@ -27,6 +27,12 @@ for line in sys.stdin:
     if m:
         home.append(float(m.group(2)))
         reasons.setdefault(m.group(1), []).append(float(m.group(2)))
+    m = re.search(r"\[launch\] ready in ([0-9.]+)s", line)
+    if m:
+        opened.append(float(m.group(1)))
+    m = re.search(r"\[stall\] the window did not answer for ([0-9.]+)s, ([0-9.]+)s of it working", line)
+    if m:
+        stalls.append((float(m.group(1)), float(m.group(2)), stamp[:16].replace("T", " ")))
     m = re.search(r"\[home\] card updated ([0-9]+) ms", line)
     if m:
         card.append(float(m.group(1)))
@@ -38,9 +44,19 @@ def summary(name, xs, unit):
     print(f"{name}: {len(xs)} — median {pick(.5):.2f}{unit}, 90th {pick(.9):.2f}{unit}, worst {xs[-1]:.2f}{unit}")
 summary("Home rebuilds", home, " s")
 summary("Ticked card to screen", card, " ms")
+summary("Window to Home", opened, " s")
+# Working: the app was slow. Waiting: a disk, a lock, or a Mac busy with other work.
+print(f"Times the window froze for half a second or more: {len(stalls)}")
+for seconds, working, when in sorted(stalls, reverse=True)[:5]:
+    print(f"  {seconds:.1f} s  {when}  ({working:.1f} s working, {max(0, seconds - working):.1f} s waiting)")
 if reasons:
     print("Slowest causes (median):")
     for reason, xs in sorted(reasons.items(), key=lambda r: -sorted(r[1])[len(r[1]) // 2])[:5]:
         xs = sorted(xs)
         print(f"  {xs[len(xs) // 2]:.2f} s  {reason}  ({len(xs)}×)")
 ' "$SINCE"
+# macOS's own reports, for freezes of several seconds.
+HANGS=$(ls -t /Library/Logs/DiagnosticReports/Lumiere_*.hang 2> /dev/null || true)
+if [ -n "$HANGS" ]; then
+    echo "Freezes macOS reported: $(echo "$HANGS" | wc -l | tr -d ' '), the newest $(echo "$HANGS" | head -1 | sed -E 's/.*Lumiere_([0-9-]+).*/\1/')"
+fi

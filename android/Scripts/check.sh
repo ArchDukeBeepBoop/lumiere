@@ -5,7 +5,9 @@
 set -e
 cd "$(dirname "$0")/.."
 echo "==> Building the phone, TV and Quest apps"
-./gradlew -q assemblePhoneRelease assembleTvRelease assembleQuestRelease
+# Compiled whole, as publish.sh does.
+./gradlew -q :app:compilePhoneReleaseKotlin --rerun :app:compileTvReleaseKotlin --rerun :app:compileQuestReleaseKotlin --rerun \
+	assemblePhoneRelease assembleTvRelease assembleQuestRelease
 echo "==> Unit tests (all three apps)"
 ./gradlew -q testDebugUnitTest
 echo "==> Lint (the Quest's and the TV's release builds)"

@@ -14,8 +14,20 @@ import LumiereKit
 extension FolderBrowserView {
 
     var columnContent: some View {
-        KeepsScrollPlace(key: columnKey(Self.acrossKey), axis: .horizontal, recording: shelfFilter.isEmpty) {
-          ScrollView(.horizontal) {
+        HStack(spacing: 0) {
+            panes
+            Divider()
+            FolderPeekPane(peek: peek, resting: entries.first { $0.id == pointedOut } ?? openFolder, contents: contents, serverURL: serverURL, pipeline: pipeline, name: fileTitle)
+        }
+    }
+
+    /// Found among the rows of the pane before the last.
+    private var openFolder: LibraryEntry? {
+        columnParents.dropLast().last.flatMap { columnCache[$0]?.first { $0.id == path.last?.id } }
+    }
+
+    private var panes: some View {
+        ScrollView(.horizontal) {
             HStack(alignment: .top, spacing: 0) {
                 // One pane per level walked, plus the one you are choosing from.
                 ForEach(Array(columnParents.enumerated()), id: \.offset) { depth, parent in
@@ -24,8 +36,8 @@ extension FolderBrowserView {
                 }
             }
             .frame(maxHeight: .infinity, alignment: .top)
-          }
         }
+        .keepsPlace(columnKey(Self.acrossKey), axis: .horizontal, recording: shelfFilter.isEmpty)
         .task(id: columnParents.joined(separator: "/")) { await loadColumns() }
     }
 
@@ -53,16 +65,15 @@ extension FolderBrowserView {
                         .foregroundStyle(Theme.Palette.textMuted)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else {
-                    KeepsScrollPlace(key: columnKey(parentId), axis: .vertical, recording: shelfFilter.isEmpty) {
-                        ScrollView {
-                            LazyVStack(spacing: 0) {
-                                ForEach(rows) { entry in
-                                    columnRow(entry, depth: depth)
-                                }
+                    ScrollViewReader { proxy in bringingIntoView(proxy, in: parentId, row: pointedOut, ScrollView {
+                        LazyVStack(spacing: 0) {
+                            ForEach(arrangement.sorted(rows, contents: contents, name: { displayName($0) })) { entry in
+                                columnRow(entry, depth: depth).overlay { if parentId == currentId { pointer(to: entry, inRow: true) } }
                             }
-                            .padding(.vertical, Theme.Space.xs)
                         }
+                        .padding(.vertical, Theme.Space.xs)
                     }
+                    .keepsPlace(columnKey(parentId), recording: shelfFilter.isEmpty)) }
                 }
             } else {
                 ProgressView()
@@ -85,7 +96,7 @@ extension FolderBrowserView {
                 path = Array(path.prefix(depth))
                 path.append((id: entry.item.id, name: entry.item.name))
             } else {
-                playFromColumn(entry)
+                play(entry)
             }
         } label: {
             HStack(spacing: Theme.Space.xs) {
@@ -105,6 +116,7 @@ extension FolderBrowserView {
                     .truncationMode(.middle)
 
                 Spacer(minLength: 0)
+                IncompleteMark(item: entry.item, style: .inRow)
 
                 // The chevron a column view is read by: it says this row goes
                 // somewhere, before you click it.
@@ -124,6 +136,7 @@ extension FolderBrowserView {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .onHover { if $0 { peek.entry = entry } }
         .modifier(MetadataContextMenu(actions: actions(for: entry)))
     }
 
@@ -134,18 +147,16 @@ extension FolderBrowserView {
     /// moving rather than loading.
     func loadColumns() async {
         for parent in columnParents where columnCache[parent] == nil {
-            let rows = (try? await (parent == libraryId
-                ? repository.libraryRootChildren(libraryId: libraryId)
-                : repository.folderChildren(parentId: parent))) ?? []
+            // A read that failed is not an empty folder; the next step into it asks again.
+            guard let rows = try? await columnRows(parent) else { continue }
+            await readContents(of: rows)
             columnCache[parent] = rows
         }
     }
 
-    private func playFromColumn(_ entry: LibraryEntry) {
-        if let owner = entry.item.mergedOwnerId {
-            onPlay(owner, entry.item.id)
-        } else {
-            onPlay(entry.item.id, nil)
-        }
+    func columnRows(_ parent: String) async throws -> [LibraryEntry] {
+        try await (parent == libraryId
+            ? repository.libraryRootChildren(libraryId: libraryId)
+            : repository.folderChildren(parentId: parent))
     }
 }

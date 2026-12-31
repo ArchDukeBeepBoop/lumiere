@@ -37,6 +37,11 @@ struct RootView: View {
                 // Rebuilt on a theme change: the palette resolves colours when
                 // drawn, and a view that is not redrawn keeps the old ones.
                 ShellView(app: app, bridge: bridge).id(theme + accent)
+                    .onAppear { ClientState.shared.shell(isShown: true) }
+                    .onDisappear { ClientState.shared.shell(isShown: false) }
+            } else if DemoFixtures.isEnabled {
+                // A real password typed here would go to the real server.
+                LaunchView(status: app.startupError ?? "Preparing the demo library")
             } else {
                 SignInView(model: signIn)
             }
@@ -48,6 +53,7 @@ struct RootView: View {
         // Paper is opaque stock: no desktop showing through it.
         // Nor Black: glass would put the desktop where the black should be.
         .glassBackground(isGlass && BlackTheme.allowsGlass(theme), opacity: glassOpacity)
+        .task { await DemoPicture.menuIfAsked(app) }
         .preferredColorScheme(theme == PaperTheme.paper ? .light : theme == BlackTheme.black ? .dark : nil)
         // Files opened from Finder, the Dock or a drop. See `OpenInbox`.
         .onOpenURL { url in

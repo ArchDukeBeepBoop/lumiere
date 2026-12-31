@@ -127,7 +127,8 @@ struct BatchActionBar: View {
     /// cannot hold shows.
     var onQueueSubtitles: (() async -> Void)? = nil
     /// Opens the folder picker. Folder view only: the one place that is the disk.
-    var onMove: (() -> Void)? = nil
+    var onMove: (() -> Void)? = nil, quickMove: QuickMove?
+    var onShowInFinder: (() -> Void)? = nil
 
     @State private var isWorking = false
 
@@ -177,8 +178,9 @@ struct BatchActionBar: View {
                     Button("Add to Playlist…", action: onAddToPlaylist)
                         .font(Theme.Font.caption)
                 }
-                if let onMove {
-                    Button("Move To…", action: onMove).font(Theme.Font.caption)
+                if let onMove { QuickMoveMenu(quick: quickMove, choose: onMove).fixedSize().font(Theme.Font.caption) }
+                if let onShowInFinder {
+                    Button("Show in Finder", action: onShowInFinder).font(Theme.Font.caption)
                 }
                 if let onQueueSubtitles {
                     action("Queue Subtitles", icon: "captions.bubble") { await onQueueSubtitles() }

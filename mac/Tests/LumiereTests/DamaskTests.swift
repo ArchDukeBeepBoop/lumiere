@@ -35,7 +35,7 @@ func registerDamaskTests(_ t: TestRunner) {
             for page in ["Library/FolderBrowserView", "Library/ServerBrowserView"] {
                 t.expect(source(page).contains(".background { PageGround() }"), "\(page) paints its own ground")
             }
-            t.expect(source("Settings/RoomSettings").contains("Preference.roomDamask"), "a setting")
+            t.expect(SettingsBook.pane(of: Preference.roomDamask.name) == .privacy, "a setting")
         }
         t.test("the room's backdrop is 60% as tall, and the regular Home's is unchanged") {
             func height(_ percent: Int, _ width: Double) -> Double {

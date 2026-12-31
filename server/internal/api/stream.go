@@ -1,12 +1,13 @@
 package api
 
 import (
-	"errors"
 	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
 
+	"lumiere-server/internal/media"
+	"lumiere-server/internal/safefs"
 	"lumiere-server/internal/store"
 )
 
@@ -31,10 +32,10 @@ func (h PlaybackHandler) Stream(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	item, err := h.Store.ItemByID(id)
+	if unread(w, h.Log, err) {
+		return
+	}
 	if err != nil {
-		if !errors.Is(err, store.ErrNoItem) {
-			h.Log.Error("stream lookup failed", "error", err, "item", id)
-		}
 		http.NotFound(w, r)
 		return
 	}
@@ -49,10 +50,20 @@ func (h PlaybackHandler) Stream(w http.ResponseWriter, r *http.Request) {
 		// or a volume is not mounted. Worth an error line — both servers break
 		// together on this, and only one of them has a rescanner.
 		h.Log.Error("media file unreadable", "error", err, "item", id)
-		http.Error(w, "media file is not readable", http.StatusNotFound)
+		if safefs.Gone(item.Path) {
+			http.Error(w, "the file is no longer there", http.StatusNotFound)
+		} else {
+			http.Error(w, "the disk with this file can't be read just now", http.StatusServiceUnavailable)
+		}
 		return
 	}
 	defer f.Close()
+	// Said here once, so every app can: a player given this file only says "loading failed".
+	if fromTheStart(r) && media.Hollow(f) {
+		h.Log.Warn("media file is empty: its download never finished", "item", id)
+		http.Error(w, "this file is empty: its download never finished", http.StatusUnprocessableEntity)
+		return
+	}
 
 	info, err := f.Stat()
 	if err != nil {
@@ -70,6 +81,12 @@ func (h PlaybackHandler) Stream(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 
 	http.ServeContent(w, r, filepath.Base(item.Path), info.ModTime(), f)
+}
+
+// fromTheStart says whether a request reads the file from its beginning.
+func fromTheStart(r *http.Request) bool {
+	asked := r.Header.Get("Range")
+	return asked == "" || strings.HasPrefix(asked, "bytes=0-")
 }
 
 // containerMIME maps a container to its type, preferring what the database
@@ -147,9 +164,7 @@ func (h PlaybackHandler) Subtitle(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	streams, err := h.Store.Streams(id)
-	if err != nil {
-		h.Log.Error("subtitle lookup failed", "error", err, "item", id)
-		http.NotFound(w, r)
+	if unread(w, h.Log, err) {
 		return
 	}
 	for _, st := range streams {

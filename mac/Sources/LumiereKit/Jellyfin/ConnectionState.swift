@@ -31,6 +31,7 @@ public enum ConnectionState: Equatable, Sendable {
         if let jellyfin = error as? JellyfinError, let described = jellyfin.errorDescription {
             return described
         }
+        if error is CancellationError { return "It was stopped before the server answered." }
         return error.localizedDescription
     }
 
@@ -57,6 +58,19 @@ public enum ConnectionState: Equatable, Sendable {
         let nsError = error as NSError
         guard nsError.domain == NSURLErrorDomain else { return false }
         return unreachableURLCodes.contains(URLError.Code(rawValue: nsError.code))
+    }
+
+    /// Whether a change sent to the server may never have got there: it was out of reach,
+    /// or the request was ended by this app. Such a change is kept and sent again.
+    public static func mayNotHaveArrived(_ error: Error) -> Bool {
+        error is CancellationError || isUnreachable(error)
+    }
+
+    /// Whether the server will never take this change: it is wrong, or its title is gone.
+    /// Anything else, a 401 or a 503 while it starts, can pass.
+    public static func isRefusedForGood(_ error: Error) -> Bool {
+        guard case JellyfinError.httpError(let status, _) = error else { return false }
+        return [400, 404, 410].contains(status)
     }
 
     /// The URL error codes that mean "nothing answered", as opposed to "something

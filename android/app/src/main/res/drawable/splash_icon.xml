@@ -1,0 +1,3 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The icon whole: 144 of the 288 dp the system gives it, of which it shows a circle 192 across. The size boot.xml has it at. -->
+<inset xmlns:android="http://schemas.android.com/apk/res/android" android:drawable="@drawable/boot_icon" android:inset="25%" />

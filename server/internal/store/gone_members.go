@@ -69,6 +69,9 @@ func HealCollectionMembers(db *sql.DB) (int, error) {
 			gaps = append(gaps, g)
 		}
 	}
+	if err := rows.Err(); err != nil {
+		return 0, err
+	}
 	rows.Close()
 	moved := 0
 	for _, g := range gaps {
@@ -84,7 +87,9 @@ func HealCollectionMembers(db *sql.DB) (int, error) {
 		// losing a member, which the trial guards against (2300 → 2298 on
 		// 2026-12-04), and the person clears it there in one click.
 		var present int
-		db.QueryRow(`SELECT count(*) FROM link WHERE parent_id = ? AND child_id = ?`, g.parent, candidates[0]).Scan(&present)
+		if err := db.QueryRow(`SELECT count(*) FROM link WHERE parent_id = ? AND child_id = ?`, g.parent, candidates[0]).Scan(&present); err != nil {
+			return moved, err
+		}
 		if present > 0 {
 			continue
 		}

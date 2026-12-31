@@ -9,6 +9,7 @@ struct ContinueFranchiseBanner: View {
     let serverURL: URL
     let pipeline: ImagePipeline
     @Environment(\.displayScale) private var scale
+    @Environment(AppModel.self) private var app: AppModel?
     @State private var isHovering = false
 
     private let height: CGFloat = 220
@@ -26,6 +27,7 @@ struct ContinueFranchiseBanner: View {
                     RemoteImage(request: .poster(for: banner.next, serverURL: serverURL, width: 96, scale: scale),
                                 pipeline: pipeline)
                         .frame(width: 96, height: 96 / Theme.Art.posterAspect)
+                        .incompleteMark(banner.next.item)
                         .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.poster, style: .continuous))
                     VStack(alignment: .leading, spacing: Theme.Space.xs) {
                         Text("Continue \(banner.collectionName)")
@@ -57,6 +59,7 @@ struct ContinueFranchiseBanner: View {
             if let collection = banner.collection {
                 NavigationLink("Open \(banner.collectionName)", value: DetailRoute.forEntry(collection))
             }
+            WhereItIsCommands(app: app, item: banner.next.item)
         }
         .padding(.horizontal, Theme.Space.shelfInset)
         .accessibilityLabel("Continue \(banner.collectionName): \(banner.next.item.name), \(detail)")

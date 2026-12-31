@@ -16,7 +16,8 @@ public struct ServerCollectionSuggestion: Decodable, Sendable {
 }
 
 public extension JellyfinClient {
-    func collectionSuggestions() async -> [ServerCollectionSuggestion] {
-        (try? await send([ServerCollectionSuggestion].self, path: "Lumiere/Collections/Suggestions")) ?? []
+    /// One room's. Nil is no answer, which is not the same as nothing to suggest.
+    func collectionSuggestions(room: Bool) async -> [ServerCollectionSuggestion]? {
+        try? await send([ServerCollectionSuggestion].self, path: "Lumiere/Collections/Suggestions", query: Self.roomQuery(room))
     }
 }

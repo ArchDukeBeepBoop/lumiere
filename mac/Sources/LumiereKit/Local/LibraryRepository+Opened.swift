@@ -7,7 +7,8 @@ import GRDB
 /// Written as ordinary local rows, for the reason `LocalLibrary` gives: resume,
 /// watch state, subtitle offsets and the player's next and previous all work
 /// because the file is a row like any other. They live under one hidden library,
-/// `LocalLibrary.openedLibraryId`, so opening a file never adds a sidebar entry.
+/// `LocalLibrary.openedLibraryId`, so opening a file never adds a sidebar entry; a
+/// private library's files under another, hidden with it (see `PrivateFiles`).
 ///
 /// A file's whole folder is written, not the file alone. Opening episode 3 is
 /// opening the season: the folder's other files are what Next plays, and in VLC
@@ -21,6 +22,25 @@ public extension LibraryRepository {
     /// Settings are left as they are — the id is the path's, so it is the same
     /// row either way, and that library keeps it.
     func openLocal(_ urls: [URL]) async throws -> [String] {
+        let (rows, play) = await DiskQueue.read { Self.opened(urls) }
+        let privateIds = try await everyPrivateLibrary()
+        try await database.writer.write { db in
+            try LibraryRecord(
+                id: LocalLibrary.openedLibraryId,
+                serverId: LocalLibrary.serverId,
+                name: "Opened Files",
+                collectionType: nil,
+                sortIndex: 2_000,
+                itemCount: 0
+            ).save(db)
+            for record in rows where try !record.exists(db) { try record.insert(db) }
+            try Self.sortOpenedFiles(db, privateIds: privateIds)
+        }
+        return play
+    }
+
+    /// The rows for what was opened, and what to play of them.
+    private static func opened(_ urls: [URL]) -> (rows: [ItemRecord], play: [String]) {
         var records: [ItemRecord] = []
         var play: [String] = []
         for url in urls {
@@ -35,23 +55,11 @@ public extension LibraryRepository {
                     .sorted { ($0.path ?? "").localizedStandardCompare($1.path ?? "") == .orderedAscending }
                     .map(\.id)
             } else if LocalLibrary.isPlayable(url) {
-                records += Self.folderRecords(around: url)
+                records += folderRecords(around: url)
                 play.append(LocalLibrary.id(for: url.path))
             }
         }
-        let rows = records
-        try await database.writer.write { db in
-            try LibraryRecord(
-                id: LocalLibrary.openedLibraryId,
-                serverId: LocalLibrary.serverId,
-                name: "Opened Files",
-                collectionType: nil,
-                sortIndex: 2_000,
-                itemCount: 0
-            ).save(db)
-            for record in rows where try !record.exists(db) { try record.insert(db) }
-        }
-        return play
+        return (records, play)
     }
 
     /// The folder holding a file and the playable files beside it, not deeper.

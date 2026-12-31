@@ -42,7 +42,7 @@ struct StyledCard: View {
             .onChange(of: HoverReset.shared.epoch) { endHover() }
             .task(id: request) { colour = await PosterColour.read(request, pipeline) }
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel([title, facts].compactMap { $0 }.joined(separator: ", "))
+            .accessibilityLabel([title, facts, entry.item.incompleteNote].compactMap { $0 }.joined(separator: ", "))
     }
 
     @ViewBuilder

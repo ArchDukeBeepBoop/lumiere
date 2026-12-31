@@ -5,6 +5,7 @@ import "testing"
 func TestFavoritePeopleAreTheStarredOnesWithTheirPhotos(t *testing.T) {
 	s := testStore(t)
 	for _, q := range []string{
+		`INSERT INTO item (id, type, name) VALUES ('f1', 'Movie', 'One'), ('f2', 'Movie', 'Two')`,
 		`INSERT INTO person (item_id, person_id, name, role, type) VALUES
 			('f1', 'kana', 'Kana Hanazawa', 'Nadeko', 'Actor'), ('f2', 'kana', 'Kana Hanazawa', 'Mayuri', 'Actor'),
 			('f1', 'shaft', 'Akiyuki Shinbo', '', 'Director'), ('f1', 'other', 'Someone Else', 'x', 'Actor')`,

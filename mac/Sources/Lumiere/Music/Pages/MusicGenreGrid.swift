@@ -38,6 +38,7 @@ struct MusicGenreGrid: View {
             }
             .padding(Theme.Space.xl)
         }
+        .keepsPlace("music:genres:\(libraryId)")
         .task(id: libraryId) {
             do {
                 genres = try await repository.genreCards(libraryId: libraryId)

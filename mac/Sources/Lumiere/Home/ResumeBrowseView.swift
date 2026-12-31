@@ -107,6 +107,7 @@ struct ResumeBrowseView: View {
             .padding(.vertical, Theme.Space.xl)
         }
         .polishedScrolling()
+        .keepsPlace("resume:\(shelf)")
         .discreetNavigationTitle(pageTitle)
         .entryActions(entryActions, in: actionContext)
         .task { await load() }
@@ -168,13 +169,12 @@ struct ResumeBrowseView: View {
     /// reloads rather than refreshing in place — a tile that is no longer unfinished
     /// sitting in a list of unfinished things is worse than a moment's flicker.
     private func refreshRow(id: String) async {
-        guard let index = entries.firstIndex(where: { $0.id == id }),
-              let fresh = (try? await repository.entriesById([id]))?.first
-        else { return }
+        guard entries.contains(where: { $0.id == id }),
+              let fresh = (try? await repository.entriesById([id]))?.first else { return }
         if fresh.isPlayed || fresh.userData?.playbackPositionTicks ?? 0 == 0 {
             entries.removeAll { $0.id == id }
         } else {
-            entries[index] = fresh
+            InPlace.swap(fresh, in: &entries)
         }
     }
 

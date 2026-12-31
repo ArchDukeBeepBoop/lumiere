@@ -15,6 +15,8 @@ public actor DownloadManager {
     private let database: LibraryDatabase
     private let client: JellyfinClient
     private let directory: URL
+    /// What is done with a file no longer wanted: the Trash, never deleted outright.
+    private let discard: @Sendable (URL) -> Void
     private var worker: Task<Void, Never>?
     /// Which worker owns the slot. See `clearWorker(generation:)`.
     private var workerGeneration = 0
@@ -22,21 +24,14 @@ public actor DownloadManager {
     /// Nil when idle. Read by the UI for the progress row.
     public private(set) var active: DownloadRecord?
 
-    public init(database: LibraryDatabase, client: JellyfinClient) throws {
+    public init(
+        database: LibraryDatabase, client: JellyfinClient, directory: URL? = nil,
+        discard: @escaping @Sendable (URL) -> Void = { try? FileManager.default.trashItem(at: $0, resultingItemURL: nil) }
+    ) throws {
         self.database = database
         self.client = client
-        self.directory = try Self.defaultDirectory()
-    }
-
-    public static func defaultDirectory() throws -> URL {
-        let base = try FileManager.default.url(
-            for: .applicationSupportDirectory, in: .userDomainMask,
-            appropriateFor: nil, create: true
-        )
-        .appendingPathComponent("Lumiere", isDirectory: true)
-        .appendingPathComponent("Downloads", isDirectory: true)
-        try FileManager.default.createDirectory(at: base, withIntermediateDirectories: true)
-        return base
+        self.discard = discard
+        self.directory = try directory ?? Self.defaultDirectory()
     }
 
     /// Re-queues anything that was mid-flight when the app last stopped.
@@ -84,14 +79,10 @@ public actor DownloadManager {
     }
 
     public func cancel(itemId: String) async throws {
-        let directory = self.directory
+        let (directory, discard) = (self.directory, self.discard)
         try await database.writer.write { db in
             if let record = try DownloadRecord.fetchOne(db, key: itemId) {
-                // To the Trash, never deleted outright: a finished film is hours
-                // of transfer, and a mistaken Remove should cost one drag back.
-                if let path = record.localPath {
-                    try? FileManager.default.trashItem(at: URL(fileURLWithPath: path), resultingItemURL: nil)
-                }
+                if let path = record.localPath { discard(URL(fileURLWithPath: path, isDirectory: false)) }
                 try? FileManager.default.removeItem(at: Self.resumeFile(itemId, in: directory))
                 try record.delete(db)
             }
@@ -103,12 +94,6 @@ public actor DownloadManager {
             active = nil
             startWorker()
         }
-    }
-
-    /// Where a stopped transfer keeps its place. Only ever named from an id that
-    /// passed the sanitising check in `drainOne`, or one being removed.
-    static func resumeFile(_ itemId: String, in directory: URL) -> URL {
-        directory.appendingPathComponent(itemId.filter { $0.isLetter || $0.isNumber || $0 == "-" } + ".resume")
     }
 
     public func records() async throws -> [DownloadRecord] {
@@ -125,15 +110,26 @@ public actor DownloadManager {
         try await database.writer.read { db in try DownloadRecord.fetchOne(db, key: itemId) }
     }
 
-    /// Stops everything in flight. Used on sign-out, where a download that keeps
-    /// running holds the previous account's client and token and would write rows
-    /// into a database being wiped.
-    public func cancelAll() {
+    /// Stops everything and moves the files to the Trash. For signing out: a download still
+    /// running would write with the old account's token, and once the rows are wiped nothing
+    /// in the app can find or remove a finished file.
+    public func endAll() async {
         worker?.cancel()
         // Bumped so the dying worker's own cleanup cannot clear a later one.
         workerGeneration += 1
         worker = nil
         active = nil
+        let (directory, discard) = (self.directory, self.discard)
+        // Only what this library lists: another copy of Lumiere, on a library of its own, shares the folder.
+        let own = (try? await records()) ?? []
+        await DiskQueue.read {
+            for record in own {
+                if let path = record.localPath, FileManager.default.fileExists(atPath: path) {
+                    discard(URL(fileURLWithPath: path, isDirectory: false))
+                }
+                try? FileManager.default.removeItem(at: Self.resumeFile(record.itemId, in: directory))
+            }
+        }
     }
 
     private func startWorker() {
@@ -141,21 +137,16 @@ public actor DownloadManager {
         workerGeneration += 1
         let generation = workerGeneration
         worker = Task { [weak self] in
-            while let self, await self.drainOne() {
+            while let self, await self.drainOne(generation: generation) {
                 if Task.isCancelled { break }
             }
             await self?.clearWorker(generation: generation)
         }
     }
 
-    /// Clears the slot only if this worker still owns it.
-    ///
-    /// A cancelled worker used to clear unconditionally, and it ran *after* its
-    /// replacement had been installed: `cancel(itemId:)` cancels W1, nils the slot
-    /// and starts W2, then W1 finally unwinds and nils W2's handle. Two things then
-    /// go wrong — the progress row for W2 freezes, because `report` guards on
-    /// `active`; and the next enqueue sees an empty slot and starts W3 beside W2,
-    /// which can take the same queued row and open two file handles on one path.
+    /// Clears the slot only if this worker still owns it. A cancelled worker unwinds after
+    /// its replacement has started: clearing then would freeze the new one's progress, and
+    /// let the next enqueue start a third beside it.
     private func clearWorker(generation: Int) {
         guard generation == workerGeneration else { return }
         worker = nil
@@ -164,7 +155,7 @@ public actor DownloadManager {
 
     /// Takes the next queued item and downloads it. Returns false when the queue is
     /// empty, which ends the worker.
-    private func drainOne() async -> Bool {
+    private func drainOne(generation: Int) async -> Bool {
         let next: DownloadRecord?
         do {
             next = try await database.writer.read { db in
@@ -177,11 +168,12 @@ public actor DownloadManager {
             Diagnostics.log("[download] queue read failed: \(error)")
             return false
         }
-        guard var record = next else { return false }
+        // Replaced while it read the queue: the next item is the new worker's.
+        guard var record = next, generation == workerGeneration else { return false }
 
         record.state = .downloading
         active = record
-        try? await save(record)
+        _ = try? await save(record)
 
         do {
             let url = client.downloadURL(itemId: record.itemId)
@@ -205,7 +197,7 @@ public actor DownloadManager {
             }
             let itemId = record.itemId
             let resumeFile = Self.resumeFile(itemId, in: directory)
-            let bytes = try await download(from: url, to: destination, resumeFile: resumeFile) { received, total in
+            let bytes = try await download(from: url, to: destination, resumeFile: resumeFile, generation: generation) { received, total in
                 Task { [weak self] in await self?.report(itemId, received, total) }
             }
 
@@ -219,12 +211,18 @@ public actor DownloadManager {
         } catch is CancellationError {
             return false
         } catch {
+            // A download that was removed did not fail, and its row must not come back.
+            guard generation == workerGeneration else { return false }
             record.state = .failed
             record.errorMessage = ConnectionState.message(for: error)
             Diagnostics.log("[download] \(record.itemId) failed: \(error)")
         }
 
-        try? await save(record)
+        // Removed as it finished, or signed out: nothing would list the file.
+        var isListed = generation == workerGeneration
+        if isListed { isListed = (try? await save(record)) != false }
+        if !isListed, let path = record.localPath { discard(URL(fileURLWithPath: path, isDirectory: false)) }
+        guard generation == workerGeneration else { return false }
         active = nil
         return true
     }
@@ -238,8 +236,13 @@ public actor DownloadManager {
         // thousands of writes per file for a number only the current window shows.
     }
 
-    private func save(_ record: DownloadRecord) async throws {
-        try await database.writer.write { db in try record.save(db) }
+    /// False when the row is gone: one removed meanwhile stays removed.
+    private func save(_ record: DownloadRecord) async throws -> Bool {
+        try await database.writer.write { db in
+            guard try record.exists(db) else { return false }
+            try record.update(db)
+            return true
+        }
     }
 
     /// Hands the transfer to the system rather than counting bytes in Swift.
@@ -254,6 +257,7 @@ public actor DownloadManager {
         from url: URL,
         to destination: URL,
         resumeFile: URL,
+        generation: Int,
         onProgress: @escaping @Sendable (Int64, Int64?) -> Void
     ) async throws -> Int64 {
         var request = URLRequest(url: url)
@@ -275,6 +279,7 @@ public actor DownloadManager {
             try? FileManager.default.removeItem(at: resumeFile)
             return bytes
         } catch {
+            guard generation == workerGeneration else { throw error }
             if let data = transfer.resumeData {
                 try? data.write(to: resumeFile, options: .atomic)
             } else if previous != nil {

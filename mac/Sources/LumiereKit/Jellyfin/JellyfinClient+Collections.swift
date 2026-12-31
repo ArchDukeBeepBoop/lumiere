@@ -16,11 +16,12 @@ public extension JellyfinClient {
 
     /// Creates a collection with an initial set of members and returns its id.
     /// `itemIds` may be empty — an empty collection is a valid starting point for
-    /// one built up afterward through `addToCollection`.
+    /// one built up afterward through `addToCollection`. One made `inRoom` is kept with the
+    /// private room's: an empty one has no members to tell the server so.
     func createCollection(
-        name: String, itemIds: [String] = [], tmdbCollectionId: String? = nil
+        name: String, itemIds: [String] = [], tmdbCollectionId: String? = nil, inRoom: Bool = false
     ) async throws -> String {
-        var query = [URLQueryItem(name: "Name", value: name)]
+        var query = [URLQueryItem(name: "Name", value: name)] + Self.roomQuery(inRoom)
         // Lumiere's server remembers the film series; Jellyfin ignores it.
         if let tmdbCollectionId {
             query.append(URLQueryItem(name: "TmdbCollectionId", value: tmdbCollectionId))
@@ -31,7 +32,7 @@ public extension JellyfinClient {
         let result = try await send(
             CollectionCreationResult.self, path: "Collections", method: "POST", query: query
         )
-        Diagnostics.log("[collections] created \"\(name)\" \(result.id) with \(itemIds.count) members")
+        Diagnostics.log("[collections] created \(result.id) with \(itemIds.count) members")
         return result.id
     }
 

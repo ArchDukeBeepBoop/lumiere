@@ -15,11 +15,18 @@ public struct ServerMetadataStatus: Decodable, Sendable, Equatable {
     /// Every film and show no provider has named — what Identify All would
     /// ask about. Absent from older servers, so optional.
     public let Unmatched: Int?
+    /// Pictures missing from the server's folder that it is bringing back: how many are
+    /// left, of how many. Absent when none is.
+    public let PicturesLeft: Int?
+    public let PicturesOf: Int?
 
     public init(
         Running: Bool, Named: Int = 0, Missed: Int = 0, Pending: Int = 0,
-        Current: String? = nil, Error: String? = nil, HasKey: Bool = false, Unmatched: Int? = nil
+        Current: String? = nil, Error: String? = nil, HasKey: Bool = false, Unmatched: Int? = nil,
+        PicturesLeft: Int? = nil, PicturesOf: Int? = nil
     ) {
+        self.PicturesLeft = PicturesLeft
+        self.PicturesOf = PicturesOf
         self.Unmatched = Unmatched
         self.Running = Running
         self.Named = Named
@@ -28,6 +35,14 @@ public struct ServerMetadataStatus: Decodable, Sendable, Equatable {
         self.Current = Current
         self.Error = Error
         self.HasKey = HasKey
+    }
+}
+
+public extension ServerMetadataStatus {
+    /// "Bringing pictures back: 1,200 of 4,000." Nil when none is missing.
+    var picturesLine: String? {
+        guard let left = PicturesLeft, let of = PicturesOf, left > 0, of >= left else { return nil }
+        return "Bringing missing pictures back: \((of - left).formatted()) of \(of.formatted())."
     }
 }
 

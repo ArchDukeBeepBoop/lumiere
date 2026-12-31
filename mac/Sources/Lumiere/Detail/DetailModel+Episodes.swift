@@ -56,16 +56,19 @@ extension DetailModel {
             // straight in the show's folder, 103 of them here. This returned an
             // empty strip and the page said "No episodes cached yet" over
             // episodes that were right there; every one of them is the show's.
-            episodes = seasons.isEmpty
-                ? ((try? await repository.episodes(seriesId: itemId, seasonId: nil)) ?? [])
-                : []
+            let all = seasons.isEmpty ? (try? await repository.episodes(seriesId: itemId, seasonId: nil)) ?? [] : []
+            guard selectedSeasonId == nil else { return }
+            episodes = all
             didLoadEpisodes = true
             return
         }
         // Cached first, so the strip is there immediately.
         // A failed read keeps the strip only when it is this season's: after a
         // switch, the last season's episodes under this one's name would be worse.
-        if let fresh = try? await repository.episodes(seriesId: itemId, seasonId: seasonId) {
+        let read = try? await repository.episodes(seriesId: itemId, seasonId: seasonId)
+        // Another season was picked while this one was read.
+        guard seasonId == selectedSeasonId else { return }
+        if let fresh = read {
             episodes = fresh
         } else if episodes.first?.item.seasonId != seasonId {
             episodes = []
@@ -83,7 +86,7 @@ extension DetailModel {
         // where nothing has changed.
         guard let fresh = try? await repository.episodes(
             seriesId: itemId, seasonId: seasonId, allowingCache: false
-        ), fresh.map(\.id) != episodes.map(\.id) else { return }
+        ), seasonId == selectedSeasonId, fresh.map(\.id) != episodes.map(\.id) else { return }
         episodes = fresh
     }
 }

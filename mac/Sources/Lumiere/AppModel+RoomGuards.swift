@@ -14,7 +14,7 @@ extension AppModel {
             center.addObserver(forName: name, object: nil, queue: .main) { note in
                 let window = note.object as? NSWindow
                 MainActor.assumeIsolated {
-                    guard RoomChrome.isOpen, let window else { return }
+                    guard RoomChrome.isCovered, let window else { return }
                     RoomChrome.cover(window)
                 }
             }

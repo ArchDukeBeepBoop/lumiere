@@ -68,7 +68,7 @@ func (s *Store) StatTitles(private bool, rooms LibraryRooms) ([]StatTitle, error
 			&t.Rating, &t.Year, &t.Added, &t.Last, &t.Library); err != nil {
 			return nil, err
 		}
-		if _, known := rooms.View[folder]; !known || rooms.Private[folder] != private {
+		if _, known := rooms.View[folder]; !known || !rooms.In(folder, private) {
 			continue
 		}
 		t.Hours = float64(ticks) / 36e9

@@ -46,15 +46,17 @@ func LinkEpisodes(db *sql.DB) error {
 			UPDATE item SET series_id = parent_id
 			WHERE type = 'Season' AND series_id IS NULL
 			  AND parent_id IN (SELECT id FROM item WHERE type = 'Series')`},
-		// The name follows the id. A row that knows its series but cannot say
-		// which one is half-linked, and every list that prints a series name
-		// under an episode would show a blank.
+		// The name follows the id, and changes with it: every list prints a series
+		// name under an episode, and 1,342 still had the one from before their show
+		// was identified.
 		{"series name", `
-			UPDATE item SET series_name = (
-				SELECT s.name FROM item s WHERE s.id = item.series_id
-			)
-			WHERE type IN ('Episode', 'Season')
-			  AND series_name IS NULL AND series_id IS NOT NULL`},
+			UPDATE item SET series_name = s.name FROM item s
+			WHERE item.type IN ('Episode', 'Season') AND s.id = item.series_id AND s.type = 'Series'
+			  AND item.series_name IS NOT s.name`},
+		{"series renamed", `
+			CREATE TRIGGER IF NOT EXISTS item_show_renamed AFTER UPDATE OF name ON item
+			WHEN NEW.type = 'Series' AND OLD.name IS NOT NEW.name
+			BEGIN UPDATE item SET series_name = NEW.name WHERE series_id = NEW.id; END`},
 	}
 
 	for _, statement := range statements {

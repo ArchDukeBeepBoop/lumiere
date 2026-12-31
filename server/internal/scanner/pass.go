@@ -23,9 +23,9 @@ type missingFile struct {
 }
 
 type deferredLibrary struct {
-	libraryID string
-	known     int
-	gone      []missingFile
+	libraryID, root string
+	known           int
+	gone            []missingFile
 }
 
 type passState struct {
@@ -58,14 +58,14 @@ func (s *Scanner) FinishPass() (moved, removed, missing int) {
 				still = append(still, m)
 				continue
 			}
-			if err := s.adoptMove(m.id, file); err != nil {
+			if err := s.adoptMove(m.id, file.Path); err != nil {
 				s.Log.Info("scan: could not record move", "item", m.id, "error", err)
 				continue
 			}
 			s.Log.Info("scan: moved across libraries", "item", m.id, "library", lib.libraryID)
 			moved++
 		}
-		s.settle(lib.libraryID, lib.known, still, &result)
+		s.settle(lib.libraryID, lib.root, lib.known, still, &result)
 		removed += result.Removed
 		missing += result.Missing
 	}

@@ -70,3 +70,29 @@ func TestOldArtworkSweepStopsWhenMostIsUnreferenced(t *testing.T) {
 		t.Fatal("nothing is removed when most of the folder is unreferenced")
 	}
 }
+
+// A record that can't be read may be the one that names the picture: nothing is unused
+// until every record has been.
+func TestRegressionAnUnreadableRecordDeletesNoPicture(t *testing.T) {
+	root := t.TempDir()
+	db, _ := sql.Open("sqlite", filepath.Join(t.TempDir(), "x.db"))
+	defer db.Close()
+	db.Exec(`CREATE TABLE image (item_id TEXT, kind TEXT, idx INT, path TEXT, tag TEXT)`)
+	old := time.Now().Add(-48 * time.Hour)
+	file := func(name string) string {
+		p := filepath.Join(root, "metadata", name)
+		os.MkdirAll(filepath.Dir(p), 0o755)
+		os.WriteFile(p, []byte("x"), 0o644)
+		os.Chtimes(p, old, old)
+		return p
+	}
+	for i := 0; i < 9; i++ {
+		db.Exec(`INSERT INTO image VALUES (?, 'Primary', 0, ?, 't')`, i, file(string(rune('a'+i))+".jpg"))
+	}
+	db.Exec(`INSERT INTO image VALUES ('unreadable', 'Primary', 0, NULL, 't')`)
+	theirs := file("theirs.jpg")
+	SweepOrphanArt(db, root, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	if _, err := os.Stat(theirs); err != nil {
+		t.Fatal("a picture was deleted as unused while one record could not be read")
+	}
+}

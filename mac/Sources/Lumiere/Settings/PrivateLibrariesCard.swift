@@ -7,7 +7,15 @@ struct PrivateLibrariesCard: View {
 
     /// Mirrors the stored set so a toggle redraws. `AppModel.privateLibraryIds`
     /// reads UserDefaults directly, which `@Observable` cannot see into.
-    @State private var selection: Set<String> = []
+    @State private var selection: Set<String>
+    @State private var unnamed: UnnamedLibraries
+
+    init(app: AppModel) {
+        self.app = app
+        // Before the first frame, not in a task: that one would have shown the names.
+        _selection = State(initialValue: app.privateLibraryIds)
+        _unnamed = State(initialValue: UnnamedLibraries(app))
+    }
 
     private var candidates: [LibraryRecord] {
         app.libraries.filter(\.holdsPlayableVideo)
@@ -22,25 +30,22 @@ struct PrivateLibrariesCard: View {
             if candidates.isEmpty {
                 SettingsNote("No libraries yet.")
             } else {
-                ForEach(candidates) { library in
+                ForEach(candidates.filter { unnamed.names($0.id) }) { library in
                     Toggle(library.name, isOn: binding(for: library.id))
                         .toggleStyle(.checkbox)
                 }
+                UnnamedLibrariesRow(count: candidates.count { !unnamed.names($0.id) }) { unnamed.nameAll() }
             }
 
             SettingsNote("Ticked libraries are hidden from Home, search, genres and the sidebar. Nothing is deleted or moved, and watch history is kept.")
 
             SettingsNote("Private Room in the sidebar opens them with their own Home, until you leave or press ⌃⌘H. Lumiere always starts outside it.")
 
-            RoomSettings()
-
             // Said out loud rather than implied. The room's lock is Lumiere's
             // door, not the files': a feature that looks like more protection
             // than it is changes what somebody is willing to leave on screen.
             SettingsNote("The lock guards Lumiere, not the files: anyone using this Mac can still reach them in Finder.")
         }
-        .resettable(SettingsDefaults.room)
-        .task { selection = app.privateLibraryIds }
     }
 
     private func binding(for id: String) -> Binding<Bool> {

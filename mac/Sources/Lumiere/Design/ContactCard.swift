@@ -76,6 +76,7 @@ struct ContactCard: View {
         }
         .frame(width: Self.coverSize.width, height: Self.coverSize.height)
         .coverHeldBack(libraryId: entry.item.libraryId, isHovering: isHovering)
+        .incompleteMark(entry.item)
         .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.poster, style: .continuous))
     }
 
@@ -159,7 +160,12 @@ private struct ContactFrame: View {
                 .frame(width: Self.size.width, height: Self.size.height)
                 .coverHeldBack(libraryId: libraryId, isHovering: isHovering)
                 .overlay { if isHovering { playDisc } }
-                .overlay(alignment: .bottomLeading) { label }
+                .overlay(alignment: .bottomLeading) {
+                    HStack(alignment: .bottom, spacing: 0) {
+                        label
+                        IncompleteMark(item: episode.item).padding(.leading, -Theme.Space.sm)
+                    }
+                }
                 .overlay(alignment: .topTrailing) { if more > 0 { chip("+\(more)") } }
                 .overlay(alignment: .bottom) { progress }
                 .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.control, style: .continuous))

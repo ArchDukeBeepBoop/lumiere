@@ -184,7 +184,8 @@ open class MainActivity : ComponentActivity(), Front.Watcher {
         LocalFiles.fromIntent(this, intent)?.let { state.play(it); return }
         val id = intent?.getStringExtra("item") ?: intent?.data?.getQueryParameter("item") ?: return
         state.tab(Screen.Home)
-        state.scope.launch { state.openFromOutside(id) { Screen.Detail(id) } }
+        val plays = intent?.getBooleanExtra("plays", false) == true
+        state.scope.launch { state.openFromOutside(id) { if (plays) Screen.Player(id, null) else Screen.Detail(id) } }
     }
 
     /** Leaving mid-film keeps it going in a small window, on a phone. */
@@ -206,9 +207,9 @@ open class MainActivity : ComponentActivity(), Front.Watcher {
     }
 
     companion object {
-        /** Opens [title]'s page, or Home without one: what the widgets and the TV's Play Next row start. */
-        fun opening(context: Context, title: String?): Intent = Intent(context, MainActivity::class.java).setAction("app.lumiere.android.OPEN_ITEM")
-            .apply { title?.let { putExtra("item", it) } }
+        /** Opens [title]'s page, or Home without one, or [plays] it from where it was left: what the widgets and the TV's Play Next row start. */
+        fun opening(context: Context, title: String?, plays: Boolean = false): Intent = Intent(context, MainActivity::class.java).setAction("app.lumiere.android.OPEN_ITEM")
+            .apply { title?.let { putExtra("item", it).putExtra("plays", plays) } }
     }
 }
 

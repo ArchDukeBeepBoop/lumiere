@@ -25,7 +25,7 @@ type PublicSystemInfo struct {
 	OperatingSystem string `json:"OperatingSystem"`
 	// LumiereAPI is which of Lumiere's own routes this server has. Not in
 	// Jellyfin's shape: the app compares it with what it needs, so an app
-	// newer than its server says "update LumiereControl" instead of failing
+	// newer than its server says "update the server" instead of failing
 	// feature by feature with generic errors.
 	LumiereAPI int `json:"LumiereApi"`
 	// LumiereBuild is the commit and build date, so Settings › About can say
@@ -61,7 +61,19 @@ var Build string
 //	21 music shelves, radio and loudness (Lumiere/Music/Shelf, /Radio, Items/{id}/Loudness)
 //	22 a sign-in renewed (Lumiere/Devices/Renew), every episode with no subtitles queued (Subtitles/Queue/Missing), artists' photos
 //	23 what titles can be filtered and ordered by (Lumiere/Facts): trending, popular, status, languages
-const APILevel = 23
+//	24 lists that name titles are one room's (?Room=private on Overview, Items/Removed, SmartCollections/Choices,
+//	   Collections/Suggestions, Subtitles/Queue), and a removed title goes to the Trash without coming back first
+//	25 library health for one room, one kind whole, and what is ignored brought back one by one
+//	26 copies compared (File on a health part), several to the Trash with one Undo (Items/Trash),
+//	   other devices signed out with a password change
+//	27 a library by the Mac's filter and orders, for the apps that keep no copy of it (Libraries/{id}/Titles
+//	   and /Choices), and a show's episodes counted without its specials (LumiereEpisodes)
+//	28 what is playing goes on on another device (Lumiere/Continue)
+//	29 what to take on a trip (Lumiere/Pack)
+//	30 what making videos smaller has freed, and what would free the most next (Lumiere/Smaller)
+//	31 moving to the top of a library, and folders named by their path (Lumiere/Items/Move)
+//	32 a move is in the library at once (Lumiere/Items/Move says Settled), and one made in Finder too (Items/Followed)
+const APILevel = 32
 
 // Identity is what this server calls itself. Held rather than computed per
 // request because the Id must not change between two requests — see identity.go.

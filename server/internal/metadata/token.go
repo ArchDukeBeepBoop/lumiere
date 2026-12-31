@@ -12,7 +12,7 @@ const tokenFile = "tmdb.token"
 // ReadToken returns the provider key, or empty where there is none.
 //
 // A file rather than an environment variable, because this server is launched
-// by a menu-bar app: LumiereControl passes it almost no environment, so a key
+// by a menu-bar app: Lumiere passes it almost no environment, so a key
 // set in a shell profile would be present when tested from a terminal and
 // absent in the way the thing actually runs.
 //

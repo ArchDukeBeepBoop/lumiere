@@ -31,8 +31,14 @@ func smartFixture(t *testing.T) *Store {
 
 func TestSmartRulesMatch(t *testing.T) {
 	s := smartFixture(t)
+	must(t, s, `INSERT INTO library_folder (view_id, folder_id) VALUES ('vOpen', 'f1'), ('vRoom', 'fp')`)
+	s.SetMeta(MetaPrivateLibraries, "vRoom")
 	run := func(r SmartRules) []string {
-		got, err := s.SmartMembers(r, []string{"fp"})
+		rooms, err := s.LibraryRooms()
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, err := s.SmartMembers(r, &rooms)
 		if err != nil {
 			t.Fatal(err)
 		}

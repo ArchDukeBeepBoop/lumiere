@@ -23,7 +23,7 @@ func (h ItemsHandler) Items(w http.ResponseWriter, r *http.Request) {
 	q := queryFrom(r.URL.Query())
 	items, total, err := h.Store.Items(q)
 	if err != nil {
-		h.Log.Error("items query failed", "error", err, "query", r.URL.RawQuery)
+		h.Log.Error("items query failed", "error", err, "asked", asked(r))
 		writeJSON(w, http.StatusInternalServerError, errorBody{"query failed"})
 		return
 	}

@@ -32,14 +32,12 @@ struct WideCard: View {
     /// the accent, ahead of the caption — the unwatched count says how many,
     /// this says which is news.
     var isNew = false
+    /// What the still is drawn as. See `ProgressLook`.
+    var edge: StillFinish.Edge = .plain
 
-    @Environment(\.displayScale) private var scale
-    /// Off by default. See `ImageRequest.backdrop`.
-    @AppStorage("unifiedEpisodeArt") private var unifiedEpisodeArt = false
     /// See `FolderLibraries`. Empty outside the app's own view tree, which makes
     /// this a no-op in previews rather than a crash.
     @Environment(\.folderLibraryIds) private var folderLibraryIds
-    @Environment(\.discreetArtLibraryIds) private var discreetArtLibraryIds
     @AppStorage("titleStyle") private var titleStyle: TitleStyle = .metadataTitle
 
     /// Same rule as `PosterCard`: the treatment follows the size. A wide card is
@@ -47,21 +45,32 @@ struct WideCard: View {
     /// the home screen and none in an episode list.
     private var isLarge: Bool { width > Theme.Art.episodeThumbWidth }
     private var corner: CGFloat {
-        isLarge ? Theme.Radius.posterLarge : Theme.Radius.poster
+        if edge == .film { return Theme.Radius.badge }
+        return isLarge ? Theme.Radius.posterLarge : Theme.Radius.poster
+    }
+
+    private var pictureHeight: CGFloat {
+        width / Theme.Art.thumbAspect + (edge == .film ? Theme.Art.filmEdge * 2 : 0)
+    }
+    /// On a torn ticket the disc sits on the half that has the picture.
+    private var discOffset: CGFloat {
+        edge == .torn ? width * (ProgressLook.tear(at: entry.progress) - 1) / 2 : 0
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.Space.sm) {
-            artwork
-            .frame(width: width, height: width / Theme.Art.thumbAspect)
+            StillArtwork(entry: entry, serverURL: serverURL, pipeline: pipeline, width: width,
+                         preferSeriesThumb: preferSeriesThumb, title: titleText, detail: detailText)
             .coverHeldBack(libraryId: entry.item.libraryId, isHovering: isHovering)
+            .incompleteMark(entry.item)
+            .modifier(StillFinish(edge: edge, entry: entry, width: width))
             .keyboardCard(id: entry.id, cornerRadius: corner)
-            .overlay(alignment: .center) { playAffordance }
-            .overlay(alignment: .bottom) { progressBar }
+            .overlay(alignment: .center) { playAffordance.offset(x: discOffset) }
+            .overlay(alignment: .bottom) { if edge == .plain { progressBar } }
             // Clipped last, so the corner marker and the progress bar follow the
             // rounded edge instead of squaring it off.
             .clipShape(RoundedRectangle(cornerRadius: corner, style: .continuous))
-        .tvLift(corner: corner, size: CGSize(width: width, height: width / Theme.Art.thumbAspect))
+        .tvLift(corner: corner, size: CGSize(width: width, height: pictureHeight))
             // The same lift a poster gets, at the same amount: a shelf of wide
             // cards and a shelf of posters have to feel like one surface.
             .shadow(
@@ -71,6 +80,9 @@ struct WideCard: View {
             )
             .scaleEffect(isHovering ? Theme.Elevation.hoverScale : 1)
             .animation(Theme.Motion.hover, value: isHovering)
+
+            // Under the strip: over it, it would cover the sprocket holes.
+            if edge == .film { progressBar.clipShape(Capsule()) }
 
             VStack(alignment: .leading, spacing: 2) {
                 Text(titleText)
@@ -83,17 +95,8 @@ struct WideCard: View {
                     // these differ in the middle as often as at the front, so
                     // middle-truncating one is how you get two tiles reading the
                     // same. Wrapped in full instead.
-                    // Two lines for a filename, always exactly two, cut from the
-                    // middle. It used to wrap in full, which is fine in a row and
-                    // wrong in a grid: a `LazyVGrid` row is as tall as its tallest
-                    // cell, so one four-line filename pushed the whole next row
-                    // down while a row of short names stayed tight — the uneven
-                    // spacing on the folder walls. `reservesSpace` is the half that
-                    // makes it uniform, since a one-line name would otherwise still
-                    // yield a shorter cell. Middle, because release names differ
-                    // from each other at the back as often as the front.
-                    .lineLimit(titleOverride == nil ? 1 : 2,
-                               reservesSpace: titleOverride != nil)
+                    // Two at most, or one long name would push the next row down.
+                    .lineLimit(titleOverride == nil ? 1 : 2)
                     .truncationMode(titleOverride == nil ? .tail : .middle)
                 (isNew
                     ? Text("New · ").foregroundStyle(Theme.Palette.accent) + Text(detailText)
@@ -109,50 +112,9 @@ struct WideCard: View {
         .onHover { isHovering = $0; HomeAmbient.shared.hover(entry, $0) }
     }
 
-    /// Without a wide picture, the whole poster on its own colour; without a poster
-    /// either, a drawn card. Never a stretched poster or an empty rectangle.
-    @ViewBuilder
-    private var artwork: some View {
-        if let request = ImageRequest.backdrop(
-            for: entry, serverURL: serverURL, width: width, scale: scale,
-            preferSeriesThumb: preferSeriesThumb,
-            unifiesEpisodeArt: unifiedEpisodeArt,
-            primaryIsWide: entry.item.libraryId.map(folderLibraryIds.contains) ?? false,
-            showArtOnly: entry.item.libraryId.map(discreetArtLibraryIds.contains) ?? false
-        ) {
-            RemoteImage(request: request, pipeline: pipeline)
-        } else if let poster = ImageRequest.poster(for: entry, serverURL: serverURL, width: width / 3, scale: scale) {
-            PosterPlate(request: poster, pipeline: pipeline, height: width / Theme.Art.thumbAspect)
-        } else {
-            GeneratedThumb(title: titleText, subtitle: detailText)
-        }
-    }
-
     @ViewBuilder
     private var playAffordance: some View {
-        if isHovering, let onPlay {
-            Button(action: onPlay) { playDisc }
-                .buttonStyle(.plain)
-                // Only the disc takes the click. Without this the button's frame
-                // covers the whole still and the card stops opening its page.
-                .contentShape(Circle())
-        }
-    }
-
-    private var playDisc: some View {
-        Group {
-            // Grown with the card for the same reason as the unwatched corner: a
-            // 40pt disc centred on a 384pt still reads as a dot, not a button.
-            Circle()
-                .fill(Theme.Palette.onArtworkStrong)
-                .frame(width: isLarge ? 54 : 40, height: isLarge ? 54 : 40)
-                .overlay {
-                    Image(systemName: "play.fill")
-                        .font(.system(size: isLarge ? 20 : 15))
-                        .foregroundStyle(Theme.Palette.onPlayerChrome)
-                }
-                .transition(.opacity)
-        }
+        if isHovering, let onPlay { PlayDisc(isLarge: isLarge, action: onPlay) }
     }
 
     @ViewBuilder
@@ -209,5 +171,69 @@ struct WideCard: View {
     static func length(_ seconds: Double) -> String {
         let minutes = Int((seconds / 60).rounded())
         return minutes < 60 ? "\(minutes) min" : "\(minutes / 60) h \(minutes % 60) min"
+    }
+}
+
+/// The button on a card that starts it, where the card itself opens its page.
+struct PlayDisc: View {
+    var isLarge = true
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            // Grown with the card: a 40pt disc on a large still reads as a dot.
+            Circle()
+                .fill(Theme.Palette.onArtworkStrong)
+                .frame(width: isLarge ? 54 : 40, height: isLarge ? 54 : 40)
+                .overlay {
+                    Image(systemName: "play.fill")
+                        .font(.system(size: isLarge ? 20 : 15))
+                        .foregroundStyle(Theme.Palette.onPlayerChrome)
+                }
+        }
+        .buttonStyle(.plain)
+        // Only the disc takes the click; the rest of the card opens its page.
+        .contentShape(Circle())
+        .transition(.opacity)
+        .accessibilityLabel("Play")
+    }
+}
+
+/// A title's wide picture. Without one, the whole poster on its own colour; without a
+/// poster either, a drawn card. Never a stretched poster or an empty rectangle.
+struct StillArtwork: View {
+    let entry: LibraryEntry
+    let serverURL: URL
+    let pipeline: ImagePipeline
+    let width: CGFloat
+    var preferSeriesThumb = false
+    let title: String
+    let detail: String?
+
+    @Environment(\.displayScale) private var scale
+    /// Off by default. See `ImageRequest.backdrop`.
+    @AppStorage("unifiedEpisodeArt") private var unifiedEpisodeArt = false
+    @Environment(\.folderLibraryIds) private var folderLibraryIds
+    @Environment(\.discreetArtLibraryIds) private var discreetArtLibraryIds
+
+    var body: some View {
+        picture.frame(width: width, height: width / Theme.Art.thumbAspect)
+    }
+
+    @ViewBuilder
+    private var picture: some View {
+        if let request = ImageRequest.backdrop(
+            for: entry, serverURL: serverURL, width: width, scale: scale,
+            preferSeriesThumb: preferSeriesThumb,
+            unifiesEpisodeArt: unifiedEpisodeArt,
+            primaryIsWide: entry.item.libraryId.map(folderLibraryIds.contains) ?? false,
+            showArtOnly: entry.item.libraryId.map(discreetArtLibraryIds.contains) ?? false
+        ) {
+            RemoteImage(request: request, pipeline: pipeline)
+        } else if let poster = ImageRequest.poster(for: entry, serverURL: serverURL, width: width / 3, scale: scale) {
+            PosterPlate(request: poster, pipeline: pipeline, height: width / Theme.Art.thumbAspect)
+        } else {
+            GeneratedThumb(title: title, subtitle: detail)
+        }
     }
 }

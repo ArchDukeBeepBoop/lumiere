@@ -1,6 +1,6 @@
 // Package logfile keeps the server's log on disk, rotated.
 //
-// LumiereControl shows the server's recent output only while it runs, so
+// Lumiere shows the server's recent output only while it runs, so
 // what happened overnight — the backup, the shrink check, the subtitle queue —
 // was gone by morning. The log is also written to logs/lumiered.log beside
 // the database, rotated at 10 MB with four old copies kept: one copy was
@@ -32,7 +32,7 @@ type rotating struct {
 // dataDir/logs and to `w`. If the file cannot be opened, `w` alone.
 //
 // The file first, and `w`'s errors ignored. `w` is stderr, a pipe to
-// LumiereControl; when that app goes, every write to it fails, and
+// Lumiere; when that app goes, every write to it fails, and
 // io.MultiWriter stops at the first failing writer — so the file, the one
 // record of why anything happened, would have gone quiet at exactly the moment
 // it mattered.
@@ -69,15 +69,17 @@ func (r *rotating) open() error {
 func (r *rotating) Write(p []byte) (int, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if r.size+int64(len(p)) > limit {
+	if r.file != nil && r.size+int64(len(p)) > limit {
 		r.file.Close()
+		r.file = nil
 		for i := kept - 1; i >= 1; i-- {
 			os.Rename(fmt.Sprintf("%s.%d", r.path, i), fmt.Sprintf("%s.%d", r.path, i+1))
 		}
 		os.Rename(r.path, r.path+".1")
-		if err := r.open(); err != nil {
-			return len(p), nil // never fail the caller over its log
-		}
+	}
+	// Opened again on its own: rotating again for it would push out the old copies.
+	if r.file == nil && r.open() != nil {
+		return len(p), nil // never fail the caller over its log
 	}
 	n, err := r.file.Write(p)
 	r.size += int64(n)

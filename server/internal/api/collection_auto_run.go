@@ -3,11 +3,9 @@ package api
 import (
 	"context"
 	"net/http"
-	"strings"
 	"time"
 
 	"lumiere-server/internal/metadata"
-	"lumiere-server/internal/store"
 )
 
 // AutoCollections makes a collection of every film series with two or more
@@ -24,21 +22,9 @@ func (h CollectionSuggestHandler) AutoCollections(ctx context.Context) (made, ad
 	if token := metadata.ReadToken(h.DataDir); token != "" {
 		tmdb = metadata.NewTMDB(token)
 	}
-	rooms := h.Store.LibraryRooms(h.privateViews())
-	skippedRaw, _ := h.Store.Meta(store.MetaLookupSkipped)
-	skipped := map[string]bool{}
-	for _, v := range strings.Split(skippedRaw, ",") {
-		skipped[v] = true
-	}
-	quiet := func(library string) bool { return skipped[rooms.View[library]] }
-
 	// The series of films named since the import, a batch at a time.
 	if tmdb != nil {
 		for _, f := range h.Store.FilmsNeedingSeries(80) {
-			if quiet(h.Store.ItemLibrary(f.ID)) {
-				h.Store.SetItemValue(f.ID, "tmdb_series:checked", "1")
-				continue
-			}
 			details, err := tmdb.Movie(ctx, f.Tmdb)
 			if err != nil {
 				break
@@ -51,7 +37,20 @@ func (h CollectionSuggestHandler) AutoCollections(ctx context.Context) (made, ad
 		}
 	}
 
+	collecting.Lock()
+	defer collecting.Unlock()
+	// Read after the look-ups: a library can have been made private meanwhile.
+	rooms, err := h.Store.LibraryRooms()
+	if err != nil {
+		h.Log.Warn("collections: which libraries are private could not be read", "error", err)
+		return 0, 0
+	}
 	groups, err := h.Store.TmdbGroups()
+	if err != nil {
+		return 0, 0
+	}
+	// Read after the loop above, which adds to it.
+	lookedUp, err := h.Store.SeriesToLookUp()
 	if err != nil {
 		return 0, 0
 	}
@@ -59,21 +58,29 @@ func (h CollectionSuggestHandler) AutoCollections(ctx context.Context) (made, ad
 		byRoom := map[bool][]string{}
 		for _, m := range g.Members {
 			library := h.Store.ItemLibrary(m)
-			if rooms.Excluded[library] {
+			private, known := rooms.Room(library)
+			if !known || rooms.Excluded[library] {
 				continue
 			}
-			byRoom[rooms.Private[library]] = append(byRoom[rooms.Private[library]], m)
+			byRoom[private] = append(byRoom[private], m)
 		}
 		for private, members := range byRoom {
 			if len(members) < 2 || ctx.Err() != nil {
 				continue
 			}
-			if id := h.Store.SeriesCollectionFor(g.TmdbID, private, rooms); id != "" {
+			id, err := h.Store.SeriesCollectionFor(g.TmdbID, private, rooms)
+			if err != nil {
+				continue
+			}
+			if id != "" {
 				h.Store.AddMissingLinks(id, members)
 				continue
 			}
-			if id := h.Store.CollectionHolding(members); id != "" && rooms.Private[h.Store.ItemLibrary(id)] == private {
-				if h.Store.ItemValue(id, "tmdb_collection") == "" {
+			if id, err = h.Store.CollectionHolding(members, private, rooms); err != nil {
+				continue
+			}
+			if id != "" {
+				if series, err := h.Store.ItemValue(id, "tmdb_collection"); err == nil && series == "" {
 					h.Store.SetItemValue(id, "tmdb_collection", g.TmdbID)
 				}
 				h.Store.AddMissingLinks(id, members)
@@ -84,14 +91,13 @@ func (h CollectionSuggestHandler) AutoCollections(ctx context.Context) (made, ad
 			if private {
 				library = h.Store.ItemLibrary(members[0])
 			}
-			id, err := h.Store.CreateCollectionIn(g.FirstName+" Collection", library, members)
-			if err != nil {
+			if id, err = h.Store.CreateCollectionIn(g.FirstName+" Collection", library, members); err != nil {
 				continue
 			}
 			h.Store.SetItemValue(id, "tmdb_collection", g.TmdbID)
 			h.Store.SetItemValue(id, "auto:collection", "1")
-			if tmdb != nil && !quiet(h.Store.ItemLibrary(members[0])) {
-				h.dress(ctx, tmdb, id, g.TmdbID)
+			if tmdb != nil && lookedUp[g.TmdbID] {
+				h.dress(ctx, tmdb, id, g.TmdbID, metadata.Automatic)
 			}
 			made++
 		}
@@ -104,6 +110,9 @@ func (h CollectionSuggestHandler) AutoCollections(ctx context.Context) (made, ad
 
 // Auto is POST /Lumiere/Collections/Auto: the automatic pass, now.
 func (h CollectionSuggestHandler) Auto(w http.ResponseWriter, r *http.Request) {
+	if _, err := h.Store.LibraryRooms(); unread(w, h.Log, err) {
+		return
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
 	defer cancel()
 	made, adopted := h.AutoCollections(ctx)

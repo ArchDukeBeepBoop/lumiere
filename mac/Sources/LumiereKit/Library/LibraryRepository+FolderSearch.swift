@@ -34,7 +34,8 @@ public extension LibraryRepository {
                 guard let folder, !folder.isEmpty else { return [] }
                 let base = folder.hasSuffix("/") ? String(folder.dropLast()) : folder
                 // A range, not LIKE: these paths are full of brackets. See folderChildren.
-                request = request.filter(Column("path") >= base + "/" && Column("path") < base + "0")
+                // One library's rows: a file opened from Finder has another of its own.
+                request = request.filter(Column("path") >= base + "/" && Column("path") < base + "0" && Column("libraryId") == libraryId)
             } else {
                 request = request.filter(Column("libraryId") == libraryId)
             }
@@ -57,5 +58,19 @@ public extension LibraryRepository {
 
     private static func fileName(_ entry: LibraryEntry) -> String {
         entry.item.path.map { ($0 as NSString).lastPathComponent } ?? entry.item.name
+    }
+
+    /// Every video in a folder, at any depth.
+    func filesBelow(libraryId: String, folderId: String) async throws -> [LibraryEntry] {
+        try await database.writer.read { db in
+            let path = folderId.hasPrefix("/") ? folderId : try ItemRecord.fetchOne(db, key: folderId)?.path
+            guard var base = path, !base.isEmpty else { return [] }
+            if base.hasSuffix("/") { base.removeLast() }
+            // A range, not LIKE: these paths are full of brackets.
+            return try LibraryEntry.fetchAll(db, ItemRecord
+                .filter(Column("libraryId") == libraryId && Column("isFolder") == false && Column("extraType") == nil
+                    && Column("path") >= base + "/" && Column("path") < base + "0")
+                .including(optional: ItemRecord.userDataAssociation))
+        }
     }
 }

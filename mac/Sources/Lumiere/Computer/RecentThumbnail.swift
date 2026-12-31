@@ -1,5 +1,6 @@
 import SwiftUI
 import QuickLookThumbnailing
+import LumiereKit
 
 /// A still for a file on the Recent list, from Quick Look — the same
 /// thumbnails Finder shows: a frame for the formats macOS reads (MP4, MOV,
@@ -17,7 +18,7 @@ enum RecentThumbnails {
     }()
 
     static func image(for url: URL, size: CGSize, scale: CGFloat) async -> NSImage? {
-        guard url.isFileURL, FileManager.default.fileExists(atPath: url.path) else { return nil }
+        guard url.isFileURL, await DiskQueue.exists(url.path) else { return nil }
         let key = url as NSURL
         if let hit = cache.object(forKey: key), hit.size.width >= size.width { return hit }
         let request = QLThumbnailGenerator.Request(

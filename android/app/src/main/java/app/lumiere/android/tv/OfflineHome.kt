@@ -1,6 +1,5 @@
 package app.lumiere.android.tv
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -30,10 +29,10 @@ import app.lumiere.android.cache.OfflineShelves
 import app.lumiere.android.downloads.arrivalsOf
 import app.lumiere.android.downloads.shownDownloads
 import app.lumiere.android.ui.LButton
-import app.lumiere.android.ui.Palette
 import app.lumiere.android.ui.PendingMark
 import app.lumiere.android.ui.StartOn
 import app.lumiere.android.ui.counted
+import app.lumiere.android.ui.pageGround
 import kotlinx.coroutines.launch
 
 /** Home while the Mac doesn't answer and nothing of it was saved: what is downloaded still plays, and the Mac is sent a wake-up. */
@@ -57,7 +56,7 @@ fun OfflineHome(state: AppState, problem: String, retry: () -> Unit) {
     val next = remember(saved) { OfflineShelves.upNext(saved, lastSeen) }
     val waiting = remember(marks) { state.ledger.waiting }
 
-    Column(Modifier.fillMaxSize().background(Palette.ground).padding(56.dp), Arrangement.spacedBy(16.dp)) {
+    Column(Modifier.fillMaxSize().pageGround().padding(56.dp), Arrangement.spacedBy(16.dp)) {
         Text("Can't reach the Mac", style = MaterialTheme.typography.headlineLarge)
         Text(note, style = MaterialTheme.typography.bodyMedium)
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {

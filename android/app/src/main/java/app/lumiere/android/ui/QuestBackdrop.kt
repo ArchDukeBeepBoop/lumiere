@@ -48,8 +48,8 @@ fun Modifier.questGround(): Modifier {
     val canvas = Palette.canvas
     return drawBehind {
         drawRect(canvas)
-        drawRect(Brush.radialGradient(listOf(glow.copy(alpha = 0.5f), Color.Transparent), center = Offset(0f, 0f), radius = size.maxDimension * 0.9f))
-        drawRect(Brush.radialGradient(listOf(glow.copy(red = glow.red * 0.8f, green = glow.green * 0.45f).copy(alpha = 0.4f), Color.Transparent),
+        drawRect(Brush.radialGradient(listOf(glow.copy(alpha = 0.34f), Color.Transparent), center = Offset(0f, 0f), radius = size.maxDimension * 0.9f))
+        drawRect(Brush.radialGradient(listOf(glow.copy(red = glow.red * 0.8f, green = glow.green * 0.45f).copy(alpha = 0.28f), Color.Transparent),
             center = Offset(size.width, size.height), radius = size.maxDimension))
     }
 }

@@ -1,6 +1,9 @@
 package api
 
 import (
+	"errors"
+	"io/fs"
+	"lumiere-server/internal/safefs"
 	"os"
 	"path/filepath"
 )
@@ -34,8 +37,14 @@ func ResolveIdentity(dataDir, listenAddr string) (Identity, error) {
 // the client treat every launch as a new server.
 func newServerID(dataDir string) (string, error) {
 	path := filepath.Join(dataDir, "server-id")
-	if existing, err := os.ReadFile(path); err == nil && len(existing) == 32 {
+	existing, err := os.ReadFile(path)
+	if err == nil && len(existing) == 32 {
 		return string(existing), nil
+	}
+	// One that can't be read just now is not one that was never made: a new id is a new
+	// server to every app, and what they keep for this one is lost to them.
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return "", err
 	}
 	id, err := randomHex32()
 	if err != nil {
@@ -44,5 +53,5 @@ func newServerID(dataDir string) (string, error) {
 	if err := os.MkdirAll(dataDir, 0o755); err != nil {
 		return "", err
 	}
-	return id, os.WriteFile(path, []byte(id), 0o644)
+	return id, safefs.WriteFile(dataDir, path, []byte(id), 0o644)
 }

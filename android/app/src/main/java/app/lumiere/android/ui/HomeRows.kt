@@ -9,6 +9,7 @@ import app.lumiere.android.AppState
 import app.lumiere.android.Screen
 import app.lumiere.android.api.Item
 import app.lumiere.android.pageOf
+import java.time.LocalDate
 import kotlin.random.Random
 
 /** Home as this room may see it now. The phone and the TV each draw it their own way. */
@@ -16,20 +17,25 @@ import kotlin.random.Random
 internal class HomePage(val spotlight: List<Item>, val rows: List<HomeRow>, val news: String?)
 
 @Immutable
-internal class HomeRow(val key: String, val title: String, val look: Look, val cards: List<HomeCard>, val more: Screen? = null) {
-    enum class Look { UpNext, Wide, Large, Poster, Ranked, Picture }
+internal data class HomeRow(val key: String, val title: String, val look: Look, val cards: List<HomeCard>, val more: Screen? = null,
+                            /** What kind of row it is, over its name, and a sentence under it. */
+                            val label: String? = null, val note: String? = null) {
+    /** [UpNext]: what is under way or comes next. [Cards]: each title as its library's own card. [Sheets] and [Frames] are the private room's. */
+    enum class Look { UpNext, Cards, Sheets, Frames, Wide, Poster, Ranked, Picture }
 }
 
 /** [item] is the title on it. A library or a genre has none, only a title of its own for a [picture]. */
 @Immutable
-internal class HomeCard(val key: String, val name: String, val item: Item?, val picture: Item? = item, val caption: String? = null, val to: () -> Screen)
+internal class HomeCard(val key: String, val name: String, val item: Item?, val picture: Item? = item, val caption: String? = null,
+                        /** What is in a collection. */
+                        val holds: List<Item> = emptyList(), val to: () -> Screen)
 
 /**
  * What each form makes of Home: [order], the rows by their keys in `TvRows`; [most] of them, or all; whether the spotlight
  * [leadsWithResume]; and where a title goes.
  */
 internal class HomePlan(val order: List<String>, val oneUpNext: Boolean, val most: Int = 0, val leadsWithResume: Boolean = false,
-                        val play: (Item) -> Screen, val open: (Item) -> Screen)
+                        val shelves: Shelves = Shelves(), val today: LocalDate = LocalDate.now(), val play: (Item) -> Screen, val open: (Item) -> Screen)
 
 /** What was [asked] of the Mac, made into a page by [plan]. Made anew as soon as the settings or what has been watched change. */
 @Composable
@@ -60,7 +66,7 @@ private fun HomeExtras.shownIn(state: AppState): HomeExtras = copy(
     genres = genres.map { if (it.picture == null || state.hides(it.picture.libraryId)) it.copy(picture = null) else it },
     pictures = pictures.filterKeys { !state.hides(it) },
     because = because.filter { !state.hides(it.first.libraryId) }.map { (seen, like) -> seen to state.wanted(like) },
-    collections = state.wanted(collections), pinned = pinned.filter { (_, held) -> held.none { state.hides(it.libraryId) } },
+    collections = collections.filter { (it, held) -> state.wanted(listOf(it)).isNotEmpty() && held.none { state.hides(it.libraryId) } }, pinned = pinned.filter { (_, held) -> held.none { state.hides(it.libraryId) } },
     franchise = franchise?.takeIf { state.toWatch(listOf(it.item)).isNotEmpty() })
 
 /** The rows with something in them. [spotlight]'s titles are left out of what is new. */
@@ -72,25 +78,38 @@ internal fun homeRows(titles: HomeTitles, extras: HomeExtras, spotlight: List<It
             (titles.resume + titles.listed + titles.nextUp + extras.finish).distinctBy { it.seriesId ?: it.id }, plan.play))
         else listOf(row(key, "Continue Watching", HomeRow.Look.UpNext, titles.resume, plan.play), row("listed", "Up Next", HomeRow.Look.UpNext, titles.listed, plan.play))
         "nextup" -> if (plan.oneUpNext) emptyList() else listOf(row(key, "Next Up", HomeRow.Look.UpNext, HomeOnce.nextUp(titles.nextUp, titles.resume), plan.play))
-        "finish" -> if (plan.oneUpNext) emptyList() else listOf(row(key, "Finish the Season", HomeRow.Look.UpNext, extras.finish, plan.play))
-        "series" -> listOf(row(key, "Continue the Series", HomeRow.Look.Wide, titles.nextUp.filter { it.startsSeason }))
+        "finish" -> if (plan.oneUpNext) emptyList() else listOf(row(key, "Finish the Season", if (plan.shelves.varied) HomeRow.Look.Poster else HomeRow.Look.UpNext, extras.finish, plan.play))
+        "series" -> listOf(row(key, "Continue the Series", if (plan.shelves.varied) HomeRow.Look.Poster else HomeRow.Look.Wide, titles.nextUp.filter { it.startsSeason }))
         "franchise" -> extras.franchise?.let { listOf(row(key, "Continue ${it.collection}", HomeRow.Look.Wide, listOf(it.item))) }.orEmpty()
         "pinned" -> extras.pinned.map { (collection, held) -> row("pinned ${collection.id}", collection.name, HomeRow.Look.Poster, held) }
         "libraries" -> listOf(HomeRow(key, "Libraries", HomeRow.Look.Picture, titles.libraries.map { HomeCard(it.id, it.name, null, extras.pictures[it.id]) { pageOf(it) } }))
         "recent" -> titles.latest.map { (library, new) ->
             HomeRow("recent ${library.id}", "New in ${library.name}", HomeRow.Look.Poster, byShow(HomeOnce.recent(new, spotlight), plan.open), pageOf(library))
         }
-        "because" -> extras.because.map { (seen, like) -> row("because ${seen.id}", "Because You Watched ${seen.heading}", HomeRow.Look.Large, like) }
+        "because" -> extras.because.map { (seen, like) -> row("because ${seen.id}", "Because You Watched ${seen.heading}", HomeRow.Look.Poster, like) }
         "topfilms" -> listOf(row(key, "Top 10 Films", HomeRow.Look.Ranked, extras.topFilms))
         "topseries" -> listOf(row(key, "Top 10 Series", HomeRow.Look.Ranked, extras.topSeries))
         "topanime" -> listOf(row(key, "Top 10 Anime", HomeRow.Look.Ranked, extras.topAnime))
         "genres" -> listOf(HomeRow(key, "Genres", HomeRow.Look.Picture, extras.genres.map { HomeCard(it.name, it.name, null, it.picture) { Screen.Genre(it.name) } }))
-        "collections" -> listOf(row(key, "Collections", HomeRow.Look.Wide, extras.collections))
+        "collections" -> listOf(HomeRow(key, "Collections", HomeRow.Look.Cards, extras.collections.map { (it, held) -> HomeCard(it.id, it.name, it, holds = held) { plan.open(it) } }, Screen.Collections))
         "watched" -> listOf(row(key, "Watched Lately", HomeRow.Look.Wide, titles.watched))
         else -> emptyList()
     }
     val all = plan.order.flatMap(::rows).filter { it.cards.isNotEmpty() }.distinctBy { it.key }
-    return if (plan.most > 0) all.take(plan.most) else all
+    val new = titles.latest.flatMap { it.second }.filter { it.isEpisode }.map { it.id }.toSet()
+    return shaped(if (plan.most > 0) all.take(plan.most) else all, plan.shelves).map { it.copy(note = note(it, new, plan)) }
+}
+
+/** The note under [row]'s name. None in the private room. */
+private fun note(row: HomeRow, new: Set<String>, plan: HomePlan): String? {
+    if (!plan.shelves.notes || plan.shelves.inRoom) return null
+    val items = row.cards.mapNotNull { it.item }
+    return when (row.key.substringBefore(' ')) {
+        "continue" -> CuratorNote.resume(items, plan.today)
+        "nextup" -> CuratorNote.nextUp(items, new)
+        "recent" -> CuratorNote.arrivals(items, plan.today)
+        else -> null
+    }
 }
 
 /** New episodes of one show as one card, which opens the show. */

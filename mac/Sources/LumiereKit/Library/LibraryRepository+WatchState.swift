@@ -38,12 +38,14 @@ extension LibraryRepository {
     private func sendPlayed(itemId: String, played: Bool, before: [String: UserDataRecord?]) async -> Bool {
         // A file on this Mac has no server row.
         if LocalLibrary.isLocal(itemId: itemId) { return true }
+        let asked = Date()
         do {
             try await client.markPlayed(itemId: itemId, played: played)
+            await settleWrite(itemId: itemId, kind: .played, by: asked)
             await adoptServerWatchState(around: itemId)
             return true
         } catch {
-            if ConnectionState.isUnreachable(error) {
+            if ConnectionState.mayNotHaveArrived(error) {
                 await enqueueWrite(itemId: itemId, kind: .played, value: played)
                 return true
             }
@@ -78,23 +80,9 @@ extension LibraryRepository {
             // marks its episodes, which is what the server does and what the
             // strip has to show before the server's answer comes back. Extras
             // are left alone, as on the server.
-            var ids = [itemId]
-            var frontier = [itemId]
-            var containers: [String] = []
-            while let parent = frontier.popLast() {
-                let children = try ItemRecord
-                    .filter(Column("parentId") == parent
-                        || Column("seasonId") == parent
-                        || Column("seriesId") == parent)
-                    .filter(Column("extraType") == nil)
-                    .fetchAll(db)
-                    .filter { !ids.contains($0.id) }
-                for child in children where UnplayedCount.isContainer(child.itemType) {
-                    containers.append(child.id)
-                }
-                ids.append(contentsOf: children.map(\.id))
-                frontier.append(contentsOf: children.map(\.id))
-            }
+            let under = try Self.descendants(of: itemId, in: db)
+            let ids = [itemId] + under.map(\.id)
+            var containers = under.filter { UnplayedCount.isContainer($0.itemType) }.map(\.id)
             for id in ids {
                 let existing = try UserDataRecord.fetchOne(db, key: id)
                 before.updateValue(existing, forKey: id)
@@ -184,6 +172,24 @@ extension LibraryRepository {
 // MARK: - Unwatched counts
 
 extension LibraryRepository {
+
+    /// Everything playable or holding something playable under an item. Extras are left
+    /// alone, as on the server.
+    static func descendants(of rootId: String, in db: Database) throws -> [ItemRecord] {
+        var found: [ItemRecord] = []
+        var frontier = [rootId]
+        var seen: Set<String> = [rootId]
+        while let parent = frontier.popLast() {
+            let children = try ItemRecord
+                .filter(Column("parentId") == parent || Column("seasonId") == parent || Column("seriesId") == parent)
+                .filter(Column("extraType") == nil)
+                .fetchAll(db)
+                .filter { seen.insert($0.id).inserted }
+            found += children
+            frontier += children.map(\.id)
+        }
+        return found
+    }
 
     /// The containers above an item: its season, then its series, and any
     /// folder chain above that.

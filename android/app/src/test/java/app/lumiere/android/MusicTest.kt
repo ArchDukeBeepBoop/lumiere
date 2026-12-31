@@ -1,10 +1,15 @@
 package app.lumiere.android
 
 import app.lumiere.android.api.Discovery
+import app.lumiere.android.api.MusicShelf
 import app.lumiere.android.api.currentLyric
 import app.lumiere.android.api.parseItems
 import app.lumiere.android.api.parseLyrics
 import app.lumiere.android.api.toLrc
+import app.lumiere.android.music.Heard
+import app.lumiere.android.music.Loudness
+import app.lumiere.android.music.MusicTab
+import app.lumiere.android.music.STATIONS
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -41,10 +46,39 @@ class MusicTest {
             assertTrue(field, ".set$field(" in unnamed)
     }
 
+    /** How often a song [length] long counts, heard from [from] to [to] and then from [again] on. */
+    private fun plays(length: Double, from: Double, to: Double, again: Double? = null, end: Double = length): Int {
+        val heard = Heard()
+        fun part(a: Double, b: Double) = generateSequence(a) { it + 0.25 }.takeWhile { it <= b }.count { heard.tick(it, length) }
+        return part(from, to) + (again?.let { part(it, end) } ?: 0)
+    }
+
     /** regression: a song's first full play was counted twice, and one that was skipped near its end counted too. */
-    @Test fun `regression - a song counts once, when it has ended by itself`() {
-        holds("music/Music.kt", "val ended = reason == Player.DISCONTINUITY_REASON_AUTO_TRANSITION", "s.report(\"Sessions/Playing/Stopped\", h.song.id, 0, h.id, false)")
-        assertEquals(1, Regex("setPlayed\\(").findAll(Sources.main("music/Music.kt")).count())
+    @Test fun `regression - a song counts once, when it has been listened to`() {
+        assertEquals("all of it", 1, plays(200.0, 0.0, 200.0))
+        assertEquals("half of it", 1, plays(200.0, 0.0, 101.0))
+        assertEquals("less than half", 0, plays(200.0, 0.0, 90.0))
+        assertEquals("a jump to near its end is not listening", 0, plays(200.0, 0.0, 10.0, again = 180.0))
+        assertEquals("four minutes of a long one", 1, plays(3_600.0, 0.0, 241.0))
+        assertEquals("gone back in, it is still the one play", 1, plays(200.0, 0.0, 150.0, again = 20.0))
+        assertEquals("of no known length", 0, plays(0.0, 0.0, 300.0))
+        // The place told on leaving is its start, or the server would count one skipped near its end.
+        holds("music/Music.kt", "s.report(\"Sessions/Playing/Stopped\", h.song.id, 0, h.id, false)", "Listening.changed(", "Listening.tick(")
+        assertEquals("and only one place marks it", 1, Regex("setPlayed\\(").findAll(Sources.main("music/Listening.kt") + Sources.main("music/Music.kt")).count())
+    }
+
+    @Test fun `a loud song is turned down to the rest, and a quiet one never up`() {
+        assertEquals(0.5f, Loudness.gain(-8.0), 0.01f)
+        assertEquals(1f, Loudness.gain(-20.0), 0f)
+        assertEquals("not measured is left alone", 1f, Loudness.gain(null), 0f)
+    }
+
+    /** The Mac's front page: every row the server has, and stations it knows. */
+    @Test fun `the music page asks for what the server has`() {
+        assertEquals(listOf("topAlbums", "topSongs", "played", "added", "rediscover"), MusicShelf.entries.map { it.kind })
+        assertEquals(listOf("Station" to "you", "Station" to "unplayed", "Station" to "library", "Decade" to "2020"), STATIONS.take(4).map { it.of.by to it.of.value })
+        assertEquals("1970s", STATIONS.last().name)
+        assertEquals("the page opens on it", "Listen", MusicTab.entries.first().name)
     }
 
     /** regression: while a song loaded its button said Play, and pressing it did nothing: the player was already set to. */

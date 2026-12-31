@@ -21,6 +21,7 @@ import app.lumiere.android.api.Server
 import app.lumiere.android.api.TICKS_PER_SECOND
 import app.lumiere.android.api.tryTo
 import app.lumiere.android.appScope
+import app.lumiere.android.handoff.HandOn
 import app.lumiere.android.isAnime
 import app.lumiere.android.libraryOf
 import app.lumiere.android.tv.Languages
@@ -38,7 +39,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 @OptIn(UnstableApi::class)
 @Stable
 internal class Film(
-    val state: AppState, val server: Server, private val asked: Screen.Player, val player: ExoPlayer,
+    val state: AppState, val server: Server, val asked: Screen.Player, val player: ExoPlayer,
     val scope: CoroutineScope, val isTv: Boolean,
 ) {
     private val prefs = state.settings
@@ -73,6 +74,7 @@ internal class Film(
     var moment by mutableStateOf(Moment())
         private set
     private val tracks = FilmTracks(player, prefs)
+    val handOn = HandOn(state)
 
     var over by mutableStateOf<Over?>(null)
     private var turnedDown by mutableStateOf<Offer?>(null)
@@ -91,7 +93,7 @@ internal class Film(
         get() {
             if (asking || reconnecting) return null
             if (waited >= LONG_WAIT) return Offer.Again.takeIf { it != turnedDown }
-            val next = next?.takeIf { moment.credits }?.let { Offer.Next(it) }
+            val next = carded(next, isClip, prefs.nextAfterClips)?.takeIf { moment.credits }?.let { Offer.Next(it) }
             val skip = moment.part?.takeUnless { it.type == "Intro" && prefs.skipsIntros }?.let { Offer.Skip(it) }
             return (next ?: skip)?.takeIf { it != turnedDown }
         }
@@ -151,10 +153,10 @@ internal class Film(
         val audio = Compatibility.chooseAudio(found, anime, chosen?.first)
         Diagnostics.note("play ${found.type}: video ${video?.codec} ${video?.width}x${video?.height} ${video?.bitDepth ?: 8}-bit, audio ${audio?.codec}, " +
             "${found.streams.count { it.type == "Subtitle" }} subtitle tracks" + if (saved != null) ", from a download" else "")
-        // What a download holds is known to play here, or it would not have been kept.
-        if (saved == null) Compatibility.videoProblem(video)?.let { problem = it; Diagnostics.note("not played: $it"); return }
+        // Also of a saved copy: those from before this was asked at the download may hold anything.
+        Compatibility.videoProblem(video)?.let { problem = it; Diagnostics.note("not played: $it"); return }
         val start = asked.startSeconds ?: (found.positionTicks / TICKS_PER_SECOND.toDouble())
-        if (saved == null && audio != null && !Compatibility.canDecodeAudio(audio.codec)) {
+        if (audio != null && Compatibility.converts(found, audio, saved != null, server)) {
             Diagnostics.note("audio ${audio.codec} converted on the server")
             clock.offset = start
             clock.restartAt = { at -> Playback.loadConverted(player, server, found, at, audio.index) }
@@ -168,7 +170,7 @@ internal class Film(
         player.playWhenReady = over == null
         reporter.started(found.id)
         // Asked for after the file, which they would hold up: none of this is needed in the first seconds.
-        tryTo { server.segments(found.id) }.onSuccess { segments = it }
+        tryTo { server.segments(found.id) }.onSuccess { segments = it }.onFailure { if (saved != null) segments = state.downloads.beside.marks(found.id) }
         next = state.nextAfter(found)
     }
 
@@ -203,7 +205,7 @@ internal class Film(
             !isOwn && Playback.connectionLost(e.errorCode) && retries.again(at) -> reconnect(at)
             Playback.burningFailed(e.errorCode) && asked.burnsIn -> {
                 Diagnostics.note("burned-in subtitles refused: playing on without them")
-                say("Subtitles can't be drawn into this file's picture. They show over it instead.")
+                Notice.show("Subtitles can't be drawn into this file's picture. They show over it instead.")
                 again(burnsIn = false)
             }
             else -> {
@@ -252,7 +254,8 @@ internal class Film(
         scope.launch {
             reporter.stopped(finished = true)
             if (isOwn) OwnVideo.keep(this@Film, finished = true)
-            val follows = if (prefs.playsNext) next ?: state.nextAfter(item) else null
+            // Play All goes on, card or no card. A video tapped by itself ends.
+            val follows = if (prefs.playsNext && (!isOwn || prefs.nextAfterClips)) next ?: state.nextAfter(item) else null
             val running = state.autoSince?.let { System.currentTimeMillis() - it } ?: 0
             when (val then = endingOf(follows, isTv && !item.isEpisode, SleepTimer.endsHere(), state.autoStreak, prefs.stillWatchingAfter, running)) {
                 Ending.Leave -> leave()
@@ -320,8 +323,6 @@ internal class Film(
     fun chooseAudio(choice: TrackChoice) = tracks.chooseAudio(choice, item)
     /** Null for none. */
     fun chooseSubtitles(choice: TrackChoice?) = tracks.chooseSubtitles(choice, item)
-
-    private fun say(words: String) = Notice.show(words)
 
     private companion object {
         /** Seconds before another try is offered. */

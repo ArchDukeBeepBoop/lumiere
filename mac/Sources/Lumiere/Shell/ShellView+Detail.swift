@@ -23,6 +23,16 @@ extension ShellView {
         path.append(route)
     }
 
+    /// An id from outside Lumiere: the widget's, or a link anyone may have written. With
+    /// the room closed it opens nothing of the room's.
+    func openLinked(id: String) async {
+        if !app.isShowingPrivateLibraries, await app.repository?.isPrivateTitle(id) != false {
+            app.report("Lumiere can't open that title from a link.")
+            return
+        }
+        await openDetail(id: id)
+    }
+
     @ViewBuilder
     func detailPage(for route: DetailRoute) -> some View {
         if let repository = app.repository,

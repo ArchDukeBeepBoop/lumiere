@@ -86,6 +86,9 @@ func (h SubtitleHandler) UnqueueMissing(w http.ResponseWriter, r *http.Request) 
 // fetchQueued finds, fetches, syncs and files one episode's subtitle.
 func (h SubtitleHandler) fetchQueued(client *subs.Client, q store.QueuedSubtitle) fetched {
 	item, err := h.Store.ItemByID(q.ItemID)
+	if err != nil && !notThere(err) {
+		return fetched{note: errUnread.Error()} // asked again
+	}
 	if err != nil || item.Path == "" {
 		return fetched{state: "failed", note: "the episode is gone"}
 	}

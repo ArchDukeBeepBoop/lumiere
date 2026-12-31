@@ -23,7 +23,7 @@ const metaWidgetOff = "widget_off"
 // Register adds the public, loopback-only routes and the authed switch.
 func (h WidgetHandler) Register(public, authed *http.ServeMux) {
 	public.HandleFunc("GET /Lumiere/Widget", h.loopback(h.Feed))
-	public.HandleFunc("GET /Lumiere/Widget/Items/{id}/Images/{kind}", h.loopback(h.Images))
+	public.HandleFunc("GET /Lumiere/Widget/Items/{id}/Images/{kind}", h.loopback(h.Picture))
 	authed.HandleFunc("POST /Lumiere/Widget/Enabled", h.SetEnabled)
 }
 
@@ -33,12 +33,38 @@ func (h WidgetHandler) loopback(next http.HandlerFunc) http.HandlerFunc {
 			writeJSON(w, http.StatusForbidden, errorBody{"this Mac only"})
 			return
 		}
-		if off, _ := h.Store.Meta(metaWidgetOff); off == "1" {
+		off, err := h.Store.Meta(metaWidgetOff)
+		if err != nil {
+			writeJSON(w, http.StatusInternalServerError, errorBody{"query failed"})
+			return
+		}
+		if off == "1" {
 			writeJSON(w, http.StatusOK, map[string]any{"Items": []any{}})
 			return
 		}
 		next(w, r)
 	}
+}
+
+// Picture is one of the main room's titles only: nobody has signed in to ask.
+func (h WidgetHandler) Picture(w http.ResponseWriter, r *http.Request) {
+	in, err := h.Store.LibrariesOf([]string{store.NormalizeID(r.PathValue("id"))})
+	rooms, roomsErr := h.Store.LibraryRooms()
+	if err != nil || roomsErr != nil {
+		writeJSON(w, http.StatusInternalServerError, errorBody{"query failed"})
+		return
+	}
+	if len(in) == 0 {
+		http.NotFound(w, r)
+		return
+	}
+	for _, folder := range in {
+		if !rooms.In(folder, false) {
+			http.NotFound(w, r)
+			return
+		}
+	}
+	h.Images(w, r)
 }
 
 // WidgetItem is one tile.
@@ -56,11 +82,14 @@ func (h WidgetHandler) Feed(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusInternalServerError, errorBody{"query failed"})
 		return
 	}
-	raw, _ := h.Store.Meta(metaPrivateLibraries)
-	rooms := h.Store.LibraryRooms(splitList(raw))
+	rooms, err := h.Store.LibraryRooms()
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, errorBody{"query failed"})
+		return
+	}
 	out := []WidgetItem{}
 	for _, it := range items {
-		if rooms.Private[it.LibraryID] || len(out) == 4 {
+		if !rooms.In(it.LibraryID, false) || len(out) == 4 {
 			continue
 		}
 		tile := WidgetItem{ID: it.ID, Title: it.Name}
@@ -90,6 +119,9 @@ func (h WidgetHandler) SetEnabled(w http.ResponseWriter, r *http.Request) {
 	if !body.Enabled {
 		value = "1"
 	}
-	h.Store.SetMeta(metaWidgetOff, value)
+	if h.Store.SetMeta(metaWidgetOff, value) != nil {
+		writeJSON(w, http.StatusInternalServerError, errorBody{"could not save"})
+		return
+	}
 	w.WriteHeader(http.StatusNoContent)
 }

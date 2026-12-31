@@ -19,8 +19,9 @@ suspend fun Server.hideFromContinueWatching(itemId: String) {
     tell("Sessions/Playing/Stopped", itemId, 0, UUID.randomUUID().toString().replace("-", ""), false)
 }
 
+/** Looks it up again. The Mac answers when it is done, or says why it could not. */
 suspend fun Server.refreshMetadata(itemId: String, replaceAll: Boolean) {
-    post("Items/$itemId/Refresh", null, mapOf(
+    slowPost("Items/$itemId/Refresh", mapOf(
         "metadataRefreshMode" to "FullRefresh", "imageRefreshMode" to "FullRefresh",
         "replaceAllMetadata" to "$replaceAll", "replaceAllImages" to "$replaceAll",
     ))
@@ -40,16 +41,19 @@ suspend fun Server.addToPlaylist(playlistId: String, ids: List<String>) {
     post("Playlists/$playlistId/Items", null, mapOf("Ids" to ids.joinToString(",")))
 }
 
-suspend fun Server.newPlaylist(name: String, ids: List<String>, userId: String) {
-    post("Playlists", JSONObject().put("Name", name).put("Ids", JSONArray(ids)).put("UserId", userId))
+/** Whose a new list is. Without it, one made in the private room is kept outside it. */
+private fun roomOf(private: Boolean) = mapOf("Room" to if (private) "private" else null)
+
+suspend fun Server.newPlaylist(name: String, ids: List<String>, userId: String, private: Boolean) {
+    post("Playlists", JSONObject().put("Name", name).put("Ids", JSONArray(ids)).put("UserId", userId), roomOf(private))
 }
 
 suspend fun Server.addToCollection(collectionId: String, ids: List<String>) {
     post("Collections/$collectionId/Items", null, mapOf("Ids" to ids.joinToString(",")))
 }
 
-suspend fun Server.newCollection(name: String, ids: List<String>) {
-    post("Collections", null, mapOf("Name" to name, "Ids" to ids.joinToString(",")))
+suspend fun Server.newCollection(name: String, ids: List<String>, private: Boolean) {
+    post("Collections", null, mapOf("Name" to name, "Ids" to ids.joinToString(",")) + roomOf(private))
 }
 
 /** A candidate from the movie database, for Identify. [raw] is posted back as-is to apply it. */
@@ -64,7 +68,7 @@ suspend fun Server.identifySearch(name: String, year: Int?, series: Boolean): Li
     }
 }
 
-suspend fun Server.identifyApply(itemId: String, c: Candidate) { post("Items/RemoteSearch/Apply/$itemId", c.raw) }
+suspend fun Server.identifyApply(itemId: String, c: Candidate) { slowPost("Items/RemoteSearch/Apply/$itemId", body = c.raw) }
 
 data class Artwork(val url: String, val width: Int, val provider: String?)
 

@@ -36,6 +36,9 @@ public struct SubtitleStyle: Sendable, Identifiable, Equatable {
     /// Where the bottom of the text sits, in the same relative terms.
     public let marginPercent: Double
     public let detail: String
+    /// Spreads the outline into a soft shadow. With no outline mpv would blur the letters themselves.
+    public let softness: Double
+    public let outlineColor: String
 
     /// Where mpv puts a subtitle when nobody overrides it: `sub-margin-y=34`,
     /// expressed in this type's percentage.
@@ -118,6 +121,20 @@ public struct SubtitleStyle: Sendable, Identifiable, Equatable {
             detail: "Heavier still, outline only and no shadow. What most fansub "
                   + "scripts were typeset against."
         ),
+        SubtitleStyle(
+            id: "italic",
+            title: "Italic",
+            // The font's full name, not its family: that brings its own italic and weight.
+            fontFamily: "Source Sans Pro SemiBold Italic",
+            sizePercent: 5.3,
+            outlineWidth: 1.6,
+            shadowOffset: 0,
+            marginPercent: defaultMarginPercent,
+            detail: "White semibold italics with no outline. A soft shadow keeps them "
+                  + "readable over a bright picture.",
+            softness: 3,
+            outlineColor: "#A0000000"
+        ),
     ]
 
     public init(
@@ -128,7 +145,9 @@ public struct SubtitleStyle: Sendable, Identifiable, Equatable {
         outlineWidth: Double,
         shadowOffset: Double,
         marginPercent: Double,
-        detail: String = ""
+        detail: String = "",
+        softness: Double = 0,
+        outlineColor: String = "#FF000000"
     ) {
         self.id = id
         self.title = title
@@ -138,6 +157,8 @@ public struct SubtitleStyle: Sendable, Identifiable, Equatable {
         self.shadowOffset = shadowOffset
         self.marginPercent = marginPercent
         self.detail = detail
+        self.softness = softness
+        self.outlineColor = outlineColor
     }
 
     public static func style(id: String?) -> SubtitleStyle {
@@ -179,7 +200,8 @@ public struct SubtitleStyle: Sendable, Identifiable, Equatable {
             ("sub-shadow-offset", String(format: "%.1f", shadowOffset)),
             ("sub-margin-y", String(Int(marginPercent * 5))),
             ("sub-color", "#FFFFFFFF"),
-            ("sub-border-color", "#FF000000"),
+            ("sub-border-color", outlineColor),
+            ("sub-blur", String(format: "%.1f", softness)),
             ("sub-bold", id == "simulcast" || id == "fansub" ? "yes" : "no"),
         ]
     }

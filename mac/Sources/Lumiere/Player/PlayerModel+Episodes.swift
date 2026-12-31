@@ -42,6 +42,8 @@ extension PlayerModel {
             guard let index = siblings.firstIndex(where: { $0.id == itemId }) else { return }
             queue = siblings
             queueIndex = index
+            // A file opened from this Mac may well be an episode; its folder does not say.
+            isClip = entry.item.libraryId.map { !LocalLibrary.isOpenedFiles($0) } ?? true
             previousEpisode = index > 0 ? siblings[index - 1] : nil
             nextEpisode = index + 1 < siblings.count ? siblings[index + 1] : nil
             return
@@ -136,7 +138,10 @@ extension PlayerModel {
                 start: $0.start, end: $0.end, duration: duration,
                 floorMinutes: Preference.creditsWindowMinutes.value) }
             .map(\.start).min() ?? .infinity
-        if let next = nextEpisode, duration > 0, position > min(duration - 45, creditsStart) {
+        if let next = nextEpisode, duration > 0, position > min(duration - 45, creditsStart),
+           EndOfEpisodeOffer.isOffered(
+               afterClip: isClip, clipsOffered: Preference.offersNextAfterClips.value,
+               isAskingAtTheEnd: Preference.playsNextAutomatically.value && StillWatching.isAsking && position > duration - 1) {
             prompts.append(.nextEpisode(title: next.item.name))
             // The next episode is the way past the credits; one offer, not two.
             prompts.removeAll {

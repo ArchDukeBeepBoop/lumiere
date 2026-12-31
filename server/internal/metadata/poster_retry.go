@@ -44,7 +44,7 @@ func (e *Enricher) RetryAniListPosters(ctx context.Context) (replaced, asked int
 		FROM item
 		JOIN item_value a ON a.item_id = item.id AND a.kind = 'provider:AniList'
 		LEFT JOIN item_value r ON r.item_id = item.id AND r.kind = 'title:romaji'
-		WHERE item.type IN ('Series', 'Movie')
+		WHERE item.type IN ('Series', 'Movie') AND ` + store.LookupAllowedClause + `
 		  AND NOT EXISTS (SELECT 1 FROM item_value t WHERE t.item_id = item.id AND t.kind = 'provider:Tmdb')`)
 	if err != nil {
 		return 0, 0, false
@@ -61,9 +61,15 @@ func (e *Enricher) RetryAniListPosters(ctx context.Context) (replaced, asked int
 		}
 	}
 	rows.Close()
+	if rows.Err() != nil {
+		return 0, 0, false
+	}
 
 	complete = true
-	prefer := e.Store.PosterPreference()
+	prefer, err := e.Store.PosterPreference()
+	if err != nil {
+		return 0, 0, false
+	}
 	for _, t := range titles {
 		if ctx.Err() != nil {
 			return replaced, asked, false

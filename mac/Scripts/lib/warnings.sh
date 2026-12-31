@@ -65,7 +65,7 @@ check_build_warnings() {
 	# were hidden that way — they only appeared once the files were touched. Said
 	# out loud rather than silently passing, because "clean" and "did not look"
 	# should not print the same line.
-	if ! echo "$log" | grep -q "Compiling"; then
+	if ! echo "$log" | grep "Compiling" > /dev/null; then
 		echo "    nothing recompiled — warnings not re-checked (touch a file to force)"
 		return 0
 	fi

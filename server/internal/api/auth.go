@@ -126,6 +126,9 @@ func (h AuthHandler) CurrentUser(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	account, err := h.Store.AccountByID(sess.AccountID)
+	if unread(w, h.Log, err) {
+		return
+	}
 	if err != nil {
 		unauthorized(w)
 		return

@@ -23,29 +23,26 @@ final class LibraryHealthWatch {
 
     var hasNews: Bool { !grown.isEmpty || homeIsSlow }
 
-    private static let seenKey = "libraryHealthSeen"
+    /// Each room is told of its own findings, so each has its own counts.
+    private static func seenKey(_ inRoom: Bool) -> String { inRoom ? "libraryHealthSeenInRoom" : "libraryHealthSeen" }
+
+    func clearForRoomChange() { grown = [] }
 
     /// Compares the server's counts with the ones last acknowledged.
-    func check(_ client: JellyfinClient?) async {
-        guard let issues = try? await client?.libraryHealth() else { return }
-        update(with: issues)
-    }
-
-    /// The same comparison, for counts already fetched.
-    func update(with issues: [LibraryHealthIssue]) {
-        let seen = UserDefaults.standard.dictionary(forKey: Self.seenKey) as? [String: Int]
+    func update(with issues: [LibraryHealthIssue], inRoom: Bool) {
+        let seen = UserDefaults.standard.dictionary(forKey: Self.seenKey(inRoom)) as? [String: Int]
         guard let seen else {
             // First run: today's counts are the baseline, not news.
-            acknowledge(issues)
+            acknowledge(issues, inRoom: inRoom)
             return
         }
         grown = LibraryHealthIssue.grown(issues, since: seen)
     }
 
     /// Marks the counts on screen as seen.
-    func acknowledge(_ issues: [LibraryHealthIssue]) {
-        let counts = Dictionary(uniqueKeysWithValues: issues.map { ($0.kind, $0.count) })
-        UserDefaults.standard.set(counts, forKey: Self.seenKey)
+    func acknowledge(_ issues: [LibraryHealthIssue], inRoom: Bool) {
+        let counts = Dictionary(issues.map { ($0.kind, $0.shown) }, uniquingKeysWith: { first, _ in first })
+        UserDefaults.standard.set(counts, forKey: Self.seenKey(inRoom))
         grown = []
     }
 }

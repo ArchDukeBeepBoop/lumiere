@@ -8,8 +8,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
 import app.lumiere.android.AppState
 import app.lumiere.android.OnePerApp
+import app.lumiere.android.act
 import app.lumiere.android.api.Item
 import app.lumiere.android.api.Server
 import app.lumiere.android.api.itemJson
@@ -34,8 +36,8 @@ data class Download(val id: String, val systemId: Long, val file: File, val item
     fun watchedSince(now: Item): Boolean = now.played && now.playCount > item.playCount
 }
 
-/** How a download is getting on; [share] of it, from 0 to 1, has come. */
-data class Arrival(val stage: Stage, val share: Float = 1f) {
+/** How a download is getting on; [share] of it, from 0 to 1, has come, which is [come] bytes. [why]: what it waits for, or what stopped it. */
+data class Arrival(val stage: Stage, val share: Float = 1f, val come: Long = 0, val why: String? = null) {
     enum class Stage { Saved, Coming, Waiting, Failed }
 
     val saved get() = stage == Stage.Saved
@@ -51,6 +53,8 @@ class Downloads(private val context: Context) {
     private val dir = File(context.getExternalFilesDir(Environment.DIRECTORY_MOVIES), "lumiere").apply { mkdirs() }
     val all = mutableStateListOf<Download>()
     internal val beside = SideFiles(dir)
+    internal val together = Together()
+    internal val pictures get() = beside.pictures
     /** Off the list, with their files still here until their time is up. */
     private val leaving = HashMap<String, Pair<Download, Job>>()
 
@@ -72,15 +76,20 @@ class Downloads(private val context: Context) {
     /** Bytes on the device now, plus what is still to arrive. */
     fun usedBytes(): Long = all.toList().sumOf { maxOf(it.file.length(), it.size) }
 
+    /** Bytes there is room for: what is free here but for a reserve, within [capGb], the space Settings allows. */
+    fun room(capGb: Int): Long = all.toList().let { these ->
+        room(dir.usableSpace, these.sumOf { (it.size - it.file.length()).coerceAtLeast(0) }, usedBytes(), capGb)
+    }
+
     /**
-     * Starts saving a title. False when it would go past [capGb], the space Settings allows.
+     * Starts saving a title. False when there is no [room] for it.
      * [private]: from the private room, so the system's notification does not name it.
      */
     fun start(server: Server, itemJson: JSONObject, wifiOnly: Boolean, capGb: Int, private: Boolean, kept: Boolean): Boolean {
         val item = parseItem(itemJson)
         if (find(item.id) != null || putBack(item.id)) return true
         val size = sizeOf(itemJson)
-        if (capGb > 0 && usedBytes() + size > capGb * 1_000_000_000L) return false
+        if (size > room(capGb)) return false
         val ext = itemJson.optString("Container").substringBefore(',').ifEmpty { "mkv" }
         val file = File(dir, "${item.id}.$ext")
         val request = DownloadManager.Request(Uri.parse(server.streamUrl(item.id, item.mediaSourceId)))
@@ -122,10 +131,13 @@ class Downloads(private val context: Context) {
         manager.remove(download.systemId)
         // The video, what is known of it, and its subtitles.
         dir.listFiles { f -> f.name.startsWith("${download.id}.") }?.forEach { it.delete() }
+        pictures.changed()
     }
 
     /** How each of [these] is getting on, by its title's id: one question to the system for them all. */
-    fun arrivals(these: List<Download> = all.toList()): Map<String, Arrival> {
+    fun arrivals(): Map<String, Arrival> = arrivals(all.toList()).also { together.look(it) }
+
+    fun arrivals(these: List<Download>): Map<String, Arrival> {
         if (these.isEmpty()) return emptyMap()
         val listed = HashMap<Long, Arrival>()
         manager.query(DownloadManager.Query().setFilterById(*LongArray(these.size) { these[it].systemId })).use { c ->
@@ -133,7 +145,8 @@ class Downloads(private val context: Context) {
             val status = c.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS)
             val come = c.getColumnIndexOrThrow(DownloadManager.COLUMN_BYTES_DOWNLOADED_SO_FAR)
             val whole = c.getColumnIndexOrThrow(DownloadManager.COLUMN_TOTAL_SIZE_BYTES)
-            while (c.moveToNext()) listed[c.getLong(id)] = arrival(c.getInt(status), c.getLong(come), c.getLong(whole))
+            val reason = c.getColumnIndexOrThrow(DownloadManager.COLUMN_REASON)
+            while (c.moveToNext()) listed[c.getLong(id)] = arrival(c.getInt(status), c.getLong(come), c.getLong(whole), c.getInt(reason))
         }
         // The system forgets a download in time: then the file itself says whether it all came.
         return these.associate { it.id to (listed[it.systemId] ?: Arrival(if (isWhole(it.file.length(), it.size)) Arrival.Stage.Saved else Arrival.Stage.Failed)) }
@@ -146,12 +159,26 @@ class Downloads(private val context: Context) {
             else -> item.name
         }
 
-        internal fun arrival(status: Int, come: Long, whole: Long): Arrival = when (status) {
-            DownloadManager.STATUS_SUCCESSFUL -> Arrival(Arrival.Stage.Saved)
-            DownloadManager.STATUS_FAILED -> Arrival(Arrival.Stage.Failed)
-            DownloadManager.STATUS_RUNNING -> Arrival(Arrival.Stage.Coming, if (whole > 0) come.toFloat() / whole else 0f)
-            else -> Arrival(Arrival.Stage.Waiting)
+        internal fun arrival(status: Int, come: Long, whole: Long, reason: Int = 0): Arrival {
+            val share = if (whole > 0) come.toFloat() / whole else 0f
+            return when (status) {
+                DownloadManager.STATUS_SUCCESSFUL -> Arrival(Arrival.Stage.Saved)
+                DownloadManager.STATUS_FAILED -> Arrival(Arrival.Stage.Failed, why = if (reason == DownloadManager.ERROR_INSUFFICIENT_SPACE) "This device ran out of room" else "It didn't finish")
+                DownloadManager.STATUS_RUNNING -> Arrival(Arrival.Stage.Coming, share, come)
+                DownloadManager.STATUS_PAUSED -> Arrival(Arrival.Stage.Waiting, share, come, when (reason) {
+                    DownloadManager.PAUSED_QUEUED_FOR_WIFI -> "Waiting for Wi-Fi"
+                    DownloadManager.PAUSED_WAITING_FOR_NETWORK -> "Waiting for a network"
+                    else -> "Waiting for the Mac"
+                })
+                else -> Arrival(Arrival.Stage.Waiting, share, come, "Waiting its turn")
+            }
         }
+
+        /** Kept free, so that a full device doesn't stop everything else on it. */
+        private const val RESERVE = 1_000_000_000L
+
+        internal fun room(free: Long, coming: Long, used: Long, capGb: Int): Long =
+            minOf(free - coming - RESERVE, if (capGb > 0) capGb * 1_000_000_000L - used else Long.MAX_VALUE).coerceAtLeast(0)
 
         /** Whether a file the system no longer lists arrived whole. Older downloads did not note their size. */
         internal fun isWhole(length: Long, size: Long): Boolean = length > 0 && length >= size
@@ -166,10 +193,30 @@ internal val shelfOrder = compareBy<Download>({ byNumber(it.item.heading) }, { i
 /** What is saved here that this room may show, in order. */
 internal fun AppState.shownDownloads(): List<Download> = downloads.all.filter { !hides(it.item.libraryId) }.sortedWith(shelfOrder)
 
-/** Takes a download off this device. It can be had back for as long as the notice shows. */
-internal fun AppState.letGo(download: Download) {
-    downloads.letGo(download.id, Notice.UNDO_MS + 1_000)
-    Notice.show("Download removed") { downloads.putBack(download.id) }
+/** Takes downloads off this device. They can be had back for as long as the notice shows. */
+internal fun AppState.letGo(gone: List<Download>) {
+    if (gone.isEmpty()) return
+    gone.forEach { downloads.letGo(it.id, Notice.UNDO_MS + 1_000) }
+    Notice.show(if (gone.size == 1) "Download removed" else "${gone.size} downloads removed") { gone.forEach { downloads.putBack(it.id) } }
+}
+
+internal fun AppState.letGo(download: Download) = letGo(listOf(download))
+
+/** A download that failed, asked for anew. */
+internal fun AppState.tryAgain(failed: List<Download>) = act {
+    failed.forEach { downloads.remove(it.id) }
+    save(failed.map { it.id }, "title")
+}
+
+/** What is here and what is on its way, as this device last left it. */
+@Composable
+internal fun downloadShelf(state: AppState): DownloadShelf {
+    val arrivals = arrivalsOf(state.downloads)
+    val marks = state.ledger.version.intValue
+    val shown = state.shownDownloads()
+    return remember(arrivals, marks, shown) {
+        DownloadShelf(shown.map { Here(it, state.ledger.apply(it.item, trustServer = false), arrivals?.get(it.id)) }) { state.ledger.get(it)?.at ?: 0L }
+    }
 }
 
 /** How the downloads are getting on, looked at each second while one is on its way. Null until the first look. */
@@ -182,18 +229,4 @@ fun arrivalsOf(downloads: Downloads): Map<String, Arrival>? {
         } while (value.orEmpty().values.any { it.onItsWay })
     }
     return now
-}
-
-/**
- * Saves a title to the device, by the limits Settings gives; false when there is no room for it. Throws when the server
- * cannot be reached. [kept]: nobody asked for it, so it goes once it has been watched.
- */
-suspend fun AppState.download(id: String, kept: Boolean = false): Boolean {
-    val server = server ?: return false
-    val userId = session?.userId ?: return false
-    val json = server.itemJson(userId, id)
-    val item = parseItem(json)
-    if (!downloads.start(server, json, settings.downloadsWifiOnly, settings.downloadCapGb, isPrivate(item.libraryId), kept)) return false
-    downloads.beside.fetch(server, item)
-    return true
 }

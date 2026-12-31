@@ -10,6 +10,7 @@ package logsafe
 import (
 	"context"
 	"log/slog"
+	"regexp"
 	"strings"
 	"sync/atomic"
 )
@@ -45,8 +46,17 @@ func SetPrivateRoots(paths []string) {
 	roots.Store(&clean)
 }
 
+// HideEveryPath is for when the private folders cannot be read: which paths may be
+// written is then not known.
+func HideEveryPath() { roots.Store(&[]string{"/"}) }
+
+// question is what follows an address's "?". A lookup that fails says the whole address,
+// and with it the title that was looked for.
+var question = regexp.MustCompile(`(https?://[^\s"?]+)\?[^\s"]*`)
+
 // Redact is the value as the log may show it.
 func Redact(s string) string {
+	s = question.ReplaceAllString(s, "$1?…")
 	if set := names.Load(); set != nil && (*set)[s] {
 		return Hidden
 	}
@@ -103,7 +113,7 @@ func redactAttr(a slog.Attr) slog.Attr {
 	case slog.KindAny:
 		// Errors carry paths in their text: "open /Volumes/…: permission denied".
 		if text := v.String(); Redact(text) != text {
-			return slog.String(a.Key, Hidden)
+			return slog.String(a.Key, Redact(text))
 		}
 	}
 	return a

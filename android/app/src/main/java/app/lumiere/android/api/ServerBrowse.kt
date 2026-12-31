@@ -1,6 +1,7 @@
 package app.lumiere.android.api
 
 import java.util.concurrent.TimeUnit
+import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONObject
@@ -13,22 +14,32 @@ private const val GRID = "Movie,Series,Video,BoxSet"
 suspend fun Server.libraryPage(
     userId: String, parentId: String?, start: Int, limit: Int, sortBy: String, descending: Boolean,
     genre: String? = null, unwatched: Boolean = false, favourites: Boolean = false, from: String? = null,
-    types: String = GRID, personId: String? = null, search: String? = null,
+    types: String = GRID, personId: String? = null, search: String? = null, tag: String? = null,
 ) = items("Items", mapOf(
     "userId" to userId, "ParentId" to parentId, "Recursive" to "true", "IncludeItemTypes" to types,
     "SortBy" to sortBy, "SortOrder" to if (descending) "Descending" else "Ascending",
     "StartIndex" to "$start", "Limit" to "$limit", "Fields" to Server.FIELDS, "ExcludeExtras" to "true",
-    "Genres" to genre, "NameStartsWithOrGreater" to from, "PersonIds" to personId, "SearchTerm" to search,
+    "Genres" to genre, "Tags" to tag, "NameStartsWithOrGreater" to from, "PersonIds" to personId, "SearchTerm" to search,
     "Filters" to listOfNotNull(if (unwatched) "IsUnplayed" else null, if (favourites) "IsFavorite" else null)
         .joinToString(",").ifEmpty { null },
 ))
 
-suspend fun Server.favourites(userId: String, start: Int, count: Int) =
-    libraryPage(userId, null, start, count, "SortName", false, favourites = true, types = "Movie,Series,Episode,Video,MusicAlbum")
+/** How many titles are in a [library], as its page lists them. */
+suspend fun Server.howMany(userId: String, library: Item): Int = json("Items", mapOf(
+    "userId" to userId, "ParentId" to library.id, "Recursive" to "true", "ExcludeExtras" to "true", "Limit" to "1",
+    "IncludeItemTypes" to when (library.collectionType) { "movies" -> "Movie"; "tvshows" -> "Series"; "music" -> "MusicAlbum"; else -> "Movie,Video" },
+)).getInt("TotalRecordCount")
+
+/** What is starred, of these [types]. */
+suspend fun Server.favourites(userId: String, start: Int, count: Int, types: String = "Movie,Series,Episode,Video", by: String = "SortName", descending: Boolean = false) =
+    libraryPage(userId, null, start, count, by, descending, favourites = true, types = types)
 
 /** All of them, unless a page is asked for. */
 suspend fun Server.collections(userId: String, start: Int = 0, count: Int = 5_000) =
     libraryPage(userId, null, start, count, "SortName", false, types = "BoxSet")
+
+suspend fun Server.newestCollections(userId: String, count: Int) =
+    libraryPage(userId, null, 0, count, "DateCreated", true, types = "BoxSet")
 
 /** A library's best rated. */
 suspend fun Server.topRated(userId: String, parentId: String, types: String, limit: Int) =
@@ -44,6 +55,12 @@ suspend fun Server.watchedLately(userId: String, limit: Int) = items("Items", ma
     "userId" to userId, "Recursive" to "true", "IncludeItemTypes" to "Movie,Episode,Video", "Filters" to "IsPlayed",
     "SortBy" to "DatePlayed", "SortOrder" to "Descending", "Limit" to "$limit", "Fields" to Server.FIELDS,
 ))
+
+/** Everything ever begun, newest first. What was never played comes last, without a date, and is not history. */
+suspend fun Server.history(userId: String, start: Int, count: Int): List<Item> = items("Items", mapOf(
+    "userId" to userId, "Recursive" to "true", "IncludeItemTypes" to "Movie,Episode,Video", "SortBy" to "DatePlayed", "SortOrder" to "Descending",
+    "StartIndex" to "$start", "Limit" to "$count", "Fields" to Server.FIELDS,
+)).filter { it.lastPlayed != null }
 
 suspend fun Server.similar(userId: String, id: String) =
     items("Items/$id/Similar", mapOf("userId" to userId, "Limit" to "16", "Fields" to Server.FIELDS))
@@ -92,9 +109,9 @@ suspend fun Server.privateLibraries(): Set<String> {
     return List(a.length()) { a.optString(it) }.filter { it.isNotEmpty() }.toSet()
 }
 
-/** A change the Mac works on for minutes: subtitles found and fitted, or a frame taken from a film. */
-internal suspend fun Server.slowPost(path: String, query: Map<String, String?> = emptyMap()): String =
-    call(Request.Builder().url(url(path, query)).post("".toRequestBody()).build(), http.newBuilder().readTimeout(6, TimeUnit.MINUTES).build())
+/** A change the Mac works on for minutes: subtitles found and fitted, a frame taken from a film, a show looked up again. */
+internal suspend fun Server.slowPost(path: String, query: Map<String, String?> = emptyMap(), body: JSONObject? = null): String =
+    call(Request.Builder().url(url(path, query)).post((body?.toString() ?: "").toRequestBody("application/json".toMediaType())).build(), http.newBuilder().readTimeout(6, TimeUnit.MINUTES).build())
 
 /** Finds the best subtitle in [language] for a title with none, saves it beside the file and fits its timing. */
 suspend fun Server.findSubtitle(itemId: String, language: String): String? {

@@ -22,7 +22,7 @@ import (
 // is not: a witness file outside the data folder, and the backups, which have
 // their own folder. Either is enough to refuse.
 
-// Refusal is what a refused start leaves for LumiereControl, which offers
+// Refusal is what a refused start leaves for Lumiere, which offers
 // Restore and Start Fresh rather than only an error. A file rather than an exit
 // status: under launchd the status is launchd's, not the menu's.
 type Refusal struct {
@@ -93,7 +93,7 @@ func missing(db string, w Witness, copies int) error {
 		}
 	}
 	return fmt.Errorf("the library database is missing (%s), but this Mac had %s and %d backup copies. "+
-		"Restore a backup from the Lumiere Control menu, or choose Start Fresh", db, what, copies)
+		"Restore a backup from Lumiere's menu, or choose Start Fresh there", db, what, copies)
 }
 
 // RecordWitness writes what the server knows now. An empty library is not

@@ -9,12 +9,9 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Home
-import androidx.compose.material.icons.filled.LibraryMusic
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material.icons.filled.VideoLibrary
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -29,6 +26,7 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.lumiere.android.ui.Marks
 import app.lumiere.android.ui.Palette
 
 /** A place in the phone's tab bar, the TV's menu or the headset's: the pages it [owns], and how to [go] there. */
@@ -37,13 +35,14 @@ internal class Tab(val label: String, val icon: ImageVector, val owns: (Screen) 
 /** The main places. Everything else is opened from within them. */
 internal fun tabs(state: AppState, tv: Boolean): List<Tab> {
     fun tab(label: String, icon: ImageVector, screen: Screen) = Tab(label, icon, { it == screen }) { state.tab(screen) }
-    val home = tab("Home", Icons.Default.Home, Screen.Home)
+    val home = tab("Home", Marks.house, Screen.Home)
     val libraries = if (tv) Screen.TvLibrary else Screen.PhoneLibrary
-    val library = Tab("Library", Icons.Default.VideoLibrary, { it == libraries || it is Screen.Library }) { state.tab(libraries) }
-    val search = tab("Search", Icons.Default.Search, Screen.Search)
-    val music = state.musicLibrary?.let { Tab("Music", Icons.Default.LibraryMusic, { page -> page is Screen.Music }) { state.tab(Screen.Music(it)) } }
-    val settings = Tab("Settings", Icons.Default.Settings, { it == Screen.Settings }) { state.guarded { state.tab(Screen.Settings) } }
-    return if (tv && !Flavor.quest) listOfNotNull(home, library, search, music, settings) else listOfNotNull(home, library, music, search)
+    val library = Tab("Library", Marks.shelf, { it == libraries || it is Screen.Library }) { state.tab(libraries) }
+    val search = tab("Search", Marks.lens, Screen.Search)
+    val music = state.musicLibrary?.let { Tab("Music", Marks.record, { page -> page is Screen.Music }) { state.tab(Screen.Music(it)) } }
+    val settings = Tab("Settings", Marks.sliders, { it == Screen.Settings }) { state.guarded { state.tab(Screen.Settings) } }
+    // The headset's are behind its More button.
+    return if (Flavor.quest) listOfNotNull(home, library, music, search) else if (tv) listOfNotNull(home, library, search, music, settings) else listOfNotNull(home, library, music, search, settings)
 }
 
 /** Along the foot of the phone. The tab lit is the one whose pages are open: a title opened from Library keeps Library lit. */
@@ -56,7 +55,7 @@ internal fun PhoneTabBar(tabs: List<Tab>, state: AppState) {
         HorizontalDivider(thickness = 0.5.dp, color = Color.White.copy(alpha = 0.1f))
         Row(Modifier.fillMaxWidth().padding(top = 6.dp, bottom = 4.dp)) {
             tabs.forEach { tab ->
-                val colour = if (tab == current) Palette.accent else Palette.textMuted
+                val colour = if (tab != current) Palette.textMuted else if (state.roomOpen) Palette.textPrimary else Palette.accent
                 Column(Modifier.weight(1f).clickable(remember { MutableInteractionSource() }, null) {
                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                     tab.go()

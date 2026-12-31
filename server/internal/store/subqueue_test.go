@@ -33,7 +33,7 @@ func TestAQueuedSeasonSkipsEpisodesThatHaveTheLanguage(t *testing.T) {
 	if err := s.FinishQueuedSubtitle("e1", "en", "done", "synced +1.0 s", true); err != nil {
 		t.Fatal(err)
 	}
-	shows, err := s.SubtitleQueueByShow()
+	shows, err := s.SubtitleQueueByShow(false)
 	if err != nil || len(shows) != 1 || shows[0].Series != "InuYasha" || shows[0].Done != 1 {
 		t.Errorf("by show = %+v (%v)", shows, err)
 	}

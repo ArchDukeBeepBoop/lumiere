@@ -21,6 +21,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Radio
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.StarBorder
 import androidx.compose.material3.Icon
@@ -41,6 +42,7 @@ import app.lumiere.android.AppState
 import app.lumiere.android.Screen
 import app.lumiere.android.act
 import app.lumiere.android.api.Item
+import app.lumiere.android.api.MusicStation
 import app.lumiere.android.api.TICKS_PER_SECOND
 import app.lumiere.android.api.minutesInWords
 import app.lumiere.android.star
@@ -53,6 +55,7 @@ import app.lumiere.android.ui.answer
 import app.lumiere.android.ui.counted
 import app.lumiere.android.ui.heroHeight
 import app.lumiere.android.ui.iosClick
+import app.lumiere.android.ui.pageGround
 import coil.compose.AsyncImage
 
 /** An album on a phone: the cover, whose it is, Play and Shuffle, then its songs by number. */
@@ -63,7 +66,7 @@ fun PhoneAlbumScreen(state: AppState, id: String) {
     val page = answer("album") { server.albumPage(userId, id) }
     val album = page.value?.album
     val songs = page.value?.songs.orEmpty()
-    LazyColumn(Modifier.fillMaxSize().background(Palette.canvas), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 120.dp)) {
+    LazyColumn(Modifier.fillMaxSize().pageGround(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 120.dp)) {
         item {
             Column(Modifier.fillMaxWidth().padding(top = 20.dp, bottom = 8.dp), horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -78,6 +81,7 @@ fun PhoneAlbumScreen(state: AppState, id: String) {
                 Spacer(Modifier.height(10.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
                     PlayAndShuffle({ state.listen(songs) }, { state.listen(songs.shuffled()) }, Modifier.weight(1f))
+                    RadioButton(state, album.libraryId, id, album.name)
                     val starred = album.favorite
                     IosCircle(if (starred) Icons.Default.Star else Icons.Default.StarBorder, if (starred) "Remove from Favourites" else "Add to Favourites",
                         { state.act { state.star(album, !starred); page.value = AlbumPage(album.copy(favorite = !starred), songs) } },
@@ -103,7 +107,7 @@ fun PhoneArtistScreen(state: AppState, artist: Item, libraryId: String, ids: Lis
     val page = answer("artist") { server.artistPage(userId, libraryId, ids) }
     val top = page.value?.top.orEmpty()
     val albums = page.value?.albums.orEmpty()
-    LazyColumn(Modifier.fillMaxSize().background(Palette.canvas), contentPadding = PaddingValues(bottom = 120.dp)) {
+    LazyColumn(Modifier.fillMaxSize().pageGround(), contentPadding = PaddingValues(bottom = 120.dp)) {
         item {
             Box(Modifier.fillMaxWidth().height(heroHeight(1.15f))) {
                 AsyncImage(imageId?.let { server.imageUrl(it, "Primary", imageTag, 900) }, null, contentScale = ContentScale.Crop,
@@ -111,7 +115,8 @@ fun PhoneArtistScreen(state: AppState, artist: Item, libraryId: String, ids: Lis
                 Box(Modifier.matchParentSize().background(Brush.verticalGradient(0.55f to Color.Transparent, 1f to Color.Black.copy(alpha = 0.85f))))
                 Row(Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(artist.name, style = IosType.largeTitle, color = Color.White, modifier = Modifier.weight(1f), maxLines = 2, overflow = TextOverflow.Ellipsis)
-                    Box(Modifier.size(52.dp).clip(CircleShape).background(Palette.accent).iosClick { state.listen(page.value?.songs.orEmpty().shuffled()) },
+                    RadioButton(state, libraryId, artist.id, artist.name)
+                    Box(Modifier.padding(start = 12.dp).size(52.dp).clip(CircleShape).background(Palette.accent).iosClick { state.listen(page.value?.songs.orEmpty().shuffled()) },
                         contentAlignment = Alignment.Center) {
                         Icon(Icons.Default.PlayArrow, "Play", tint = Palette.onAccent, modifier = Modifier.size(30.dp))
                     }
@@ -132,6 +137,12 @@ fun PhoneArtistScreen(state: AppState, artist: Item, libraryId: String, ids: Lis
             }
         }
     }
+}
+
+/** Endless songs that go with [seed]. */
+@Composable
+private fun RadioButton(state: AppState, library: String?, seed: String, name: String) {
+    if (library != null) IosCircle(Icons.Default.Radio, "Play music like $name", { state.act { state.tune(library, MusicStation.Like(seed), name) } }, size = 46, tint = Palette.accent)
 }
 
 @Composable

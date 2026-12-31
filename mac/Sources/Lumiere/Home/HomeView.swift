@@ -82,7 +82,8 @@ struct HomeView: View {
                 RoomHomeView(repository: repository, pipeline: pipeline, serverURL: serverURL, app: app,
                              reloadToken: roomReload, actions: { shelfActions(for: $0) })
             } else if let model {
-                if model.isLoading && model.resume.isEmpty && model.recentlyAdded.isEmpty {
+                // `isLoading` last: read first, every rebuild redrew the whole page twice.
+                if model.resume.isEmpty && model.recentlyAdded.isEmpty && model.isLoading {
                     loadingOrEmpty
                 } else {
                     switch layout {

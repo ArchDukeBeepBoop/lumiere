@@ -63,7 +63,7 @@ internal class HomeFeed(private val state: AppState) {
     suspend fun load() {
         val server = state.server ?: return
         val userId = state.session?.userId ?: return
-        if (titles == null) tryTo { withContext(CacheOnly) { read(server, userId) } }.onSuccess { titles = it.first }
+        if (titles == null) tryTo { withContext(CacheOnly) { read(server, userId, saved = true) } }.onSuccess { titles = it.first }
         sendMarks(server, userId)
         var gaps = 0
         var tries = 0
@@ -81,10 +81,11 @@ internal class HomeFeed(private val state: AppState) {
     }
 
     /** The libraries are all it needs. A row that gets no answer stays as it was, and makes the whole of it not [Pair.second] whole. */
-    private suspend fun read(server: Server, userId: String): Pair<HomeTitles, Boolean> = coroutineScope {
+    private suspend fun read(server: Server, userId: String, saved: Boolean = false): Pair<HomeTitles, Boolean> = coroutineScope {
         val views = async { server.views(userId) }
         // Before any title: which may be shown here decides how many are asked for.
-        tryTo { server.privateLibraries() }.onSuccess { state.macPrivate = it }.onFailure { if (!state.privacyKnown) throw it }
+        // The saved answer is older than what is kept: it would show a library made private since.
+        if (!saved || !state.privacyKnown) tryTo { server.privateLibraries() }.onSuccess { state.macPrivate = it }.onFailure { if (!state.privacyKnown) throw it }
         state.views = views.await()
         val old = titles
         var whole = true

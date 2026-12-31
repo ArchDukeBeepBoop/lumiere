@@ -17,7 +17,9 @@ case "$FLAVOR" in
 	*) echo "usage: publish.sh [tv|phone|quest]" >&2; exit 2 ;;
 esac
 TASK="assemble${(C)FLAVOR}Release"
-./gradlew -q "$TASK" testDebugUnitTest
+# Compiled whole: built on what an earlier build left, the settings once came out without a field that
+# the rest asked for, which stops the app as it opens.
+./gradlew -q ":app:compile${(C)FLAVOR}ReleaseKotlin" --rerun "$TASK" testDebugUnitTest
 DEST="$HOME/Library/Application Support/LumiereServer/android$SUB"
 mkdir -p "$DEST"
 APK=app/build/outputs/apk/$FLAVOR/release/app-$FLAVOR-release.apk

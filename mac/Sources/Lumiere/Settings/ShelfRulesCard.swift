@@ -14,7 +14,7 @@ struct ShelfRulesCard: View {
     @State private var folderText = ""
 
     private var candidates: [LibraryRecord] {
-        app.libraries.filter(\.holdsPlayableVideo)
+        app.nameableLibraries.filter(\.holdsPlayableVideo)
     }
 
     private var all: [String: ShelfRules] { ShelfRules.all(from: stored) }

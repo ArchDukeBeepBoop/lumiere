@@ -20,7 +20,7 @@ func tempRoot(t *testing.T) (Root, string) {
 // fact is what the whole watcher rests on, so it is pinned first.
 func TestANewFileChangesTheFingerprint(t *testing.T) {
 	root, dir := tempRoot(t)
-	before, ok := fingerprint([]Root{root})
+	before, ok := fingerprint(root)
 	if !ok {
 		t.Fatal("could not read a directory we just made")
 	}
@@ -33,7 +33,7 @@ func TestANewFileChangesTheFingerprint(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	after, ok := fingerprint([]Root{root})
+	after, ok := fingerprint(root)
 	if !ok {
 		t.Fatal("unreadable after a write")
 	}
@@ -53,13 +53,13 @@ func TestMovingAFileChangesTheFingerprint(t *testing.T) {
 	if err := os.MkdirAll(filepath.Join(dir, "Show", "Season 2"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	before, _ := fingerprint([]Root{root})
+	before, _ := fingerprint(root)
 
 	time.Sleep(1100 * time.Millisecond)
 	if err := os.Rename(from, filepath.Join(dir, "Show", "Season 2", "ep1.mkv")); err != nil {
 		t.Fatal(err)
 	}
-	after, _ := fingerprint([]Root{root})
+	after, _ := fingerprint(root)
 	if after == before {
 		t.Fatal("a moved file did not change the fingerprint")
 	}
@@ -73,13 +73,13 @@ func TestWritingToAFileDoesNotChangeTheFingerprint(t *testing.T) {
 	if err := os.WriteFile(path, []byte("x"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	before, _ := fingerprint([]Root{root})
+	before, _ := fingerprint(root)
 
 	time.Sleep(1100 * time.Millisecond)
 	if err := os.WriteFile(path, []byte("xxxxxxxxxx"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	after, _ := fingerprint([]Root{root})
+	after, _ := fingerprint(root)
 	if after != before {
 		t.Error("growing a file looked like a library change")
 	}
@@ -91,17 +91,17 @@ func TestWritingToAFileDoesNotChangeTheFingerprint(t *testing.T) {
 // hand a scanner an empty disk and an existing database.
 func TestAnUnreadableRootIsNotAnEmptyLibrary(t *testing.T) {
 	root, _ := tempRoot(t)
-	if _, ok := fingerprint([]Root{root}); !ok {
+	if _, ok := fingerprint(root); !ok {
 		t.Fatal("a readable root reported as unreadable")
 	}
 
 	gone := Root{Path: filepath.Join(t.TempDir(), "never-mounted"), Name: "Gone"}
-	if _, ok := fingerprint([]Root{gone}); ok {
+	if _, ok := fingerprint(gone); ok {
 		t.Error("a missing root reported a usable fingerprint")
 	}
 	// And one missing root poisons the whole pass, rather than quietly
 	// fingerprinting whatever is still mounted.
-	if _, ok := fingerprint([]Root{root, gone}); ok {
+	if _, ok := fingerprints([]Root{root, gone}); ok {
 		t.Error("a missing root was skipped instead of stopping the pass")
 	}
 }
@@ -113,7 +113,7 @@ func TestARootThatIsNotADirectory(t *testing.T) {
 	if err := os.WriteFile(file, []byte("x"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if _, ok := fingerprint([]Root{{Path: file, Name: "File"}}); ok {
+	if _, ok := fingerprint(Root{Path: file, Name: "File"}); ok {
 		t.Error("a plain file passed as a library root")
 	}
 }
@@ -121,8 +121,8 @@ func TestARootThatIsNotADirectory(t *testing.T) {
 // Nothing changing must produce the same number twice, or every tick is a scan.
 func TestAQuietTreeIsStable(t *testing.T) {
 	root, _ := tempRoot(t)
-	first, _ := fingerprint([]Root{root})
-	second, _ := fingerprint([]Root{root})
+	first, _ := fingerprint(root)
+	second, _ := fingerprint(root)
 	if first != second {
 		t.Fatal("the fingerprint is not stable on an unchanged tree")
 	}

@@ -47,15 +47,22 @@ type tmdbEpisode struct {
 	} `json:"crew"`
 }
 
-// SeasonEpisodes is every episode TMDB lists for one season: its still, its
-// title, its synopsis, its air date and its credits, from the one request.
-func (t *TMDB) SeasonEpisodes(ctx context.Context, seriesID string, season int) (map[int]EpisodeFacts, error) {
+// Season is one season as TMDB lists it: its poster and every episode in it.
+type Season struct {
+	Poster   string
+	Episodes map[int]EpisodeFacts
+}
+
+// Season is a season's poster, and every episode's still, title, synopsis, air
+// date and credits, from the one request.
+func (t *TMDB) Season(ctx context.Context, seriesID string, season int) (Season, error) {
 	var payload struct {
-		Episodes []tmdbEpisode `json:"episodes"`
+		PosterPath string        `json:"poster_path"`
+		Episodes   []tmdbEpisode `json:"episodes"`
 	}
 	path := fmt.Sprintf("/3/tv/%s/season/%d", seriesID, season)
 	if err := t.get(ctx, path, nil, &payload); err != nil {
-		return nil, err
+		return Season{}, err
 	}
 	facts := map[int]EpisodeFacts{}
 	for _, episode := range payload.Episodes {
@@ -65,7 +72,13 @@ func (t *TMDB) SeasonEpisodes(ctx context.Context, seriesID string, season int) 
 			Credits: episode.credits(),
 		}
 	}
-	return facts, nil
+	return Season{Poster: payload.PosterPath, Episodes: facts}, nil
+}
+
+// SeasonEpisodes is every episode TMDB lists for one season.
+func (t *TMDB) SeasonEpisodes(ctx context.Context, seriesID string, season int) (map[int]EpisodeFacts, error) {
+	listing, err := t.Season(ctx, seriesID, season)
+	return listing.Episodes, err
 }
 
 // credits are the guest stars in billing order, then the director and writers.
@@ -144,7 +157,7 @@ func (e *Enricher) PendingEpisodeCredits(limit int) ([]SeasonBatch, error) {
 		LEFT JOIN item_value g ON g.item_id = parent.id AND g.kind = '`+episodeGroupKind+`'
 		LEFT JOIN item_value own ON own.item_id = ep.parent_id AND own.kind = 'provider:Tmdb'
 		LEFT JOIN item_value own_n ON own_n.item_id = ep.parent_id AND own_n.kind = 'provider:TmdbSeason'
-		WHERE ep.extra_type IS NULL
+		WHERE ep.extra_type IS NULL AND `+store.LookupAllowed("ep")+`
 		  AND COALESCE(own.value, v.value) IS NOT NULL
 		  AND COALESCE(own_n.value, ep.parent_index_number) IS NOT NULL
 		  AND ep.index_number IS NOT NULL

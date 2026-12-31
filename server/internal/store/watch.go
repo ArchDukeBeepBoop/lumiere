@@ -134,32 +134,70 @@ func supersedes(tx *sql.Tx, itemID, sessionID string) (bool, error) {
 // resume at its final second, which is the exact bug fixed on the client side
 // this week.
 func (s *Store) SetPlayed(itemID string, played bool) error {
-	// A folder — a season, a series, a collection — marks everything playable
-	// under it, which is Jellyfin's contract for this route and what a person
-	// means by "mark the season watched". The row for the folder itself is
-	// written too, so the tick shows on it without a recount.
+	ids, err := s.markedWith(itemID, played)
+	if err != nil {
+		return err
+	}
+	// All or none: half a season marked is an answer nobody gave.
+	tx, err := s.DB.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	written := map[string]bool{}
+	for _, id := range ids {
+		// A collection may hold a show and one of its seasons: one viewing, not two.
+		if written[id] {
+			continue
+		}
+		written[id] = true
+		if err := setPlayedRow(tx, id, played); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
+}
+
+// markedWith lists the rows a mark on this item writes, its own last.
+//
+// A folder — a season, a series, a collection — marks everything playable under it,
+// which is Jellyfin's contract for this route and what a person means by "mark the
+// season watched". Its own row is written too, so the tick shows without a recount.
+func (s *Store) markedWith(itemID string, played bool) ([]string, error) {
 	var isFolder int
 	var kind string
-	s.DB.QueryRow(`SELECT is_folder, type FROM item WHERE id = ?`, itemID).Scan(&isFolder, &kind)
+	err := s.DB.QueryRow(`SELECT is_folder, type FROM item WHERE id = ?`, itemID).Scan(&isFolder, &kind)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return nil, err
+	}
+	var ids []string
 	// A collection's members are links, not children: each takes the mark as
 	// if it had been marked itself, a show down to its episodes.
 	if kind == "BoxSet" {
-		for _, member := range s.linkedMembers(itemID) {
-			if played && s.seenAlready(member) {
+		members, err := s.linkedMembers(itemID)
+		if err != nil {
+			return nil, err
+		}
+		for _, member := range members {
+			if seen, err := s.seenAlready(member); err != nil {
+				return nil, err
+			} else if played && seen {
 				continue
 			}
-			if err := s.SetPlayed(member, played); err != nil {
-				return err
+			under, err := s.markedWith(member, played)
+			if err != nil {
+				return nil, err
 			}
+			ids = append(ids, under...)
 		}
-		return s.setPlayedRow(itemID, played)
+		return append(ids, itemID), nil
 	}
 	if isFolder == 1 {
-		ids, err := s.Descendants(itemID)
+		under, err := s.Descendants(itemID)
 		if err != nil {
-			return err
+			return nil, err
 		}
-		for _, id := range ids {
+		for _, id := range under {
 			if id == itemID {
 				continue
 			}
@@ -167,35 +205,36 @@ func (s *Store) SetPlayed(itemID string, played bool) error {
 			// them. Extras do not: a creditless opening is not something
 			// anyone watched.
 			var extra sql.NullString
-			s.DB.QueryRow(`SELECT extra_type FROM item WHERE id = ?`, id).Scan(&extra)
-			if extra.Valid {
+			if err := s.DB.QueryRow(`SELECT extra_type FROM item WHERE id = ?`, id).Scan(&extra); err != nil {
+				return nil, err
+			}
+			seen, err := s.seenAlready(id)
+			if err != nil {
+				return nil, err
+			}
+			if extra.Valid || (played && seen) {
 				continue
 			}
-			if played && s.seenAlready(id) {
-				continue
-			}
-			if err := s.setPlayedRow(id, played); err != nil {
-				return err
-			}
+			ids = append(ids, id)
 		}
 	}
-	return s.setPlayedRow(itemID, played)
+	return append(ids, itemID), nil
 }
 
 // seenAlready reports whether a film or an episode has been watched. A mark on
 // the show or collection it is in leaves such a one as it is: marked again, it
 // would count as watched once more, and just now.
-func (s *Store) seenAlready(itemID string) bool {
+func (s *Store) seenAlready(itemID string) (bool, error) {
 	var n int
-	s.DB.QueryRow(`SELECT COUNT(*) FROM user_data u JOIN item i ON i.id = u.item_id
+	err := s.DB.QueryRow(`SELECT COUNT(*) FROM user_data u JOIN item i ON i.id = u.item_id
 		WHERE u.item_id = ? AND u.played = 1 AND i.is_folder = 0`, itemID).Scan(&n)
-	return n > 0
+	return n > 0, err
 }
 
-func (s *Store) setPlayedRow(itemID string, played bool) error {
+func setPlayedRow(tx *sql.Tx, itemID string, played bool) error {
 	now := time.Now().UTC().Format(time.RFC3339Nano)
 	if !played {
-		_, err := s.DB.Exec(`
+		_, err := tx.Exec(`
 			INSERT INTO user_data (item_id, played, play_count, position_ticks,
 			                       is_favorite, last_played, updated_at, source)
 			VALUES (?, 0, 0, 0, 0, NULL, ?, 'local')
@@ -205,7 +244,7 @@ func (s *Store) setPlayedRow(itemID string, played bool) error {
 			    source = 'local', session_id = NULL`, itemID, now)
 		return err
 	}
-	_, err := s.DB.Exec(`
+	_, err := tx.Exec(`
 		INSERT INTO user_data (item_id, played, play_count, position_ticks,
 		                       is_favorite, last_played, updated_at, source)
 		VALUES (?, 1, 1, 0, 0, ?, ?, 'local')

@@ -104,11 +104,25 @@ func (r SmartRule) clause() (string, []any, error) {
 	return "", nil, fmt.Errorf("unknown field %s", r.Field)
 }
 
-// SmartMembers runs the rules: the matching films and shows, best first.
-// Private libraries are left out unless a rule names one.
-func (s *Store) SmartMembers(rules SmartRules, privateFolders []string) ([]string, error) {
-	if len(rules.Rules) == 0 {
-		return nil, fmt.Errorf("a smart collection needs a rule")
+// Check says what is wrong with the rules, if anything.
+func (r SmartRules) Check() error {
+	if len(r.Rules) == 0 {
+		return fmt.Errorf("a smart collection needs a rule")
+	}
+	for _, rule := range r.Rules {
+		if _, _, err := rule.clause(); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// SmartMembers runs the rules: the matching films and shows, best first. For a collection of
+// the main room it is given the rooms, and no private title is among them whatever the rules
+// name: with "any of these", a rule naming a library let the other rules reach them all.
+func (s *Store) SmartMembers(rules SmartRules, mainRoomOf *LibraryRooms) ([]string, error) {
+	if err := rules.Check(); err != nil {
+		return nil, err
 	}
 	var parts []string
 	var args []any
@@ -136,11 +150,10 @@ func (s *Store) SmartMembers(rules SmartRules, privateFolders []string) ([]strin
 		types += `, 'Video'`
 	}
 	where := `i.type IN (` + types + `) AND i.extra_type IS NULL AND (` + strings.Join(parts, join) + `)`
-	if !namesLibrary && len(privateFolders) > 0 {
-		where += ` AND COALESCE(i.library_id, '') NOT IN (?` + strings.Repeat(",?", len(privateFolders)-1) + `)`
-		for _, f := range privateFolders {
-			args = append(args, f)
-		}
+	if mainRoomOf != nil {
+		room, folders := mainRoomOf.Clause("i.library_id", false)
+		where += ` AND ` + room
+		args = append(args, folders...)
 	}
 	order := map[string]string{
 		"rating": "i.community_rating DESC", "year": "i.production_year DESC",
@@ -153,36 +166,27 @@ func (s *Store) SmartMembers(rules SmartRules, privateFolders []string) ([]strin
 	if limit <= 0 || limit > 500 {
 		limit = 500
 	}
-	rows, err := s.DB.Query(`SELECT i.id FROM item i WHERE `+where+` ORDER BY `+order+` LIMIT ?`, append(args, limit)...)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []string
-	for rows.Next() {
-		var id string
-		rows.Scan(&id)
-		out = append(out, id)
-	}
-	return out, rows.Err()
+	return s.ids(`SELECT i.id FROM item i WHERE `+where+` ORDER BY `+order+` LIMIT ?`, append(args, limit)...)
 }
 
 // SmartCollections lists every smart collection with its rules.
-func (s *Store) SmartCollections() map[string]SmartRules {
+func (s *Store) SmartCollections() (map[string]SmartRules, error) {
 	rows, err := s.DB.Query(`SELECT v.item_id, v.value FROM item_value v JOIN item b ON b.id = v.item_id
 		WHERE v.kind = 'smart:rules' AND b.type = 'BoxSet'`)
 	if err != nil {
-		return nil
+		return nil, err
 	}
 	defer rows.Close()
 	out := map[string]SmartRules{}
 	for rows.Next() {
 		var id, raw string
-		rows.Scan(&id, &raw)
+		if err := rows.Scan(&id, &raw); err != nil {
+			return nil, err
+		}
 		var r SmartRules
 		if json.Unmarshal([]byte(raw), &r) == nil {
 			out[id] = r
 		}
 	}
-	return out
+	return out, rows.Err()
 }

@@ -76,6 +76,8 @@ public struct TitleFilter: Equatable, Sendable {
     public var watch: Watch?
     public var length: Length?
     public var favouritesOnly = false
+    /// Titles whose file is not all there, and shows with such an episode. See `IncompleteVideo`.
+    public var incompleteOnly = false
 
     public init() {}
 
@@ -95,7 +97,7 @@ public struct TitleFilter: Equatable, Sendable {
     /// What is narrowing the wall, one entry a value, for the chips under the bar.
     public var count: Int {
         chosen.values.reduce(0) { $0 + $1.count }
-            + [minimumRating != nil, watch != nil, length != nil, favouritesOnly].filter { $0 }.count
+            + [minimumRating != nil, watch != nil, length != nil, favouritesOnly, incompleteOnly].filter { $0 }.count
     }
 
     // MARK: - As shown
@@ -148,6 +150,9 @@ public struct TitleFilter: Equatable, Sendable {
         }
         if favouritesOnly {
             out.append(("EXISTS (SELECT 1 FROM userData u WHERE u.itemId = item.id AND u.isFavorite = 1)", []))
+        }
+        if incompleteOnly {
+            out.append(("(COALESCE(item.missing, '') <> '' OR item.id IN (SELECT e.seriesId FROM item e WHERE COALESCE(e.missing, '') <> ''))", []))
         }
         switch watch {
         case .watched: out.append((Self.watchedSQL, []))

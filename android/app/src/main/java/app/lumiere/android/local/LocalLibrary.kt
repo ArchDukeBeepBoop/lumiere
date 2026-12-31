@@ -71,6 +71,7 @@ import app.lumiere.android.ui.counted
 import app.lumiere.android.ui.iosClick
 import app.lumiere.android.ui.kept
 import app.lumiere.android.ui.line
+import app.lumiere.android.ui.pageGround
 import app.lumiere.android.ui.phoneColumns
 import app.lumiere.android.ui.wholeLine
 import coil.compose.AsyncImage
@@ -103,7 +104,7 @@ fun OnThisPhoneScreen(state: AppState) {
         return
     }
 
-    LazyVerticalGrid(GridCells.Fixed(phoneColumns()), Modifier.fillMaxSize().background(Palette.canvas), grid,
+    LazyVerticalGrid(GridCells.Fixed(phoneColumns()), Modifier.fillMaxSize().pageGround(), grid,
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 120.dp),
         horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         line { IosLargeTitle(ON_DEVICE, 0.dp) { IosCircle(Icons.Default.FolderOpen, "Choose a file", ::choose, size = 36) } }
@@ -213,7 +214,7 @@ private fun Line(title: String, sub: String, onClick: () -> Unit) {
 /** An album's or an artist's songs. */
 @Composable
 private fun SongList(state: AppState, title: String, songs: List<Item>, onBack: () -> Unit) {
-    LazyColumn(Modifier.fillMaxSize().background(Palette.canvas), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 120.dp)) {
+    LazyColumn(Modifier.fillMaxSize().pageGround(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 120.dp)) {
         item {
             Column(Modifier.fillMaxWidth().padding(vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(8.dp)) {

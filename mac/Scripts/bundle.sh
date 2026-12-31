@@ -49,7 +49,11 @@ if [ ! -d "$SERVER_SRC" ]; then
 	exit 1
 fi
 echo "==> Building the server"
-(cd "$SERVER_SRC" && go build -ldflags "-X main.commit=$(git rev-parse --short HEAD)$(git diff --quiet || echo +) -X main.built=$(date +%Y-%m-%d)" -o "$APP/Contents/Resources/lumiered" ./cmd/lumiered)
+# Both are told the same build, so Settings can say when the server running is an older one.
+COMMIT="$(cd "$SERVER_SRC" && echo "$(git rev-parse --short HEAD)$(git diff --quiet || echo +)")"
+BUILT="$(date +%Y-%m-%d)"
+/usr/libexec/PlistBuddy -c "Add :LumiereBuilt string $BUILT" -c "Add :LumiereServerBuild string $COMMIT · $BUILT" "$APP/Contents/Info.plist"
+(cd "$SERVER_SRC" && go build -ldflags "-X main.commit=$COMMIT -X main.built=$BUILT" -o "$APP/Contents/Resources/lumiered" ./cmd/lumiered)
 # SMAppService finds an old registration through this plist, so it stays in
 # the bundle for ServerAgent.retireOldRegistration. See the file's own note.
 mkdir -p "$APP/Contents/Library/LaunchAgents"
@@ -60,7 +64,7 @@ printf 'APPL????' > "$APP/Contents/PkgInfo"
 # placeholder, which looks broken rather than unfinished.
 echo "==> Rendering the icon"
 # From the artwork in Resources/AppIcon.png, every size drawn from the full
-# picture. LumiereControl and the Android icons come from their own artwork.
+# picture. The Android apps' icons are made from the same one (their Scripts/icons.py).
 ICONS="$ROOT/build/icons"
 rm -rf "$ICONS" && mkdir -p "$ICONS"
 swiftc -O -parse-as-library "$ROOT/Tools/RenderIcon.swift" -o "$ROOT/build/rendericon"
@@ -87,7 +91,7 @@ fi
 if [ -d "$ROOT/Resources/Fonts" ]; then
 	mkdir -p "$APP/Contents/Resources/Fonts"
 	cp "$ROOT/Resources/Fonts/"* "$APP/Contents/Resources/Fonts/"
-	echo "    fonts: $(ls -1 "$APP/Contents/Resources/Fonts" | wc -l | tr -d " ") subtitle fonts"
+	echo "    fonts: $(ls -1 "$APP/Contents/Resources/Fonts/"*.[ot]tf | wc -l | tr -d " ") subtitle fonts"
 fi
 
 # SwiftPM emits resource bundles next to the binary; the app expects them inside

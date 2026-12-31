@@ -125,7 +125,7 @@ struct ComputerView: View {
         if model.folder != nil { return "Nothing to play in this folder." }
         return Preference.remembersRecentFiles.value
             ? "Files and streams you open appear here. Pick a folder on the left, or drop a file on the window."
-            : "Recent files are off in Settings › On This Computer."
+            : "Recent files are off in Settings › Library."
     }
 
     /// One folder is gone into; anything else plays, in the order shown.
@@ -154,7 +154,7 @@ struct ComputerView: View {
             Diagnostics.log("[local] forgot \(gone) deleted files")
         }
         if let fresh = try? await repository.localLibraries() {
-            added = fresh.filter { $0.id != LocalLibrary.openedLibraryId }
+            added = fresh.filter { !LocalLibrary.isOpenedFiles($0.id) }
         }
     }
 
@@ -191,7 +191,7 @@ struct ComputerPath: View {
             }
             ForEach(Array(steps.enumerated()), id: \.element) { index, step in
                 if index > 0 { Image(systemName: "chevron.right").font(Theme.Glyph.xs()).foregroundStyle(Theme.Palette.textMuted) }
-                Button(FileManager.default.displayName(atPath: step.path)) { model.go(to: .folder(step)) }
+                Button(model.name(of: step)) { model.go(to: .folder(step)) }
                     .buttonStyle(.plain)
                     .fontWeight(step == model.folder ? .semibold : .regular)
                     .foregroundStyle(step == model.folder ? Theme.Palette.textPrimary : Theme.Palette.textSecondary)
@@ -199,6 +199,7 @@ struct ComputerPath: View {
             }
         }
         .font(Theme.Font.body)
+        .task(id: model.folder) { await model.readNames(steps) }
     }
 
     /// From the home folder or the drive down, not from the root of the disk;

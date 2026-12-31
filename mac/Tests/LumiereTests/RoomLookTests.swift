@@ -37,8 +37,13 @@ func registerRoomLookTests(_ t: TestRunner) {
         }
         t.test("regression: Identify reaches Downloaded, whose covers carry the shared menu with Remove Download in it") {
             let page = (try? String(contentsOf: root.appendingPathComponent(
-                "Sources/Lumiere/Library/DownloadedView+Sections.swift"), encoding: .utf8)) ?? ""
-            t.expect(page.contains("metadata: actions(for: entry)"))
+                "Sources/Lumiere/Library/DownloadedView+Cards.swift"), encoding: .utf8)) ?? ""
+            let cards = page.components(separatedBy: "PosterCard(").count + page.components(separatedBy: "StyledCard(").count - 2
+            t.expect(cards > 0 && page.components(separatedBy: "metadata: actions(for: entry)").count - 1 == cards)
+            // A show's card has the show's own id, which no download has.
+            let view = (try? String(contentsOf: root.appendingPathComponent(
+                "Sources/Lumiere/Library/DownloadedView.swift"), encoding: .utf8)) ?? ""
+            t.expect(view.contains("groups?.shows.first { $0.id == id }?.episodes.map(\\.id) ?? [id]"))
             t.expect(!page.contains(".contextMenu"))
         }
         t.test("regression: Identify in the room redraws the poster: the room's wall re-reads after a menu command") {

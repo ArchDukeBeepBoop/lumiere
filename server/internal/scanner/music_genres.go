@@ -1,8 +1,6 @@
 package scanner
 
-import (
-	"database/sql"
-)
+import "database/sql"
 
 // Music genres, from each track's genre tag.
 //
@@ -30,6 +28,9 @@ func writeGenres(db *sql.DB, trackID, albumID string, genres []string) {
 // fillMusicGenres reads the genre tag of tracks filed before genres were
 // read — once each; returns how many it read.
 func (s *Scanner) fillMusicGenres(libraryID string) int {
+	if s.FFprobe == "" {
+		return 0
+	}
 	rows, err := s.Store.DB.Query(`SELECT id, path, COALESCE(parent_id, '') FROM item i
 		WHERE library_id = ? AND type = 'Audio' AND path IS NOT NULL AND path <> ''
 		  AND NOT EXISTS (SELECT 1 FROM item_value v WHERE v.item_id = i.id AND v.kind = ?)`, libraryID, genreRead)
@@ -40,15 +41,39 @@ func (s *Scanner) fillMusicGenres(libraryID string) int {
 	var todo []track
 	for rows.Next() {
 		var t track
-		rows.Scan(&t.id, &t.path, &t.album)
-		todo = append(todo, t)
+		if rows.Scan(&t.id, &t.path, &t.album) == nil {
+			todo = append(todo, t)
+		}
 	}
-	rows.Close()
+	rows.Close() // cut short, the rest is read at the next scan
+	read := 0
 	for _, t := range todo {
-		writeGenres(s.Store.DB, t.id, t.album, s.musicTags(t.path).Genres)
+		if tags, err := s.musicTags(t.path); err == nil {
+			writeGenres(s.Store.DB, t.id, t.album, tags.Genres)
+			read++
+		}
 	}
-	if len(todo) > 0 {
-		s.Log.Info("music: genres read", "library", libraryID, "tracks", len(todo))
+	if read > 0 {
+		s.Log.Info("music: genres read", "library", libraryID, "tracks", read)
 	}
-	return len(todo)
+	return read
+}
+
+// removedTracks are the tracks of a library taken out by hand, by path.
+func (s *Scanner) removedTracks(libraryID string) (map[string]bool, error) {
+	rows, err := s.Store.DB.Query(`SELECT json_extract(row, '$.path') FROM removed_item
+		WHERE json_extract(row, '$.library_id') = ? AND json_extract(row, '$.path') IS NOT NULL`, libraryID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	removed := map[string]bool{}
+	for rows.Next() {
+		var path string
+		if err := rows.Scan(&path); err != nil {
+			return nil, err
+		}
+		removed[path] = true
+	}
+	return removed, rows.Err()
 }

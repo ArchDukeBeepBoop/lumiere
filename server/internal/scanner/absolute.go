@@ -170,6 +170,9 @@ func unmovable(db *sql.DB, found []absoluteMisread) map[string]bool {
 			}
 		}
 		rows.Close()
+		if rows.Err() != nil {
+			held[m.id] = true
+		}
 	}
 	for changed := true; changed; {
 		changed = false

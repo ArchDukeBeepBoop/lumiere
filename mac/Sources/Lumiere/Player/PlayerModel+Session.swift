@@ -146,10 +146,10 @@ extension PlayerModel {
                 state = .engineNotAvailable(decision)
                 return
             case .failed(let message):
-                state = .failed(message)
+                fail(message)
                 return
             case nil:
-                state = .failed("The file didn't start playing.")
+                fail("The file didn't start playing.")
                 return
             }
 
@@ -244,7 +244,7 @@ extension PlayerModel {
             Task { await self?.finish(markPlayed: true, stopEngine: false); self?.endedCount += 1 }
         }
         engine.onError = { [weak self] error in
-            self?.state = .failed(error.localizedDescription)
+            self?.fail(error.localizedDescription)
         }
     }
 

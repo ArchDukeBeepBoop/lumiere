@@ -45,18 +45,19 @@
             </intent-filter>
         </activity>
         <receiver android:name=".InstallResult" android:exported="false" />
-        <receiver android:name=".widget.ResumeWidget" android:exported="false">
+        <receiver android:name=".widget.ResumeWidget" android:label="@string/widget_title" android:exported="false">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
             </intent-filter>
             <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_resume_info" />
         </receiver>
-        <receiver android:name=".widget.NowPlayingWidget" android:exported="false">
+        <receiver android:name=".widget.NowPlayingWidget" android:label="@string/widget_now_playing_title" android:exported="false">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
             </intent-filter>
             <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_now_playing_info" />
         </receiver>
+        <service android:name=".downloads.KeepJob" android:exported="false" android:permission="android.permission.BIND_JOB_SERVICE" />
         <service
             android:name=".music.PlaybackService"
             android:exported="true"

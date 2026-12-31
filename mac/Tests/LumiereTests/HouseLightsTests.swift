@@ -33,9 +33,7 @@ func registerHouseLightsTests(_ t: TestRunner) {
         t.test("a setting of each room's own, in Settings, the catalog and reset") {
             t.expect(RoomPreferences.keys.contains(Preference.houseLights.name))
             t.expect(Preference.houseLights.defaultValue)
-            t.expect(source("Sources/Lumiere/Settings/HomeBackdropToggles.swift").contains("Dim the room when a film starts"))
-            t.expect(source("Sources/Lumiere/Settings/SettingsCatalog.swift").contains("Preference.houseLights"))
-            t.expect(source("Sources/Lumiere/Settings/SettingsReset.swift").contains("Preference.houseLights.name"))
+            t.expectEqual(SettingsBook.setting(Preference.houseLights.name)?.label, "Dim the room when a film starts")
         }
         t.test("wired: title pages dim the sidebar, the player fades through the house lights") {
             let shell = source("Sources/Lumiere/Shell/ShellView.swift")

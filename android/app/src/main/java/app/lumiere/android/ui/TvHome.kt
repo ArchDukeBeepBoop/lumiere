@@ -63,7 +63,7 @@ internal class OnHome {
 
 /** What the TV makes of Home, by its settings. */
 private fun plan(state: AppState): HomePlan = with(state.settings) {
-    HomePlan(tvRowOrder.filter { it !in tvRowsHidden }, tvUpNextMerged, homeRows, leadsWithResume = true,
+    HomePlan(tvRowOrder.filter { it !in tvRowsHidden }, tvUpNextMerged, homeRows, leadsWithResume = true, shelves = state.shelves,
         play = ::playing, open = ::detailOf)
 }
 
@@ -109,7 +109,7 @@ internal fun TvHome(state: AppState, asked: HomeTitles) {
             }, list, PaddingValues(top = if (title == null) tall * TvSpace.landing else 0.dp, bottom = tall * 0.74f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (title != null) item("spotlight") {
                     Spotlight(state, server, title, shown, titles.size, page.news, at.row == null && !state.tvMenuOpen, play,
-                        Modifier.height(tall * TvSpace.banner).onFocusChanged { if (it.hasFocus) at.atTop() }) { by -> at.title = titles[(shown + by).mod(titles.size)].id }
+                        Modifier.height(tall * TvSpace.banner * state.heroShare).onFocusChanged { if (it.hasFocus) at.atTop() }) { by -> at.title = titles[(shown + by).mod(titles.size)].id }
                 }
                 items(rows, key = { it.key }) { TvRow(state, server, it, wide, at) }
             }
@@ -168,7 +168,7 @@ private fun RowAhead(server: Server, rows: List<HomeRow>, at: OnHome, screen: Dp
         // A row gone through quickly is not worth fetching beyond.
         delay(150)
         val row = rows.getOrNull(if (at.row == null) 2 else rows.indexOfFirst { it.key == at.row } + 1) ?: return@LaunchedEffect
-        val width = with(density) { row.look.cardWidth(screen).roundToPx() }
+        val width = with(density) { row.look.pictureWidth(screen).roundToPx() }
         val height = (width / row.look.shape.ratio).roundToInt()
         row.cards.take(6).mapNotNull { card -> card.picture?.let { cardPicture(it, server, row.look.shape, form) } }.forEach {
             Coil.imageLoader(context).enqueue(ImageRequest.Builder(context).data(it).size(width, height).build())

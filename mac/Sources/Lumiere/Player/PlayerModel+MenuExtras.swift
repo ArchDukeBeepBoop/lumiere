@@ -30,8 +30,12 @@ extension PlayerModel {
         await engineRef?.setAudioDelay(saved)
     }
 
+    /// The room's rule for captures, asked by the menu, the sidebar and the keys alike.
+    static var capturesAreOff: Bool { RoomChrome.isOpen && Preference.roomBlocksCapture.value }
+
     /// The frame on screen to the clipboard, via a file mpv writes.
     func copyFrame() async {
+        guard !Self.capturesAreOff else { say("Captures are off in the Private Room"); return }
         let url = FileManager.default.temporaryDirectory
             .appendingPathComponent("lumiere-frame-\(UUID().uuidString).png")
         defer { try? FileManager.default.removeItem(at: url) }
@@ -91,19 +95,19 @@ extension PlayerModel {
     }
 
     /// Saves the frame to Pictures › Lumiere, named after the title and the
-    /// moment, and plays the system's shutter-like sound so it is known to
+    /// moment (a private one after today's date), and plays the system's shutter-like sound so it is known to
     /// have happened without anything drawn over the picture.
     func saveScreenshot() async {
+        guard !Self.capturesAreOff else { say("Captures are off in the Private Room"); return }
         guard let pictures = FileManager.default
             .urls(for: .picturesDirectory, in: .userDomainMask).first else { return }
         let folder = pictures.appendingPathComponent("Lumiere", isDirectory: true)
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        let stamp = Timecode.string(position).replacingOccurrences(of: ":", with: ".")
-        let name = (title.isEmpty ? "Lumiere" : title)
-            .replacingOccurrences(of: "/", with: "-")
-        let url = folder.appendingPathComponent("\(name) \(stamp).png")
+        let isPrivate = RoomChrome.isOpen ? true : await repository.isPrivateTitle(itemId)
+        let url = folder.appendingPathComponent(
+            RoomExposure.stillName(title: title, moment: Timecode.string(position), isPrivate: isPrivate, now: Date()))
         let saved = await engineRef?.saveScreenshot(to: url) ?? false
-        Diagnostics.log("[player] screenshot \(saved ? "saved" : "failed") — \(url.lastPathComponent)")
+        Diagnostics.log("[player] screenshot \(saved ? "saved" : "failed")")
         if saved { NSSound(named: "Pop")?.play(); say("Screenshot saved") } else { NSSound.beep() }
     }
 
@@ -112,7 +116,7 @@ extension PlayerModel {
         let added = await engineRef?.addSubtitle(
             url: url, title: url.deletingPathExtension().lastPathComponent, language: ""
         ) ?? false
-        Diagnostics.log("[player] subtitle file \(added ? "added" : "refused") — \(url.lastPathComponent)")
+        Diagnostics.log("[player] subtitle file \(added ? "added" : "refused")")
         if added { await refreshTracks() }
     }
 }

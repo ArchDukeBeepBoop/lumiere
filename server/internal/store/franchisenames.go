@@ -24,8 +24,11 @@ func (s *Store) SetFranchiseNaming(modes map[string]string) error {
 
 // FranchiseNaming is the modes keyed by physical folder, which is what an
 // item's library_id names.
-func (s *Store) FranchiseNaming() map[string]string {
-	raw, _ := s.Meta(metaFranchiseNames)
+func (s *Store) FranchiseNaming() (map[string]string, error) {
+	raw, err := s.Meta(metaFranchiseNames)
+	if err != nil {
+		return nil, err
+	}
 	out := map[string]string{}
 	for _, part := range strings.Split(raw, ",") {
 		view, mode, ok := strings.Cut(part, "=")
@@ -33,12 +36,15 @@ func (s *Store) FranchiseNaming() map[string]string {
 			continue
 		}
 		out[view] = mode
-		folders, _ := s.resolveFolders(view)
+		folders, err := s.resolveFolders(view)
+		if err != nil {
+			return nil, err
+		}
 		for _, f := range folders {
 			out[f] = mode
 		}
 	}
-	return out
+	return out, nil
 }
 
 // FolderNameOf is an item's folder name — a show's folder, a film's file

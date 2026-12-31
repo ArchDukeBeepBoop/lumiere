@@ -72,7 +72,7 @@ extension ShellView {
                 // Folder browsing for libraries Jellyfin never identified — a grid of
                 // untitled files is worse than the folders they came in. Overridable,
                 // since a mixed library can go either way.
-                else if folderModeLibraries.contains(id)
+                else if folderModeLibraries.contains(id) || isShownByJump(id)
                     || (app.libraries.first { $0.id == id }?.prefersFolderBrowsing == true
                         && !gridModeLibraries.contains(id)) {
                     FolderBrowserView(
@@ -125,7 +125,7 @@ extension ShellView {
                     app: app
                 )
             case .settings:
-                SettingsView(app: app, homeLayout: $homeLayout)
+                SettingsView(app: app)
         }
     }
 }

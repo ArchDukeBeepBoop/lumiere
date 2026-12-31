@@ -77,6 +77,7 @@ struct PersonView: View {
         }
         // Deliberately no canvas fill: the root supplies the background — glass or
         // flat — and repainting it here is what hid it.
+        .keepsPlace()
         .discreetNavigationTitle(route.name)
         .entryActions(entryActions, in: EntryActionContext(
             app: app, repository: repository,

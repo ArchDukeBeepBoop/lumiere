@@ -23,6 +23,12 @@ extension AppModel {
     /// audio path has a smaller buffer to absorb it with.
     var isPresentingMedia: Bool { nowPlayingItemId != nil || music.isPlaying }
 
+    /// Closes the player. The version picked goes with it, or the next film asks for it.
+    func closeFilm() {
+        nowPlayingItemId = nil
+        nowPlayingSourceId = nil
+    }
+
     /// Called whenever `nowPlayingItemId` changes, and whenever music starts or
     /// stops. Idempotent, because those two can overlap and each other's ends must
     /// not tear down focus the other still wants.
@@ -36,6 +42,7 @@ extension AppModel {
             beginPlaybackFocus()
         } else {
             endPlaybackFocus()
+            Task { await topUpKept() }
         }
     }
 
@@ -74,15 +81,21 @@ extension AppModel {
         //
         // `idleDisplaySleepDisabled` because a video player whose screen goes dark
         // forty minutes in is broken, and nothing else in this app was preventing it.
-        guard playbackActivity == nil else { return }
         // The display is only kept awake for video. Music with the lid open should
         // not stop the screen sleeping — that is a battery cost with nothing to look
         // at, and the audio keeps playing across a display sleep regardless.
+        let keepsScreen = nowPlayingItemId != nil
+        guard playbackActivity == nil || playbackKeepsScreen != keepsScreen else { return }
         var options: ProcessInfo.ActivityOptions = [.userInitiated, .latencyCritical]
-        if nowPlayingItemId != nil { options.insert(.idleDisplaySleepDisabled) }
+        if keepsScreen { options.insert(.idleDisplaySleepDisabled) }
+        let before = playbackActivity
         playbackActivity = ProcessInfo.processInfo.beginActivity(
             options: options, reason: "Media playback"
         )
+        playbackKeepsScreen = keepsScreen
+        // A film started over music took over the music's, and the screen went dark
+        // during it. The old one ends after the new one starts, so there is no gap.
+        if let before { ProcessInfo.processInfo.endActivity(before) }
     }
 
     private func endPlaybackFocus() {

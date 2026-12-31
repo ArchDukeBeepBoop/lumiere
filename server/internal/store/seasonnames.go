@@ -9,12 +9,15 @@ import "database/sql"
 // The Apothecary Diaries' third season to "The Apothecary Diaries", and the
 // season list lost its "Season 3". A season keeps its own name; the match is
 // for its poster and its episodes (see api.enrichSeason).
-func keepSeasonName(tx *sql.Tx, itemID string, id *Identification) {
+func keepSeasonName(tx *sql.Tx, itemID string, id *Identification) error {
 	var kind string
-	tx.QueryRow(`SELECT type FROM item WHERE id = ?`, itemID).Scan(&kind)
+	if err := tx.QueryRow(`SELECT type FROM item WHERE id = ?`, itemID).Scan(&kind); err != nil {
+		return err
+	}
 	if kind == "Season" {
 		id.Name, id.Year = "", nil
 	}
+	return nil
 }
 
 // RenameSeasonsCalledLikeShow gives back "Season N" to numbered seasons that

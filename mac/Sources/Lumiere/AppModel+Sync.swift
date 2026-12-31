@@ -84,7 +84,10 @@ extension AppModel {
             // Probed only when the failure was actually a transport one. A server
             // answering 401 is up, so a probe would resolve immediately, start a
             // sync, and fail the same way — a slow loop rather than a recovery.
-            goOffline(message, probing: Connection.isUnreachable(error))
+            if Connection.isUnreachable(error) { goOffline(message) } else {
+                connection = .online
+                report(message, actionTitle: "")
+            }
             return
         }
 
@@ -233,6 +236,8 @@ extension AppModel {
         syncProgress = nil
         lastPartialLibraries = partial
         lastSyncFinished = Date()
+        // A library read for the first time says whose the files opened from it are.
+        await sortOpenedFiles()
         // Tells the home screen its shelves are stale. It reloads when the *library
         // list* changes, and a sync that adds episodes to libraries you already have
         // does not change that list — so a finished sync left the shelves as they
@@ -277,11 +282,18 @@ extension AppModel {
         } else {
             // Partly synced is worth saying out loud: what is cached is browsable,
             // but it is not the whole library and silence would imply it was.
-            let message = failures.count == 1
-                ? "\(failures[0]) didn't finish syncing."
-                : "\(failures.count) libraries didn't finish syncing: \(failures.joined(separator: ", "))."
+            let named = failures.map(shownLibraryName)
+            let message = named.count == 1
+                ? "\(named[0]) didn't finish syncing."
+                : "\(named.count) libraries didn't finish syncing: \(named.joined(separator: ", "))."
             Diagnostics.log("[sync] complete with failures: \(failures)")
-            goOffline(message, probing: sawUnreachable)
+            // Offline only when the server went away. One library failing for its own
+            // reasons shut off everything that needs the server until a relaunch.
+            if sawUnreachable { goOffline(message) } else {
+                connection = .online
+                cancelReconnectWatch()
+                report(message, actionTitle: "")
+            }
         }
     }
 }

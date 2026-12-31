@@ -84,6 +84,7 @@ private fun SeasonMenu(state: AppState, page: TitlePage) {
             HorizontalDivider(color = Palette.border)
             val missing = page.episodes.count { state.downloads.find(it.id) == null }
             if (missing > 0) DropdownMenuItem({ Text("Download $name ($missing)") }, choose { page.saveSeason() })
+            page.item?.takeIf { it.isSeries }?.let { show -> DropdownMenuItem({ Text("Keep Episodes Ready…") }, choose { state.push(Screen.SavedShow(show)) }) }
             if (page.episodes.any { !it.played }) DropdownMenuItem({ Text("Mark $name as Watched") }, choose { page.markSeason(true) })
             else if (page.episodes.isNotEmpty()) DropdownMenuItem({ Text("Mark $name as Unwatched") }, choose { page.markSeason(false) })
         }

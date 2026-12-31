@@ -13,8 +13,11 @@ import (
 // Wikidata is asked once per person — by AniList's id for them, then, for
 // whoever it does not link, by exact name — and an answer is kept only when
 // one came: a failed query leaves the person to be asked next time.
-func (h CollectionSuggestHandler) alsoWomen(ctx context.Context, wd *wikidata.Client, credits map[int][]anilist.Credit) map[int]bool {
-	out := h.Store.WomenStaff()
+func (h CollectionSuggestHandler) alsoWomen(ctx context.Context, wd *wikidata.Client, credits map[int][]anilist.Credit) (map[int]bool, error) {
+	out, err := h.Store.WomenStaff()
+	if err != nil {
+		return nil, err
+	}
 	people := map[int]string{}
 	for _, c := range credits {
 		for id, name := range anilist.Ungendered(c) {
@@ -54,7 +57,7 @@ func (h CollectionSuggestHandler) alsoWomen(ctx context.Context, wd *wikidata.Cl
 			out[id] = true
 		}
 	}
-	return out
+	return out, nil
 }
 
 // askByName looks up by name, sixty at a time, the people Wikidata does not

@@ -14,24 +14,21 @@ extension PlayerModel {
     }
 
     /// Asks for subtitle files or a folder of them; returns the files found.
-    func chooseSubtitleFiles() -> [URL] {
+    func chooseSubtitleFiles() async -> [URL] {
         let panel = NSOpenPanel()
         panel.canChooseFiles = true
         panel.canChooseDirectories = true
         panel.allowsMultipleSelection = true
         panel.message = "Choose subtitle files, or the folder they’re in."
         guard panel.runModal() == .OK else { return [] }
-        var found: [URL] = []
-        for url in panel.urls {
-            if url.hasDirectoryPath {
-                let inside = (try? FileManager.default.contentsOfDirectory(
-                    at: url, includingPropertiesForKeys: nil, options: [.skipsHiddenFiles])) ?? []
-                found += inside.filter(SubtitleMatcher.isSubtitle)
-            } else if SubtitleMatcher.isSubtitle(url) {
-                found.append(url)
+        let picked = panel.urls
+        let files = await DiskQueue.read {
+            picked.flatMap { url in
+                url.hasDirectoryPath ? (try? FileManager.default.contentsOfDirectory(
+                    at: url, includingPropertiesForKeys: nil, options: [.skipsHiddenFiles])) ?? [] : [url]
             }
         }
-        return found.sorted { $0.lastPathComponent.localizedStandardCompare($1.lastPathComponent) == .orderedAscending }
+        return files.filter(SubtitleMatcher.isSubtitle).sorted { $0.lastPathComponent.localizedStandardCompare($1.lastPathComponent) == .orderedAscending }
     }
 
     static func filename(of entry: LibraryEntry) -> String {
@@ -52,8 +49,7 @@ extension PlayerModel {
     /// At load: this item's linked files, where they still exist.
     func loadLinkedSubtitles() async {
         guard let engine = engineRef, engine.supportsSubtitleDelay else { return }
-        for url in SubtitleLinks.files(for: itemId).reversed()
-        where FileManager.default.fileExists(atPath: url.path) {
+        for url in SubtitleLinks.files(for: itemId).reversed() where await DiskQueue.exists(url.path) {
             _ = await engine.addSubtitle(url: url, title: url.deletingPathExtension().lastPathComponent, language: "")
         }
     }

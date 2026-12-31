@@ -74,6 +74,17 @@ func (h *MetadataHandler) run(token string) {
 	h.creditsAndRest(ctx, enricher, token)
 }
 
+// showing says what the pass is on, for Settings. A private title is not named, whichever
+// room asks: the line is drawn outside it too.
+func (h *MetadataHandler) showing(id, what string) {
+	if h.Store.IsPrivate(id) {
+		what = "A private title"
+	}
+	h.mu.Lock()
+	h.progress.Current = what
+	h.mu.Unlock()
+}
+
 // nameAll names one batch; true when the pass must stop.
 func (h *MetadataHandler) nameAll(ctx context.Context, enricher *metadata.Enricher, token string, pending []metadata.Pending) bool {
 	for _, item := range pending {
@@ -81,9 +92,7 @@ func (h *MetadataHandler) nameAll(ctx context.Context, enricher *metadata.Enrich
 		if !background.WaitWhileWatching() {
 			return true
 		}
-		h.mu.Lock()
-		h.progress.Current = item.Name
-		h.mu.Unlock()
+		h.showing(item.ID, item.Name)
 
 		named, err := enricher.Enrich(ctx, item)
 		if h.shouldStop(token, err) {
@@ -92,7 +101,7 @@ func (h *MetadataHandler) nameAll(ctx context.Context, enricher *metadata.Enrich
 		if err != nil {
 			// One title that will not resolve is not a pass that should stop:
 			// the rest of the library is still worth naming.
-			h.Log.Info("metadata: not named", "item", item.Name, "reason", err)
+			h.Log.Info("metadata: not named", "item", item.ID, "reason", err)
 		}
 
 		h.mu.Lock()
@@ -134,15 +143,13 @@ func (h *MetadataHandler) creditsAndRest(ctx context.Context, enricher *metadata
 		h.Log.Error("metadata: could not list uncredited", "error", err)
 	}
 	for _, item := range uncredited {
-		h.mu.Lock()
-		h.progress.Current = item.Name + " — cast"
-		h.mu.Unlock()
+		h.showing(item.ID, item.Name+" — cast")
 		_, err := enricher.Credit(ctx, item, item.Type == "Series")
 		if h.shouldStop(token, err) {
 			return
 		}
 		if err != nil {
-			h.Log.Info("metadata: credits not fetched", "item", item.Name, "reason", err)
+			h.Log.Info("metadata: credits not fetched", "item", item.ID, "reason", err)
 		}
 		time.Sleep(betweenRequests)
 	}
@@ -154,15 +161,13 @@ func (h *MetadataHandler) creditsAndRest(ctx context.Context, enricher *metadata
 		h.Log.Error("metadata: could not list titles without a country", "error", err)
 	}
 	for _, item := range located {
-		h.mu.Lock()
-		h.progress.Current = item.Name + " — country"
-		h.mu.Unlock()
+		h.showing(item.ID, item.Name+" — country")
 		err := enricher.Country(ctx, item)
 		if h.shouldStop(token, err) {
 			return
 		}
 		if err != nil {
-			h.Log.Info("metadata: country not fetched", "item", item.Name, "reason", err)
+			h.Log.Info("metadata: country not fetched", "item", item.ID, "reason", err)
 		}
 		time.Sleep(betweenRequests)
 	}

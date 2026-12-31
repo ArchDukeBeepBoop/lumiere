@@ -36,6 +36,11 @@ public extension JellyfinClient {
         )
     }
 
+    /// Several at once: all of them or none, and one Undo brings them all back.
+    func deleteToTrash(itemIds: [String]) async throws {
+        try await sendVoid(path: "Items/Trash", method: "POST", body: try JSONSerialization.data(withJSONObject: ["Ids": itemIds]))
+    }
+
     /// Puts back the last Move to Trash, within ten minutes of it. Returns
     /// how many files came back; a scan then re-adds the items.
     @discardableResult
@@ -48,8 +53,10 @@ public extension JellyfinClient {
         try await sendVoid(path: "Items/\(itemId)/Restore", method: "POST")
     }
 
-    func removedItems() async throws -> [RemovedItem] {
-        struct Page: Decodable { let Items: [RemovedItem] }
-        return try await send(Page.self, path: "Items/Removed").Items
+    /// One room's, and how many more the other holds.
+    func removedItems(room: Bool) async throws -> (items: [RemovedItem], elsewhere: Int) {
+        struct Page: Decodable { let Items: [RemovedItem]; let Elsewhere: Int? }
+        let page = try await send(Page.self, path: "Items/Removed", query: Self.roomQuery(room))
+        return (page.Items, page.Elsewhere ?? 0)
     }
 }

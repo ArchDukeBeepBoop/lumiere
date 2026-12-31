@@ -14,7 +14,7 @@ struct AnimeFranchisesCard: View {
                      subtitle: "Every season, film and spin-off of a story, together") {
             SettingsNote("Titles in these libraries are matched on AniList, and every franchise with two or more titles here becomes a collection. Only titles are sent.")
             if let status {
-                ForEach(status.libraries ?? []) { library in
+                ForEach((status.libraries ?? []).filter { app.mayName(libraryId: $0.id) }) { library in
                     Toggle(library.name, isOn: Binding(
                         get: { library.on },
                         set: { on in Task { await set(library.id, on: on) } }

@@ -11,8 +11,6 @@ struct ComputerPlaces: View {
     let openAdded: (LibraryRecord) -> Void
     let addFolder: () -> Void
 
-    @State private var drives: [URL] = Self.connectedDrives()
-
     static let width: CGFloat = 190
 
     var body: some View {
@@ -23,10 +21,10 @@ struct ComputerPlaces: View {
                 ForEach(Self.home, id: \.url) { place in
                     row(place.name, icon: place.icon, isCurrent: model.folder == place.url) { model.go(to: .folder(place.url)) }
                 }
-                if !drives.isEmpty {
+                if !model.drives.isEmpty {
                     heading("Drives")
-                    ForEach(drives, id: \.self) { drive in
-                        row(FileManager.default.displayName(atPath: drive.path), icon: "externaldrive",
+                    ForEach(model.drives, id: \.self) { drive in
+                        row(model.name(of: drive), icon: "externaldrive",
                             isCurrent: model.folder == drive) { model.go(to: .folder(drive)) }
                     }
                 }
@@ -41,11 +39,12 @@ struct ComputerPlaces: View {
             .padding(.vertical, Theme.Space.sm)
         }
         .frame(width: Self.width)
+        .task { await model.readDrives() }
         .onReceive(NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.didMountNotification)) { _ in
-            drives = Self.connectedDrives()
+            Task { await model.readDrives() }
         }
         .onReceive(NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.didUnmountNotification)) { _ in
-            drives = Self.connectedDrives()
+            Task { await model.readDrives() }
         }
     }
 
@@ -86,10 +85,4 @@ struct ComputerPlaces: View {
                 place(.desktopDirectory, "Desktop", "menubar.dock.rectangle"), place(.musicDirectory, "Music", "music.note"),
                 ("Home", "house", FileManager.default.homeDirectoryForCurrentUser)].compactMap { $0 }
     }()
-
-    private static func connectedDrives() -> [URL] {
-        (FileManager.default.mountedVolumeURLs(includingResourceValuesForKeys: nil, options: [.skipHiddenVolumes]) ?? [])
-            .filter { $0.path.hasPrefix("/Volumes/") }
-            .sorted { $0.path.localizedStandardCompare($1.path) == .orderedAscending }
-    }
 }

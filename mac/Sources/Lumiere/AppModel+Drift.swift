@@ -38,17 +38,23 @@ extension AppModel {
     func checkDrift() async {
         guard let repository, feedIsLive, !isOffline, syncTask == nil,
               !isPresentingMedia else { return }
-        for library in syncSelection.libraries(from: libraries) {
+        let watched = syncSelection.libraries(from: libraries)
+        // A first read that was cut short leaves a gap that never moves.
+        let unread = (try? await repository.unreadLibraries(among: watched.map(\.id))) ?? []
+        for library in watched {
             guard !Task.isCancelled, let server = try? await repository.serverCount(libraryId: library.id)
             else { continue }
             let gap = server - (await repository.cachedCount(libraryId: library.id))
             let key = "driftGap.\(library.id)"
-            guard let known = UserDefaults.standard.object(forKey: key) as? Int else {
-                UserDefaults.standard.set(gap, forKey: key)
-                continue
+            let known = UserDefaults.standard.object(forKey: key) as? Int
+            if !unread.contains(library.id) {
+                guard let known else {
+                    UserDefaults.standard.set(gap, forKey: key)
+                    continue
+                }
+                guard gap != known else { continue }
             }
-            guard gap != known else { continue }
-            Diagnostics.log("[drift] \(library.name): gap \(known) → \(gap) — reading it again")
+            Diagnostics.log("[drift] \(library.name): gap \(known ?? 0) → \(gap) — reading it again")
             do {
                 try await repository.rereadLibrary(library.id)
                 let after = server - (await repository.cachedCount(libraryId: library.id))

@@ -41,37 +41,11 @@ extension ClassicHomeView {
     /// Continue Watching's furniture, for it and, in the room, "Left a while ago".
     func resumeShelf(_ title: String, _ entries: [LibraryEntry], seeAll: (() -> Void)?,
                      note: String? = nil) -> some View {
-        Shelf(
-            title: title, note: note,
-            action: seeAll,
-            itemCount: entries.count, itemWidth: Theme.Art.continueCardWidth
-        ) {
-            ForEach(entries) { entry in
-                NavigationLink(value: DetailRoute.forEntry(entry)) {
-                    WideCard(
-                        entry: entry, serverURL: serverURL,
-                        pipeline: pipeline, width: Theme.Art.continueCardWidth,
-                        preferSeriesThumb: true,
-                        // The disc on the still now starts the episode instead of
-                        // opening its page, which is what a play button on a
-                        // half-watched card has always looked like it would do.
-                        metadata: shelfActions(for: entry),
-                        onPlay: { app?.nowPlayingItemId = entry.item.id }
-                    )
-                }
-                .buttonStyle(.plain)
-            }
-        }
+        ProgressShelf(row: .resume, title: title, note: note, action: seeAll, entries: entries,
+                      serverURL: serverURL, pipeline: pipeline,
+                      onPlay: { app?.nowPlayingItemId = $0 }, metadata: { shelfActions(for: $0) })
     }
 
-    /// The next unwatched episode of everything in progress.
-    ///
-    /// Posters rather than the wide cards above, and that is the one place the two
-    /// rows differ on purpose: a Continue Watching card is a still with a progress
-    /// bar because how far in you are is the point of it, and nothing here has been
-    /// started. Everything else about it now matches — it reaches as far
-    /// (`HomeModel.nextUpLength`, which was twelve), and it offers the same See All
-    /// at the same length, which opens the same grid grouped by library.
     /// One of the two progress shelves. Same furniture as Next Up — these are
     /// the same kind of offer, and giving them a different card would say they
     /// were a different kind of thing.
@@ -85,29 +59,14 @@ extension ClassicHomeView {
         model.shelfShape(for: section, in: sections, varied: variedShelves)
     }
 
+    /// The next unwatched episode of everything in progress. As long as Continue
+    /// Watching, with the same See All, and drawn apart from it: `ProgressLook`.
     var nextUpRow: some View {
-        Shelf(
-            title: model.nextUpTitle, subtitle: serverName, note: model.note(for: .nextUp),
-            action: model.nextUpEntries.count > HomeModel.seeAllThreshold
-                ? onSeeAllNextUp : nil,
-            itemCount: model.nextUpEntries.count, itemWidth: Theme.Art.continueCardWidth
-        ) {
-            // Stills, as Continue Watching has them: an episode is a moment in a
-            // show, and the TV app draws what is next as the frame you will see.
-            ForEach(model.nextUpEntries) { entry in
-                NavigationLink(value: DetailRoute.forEntry(entry)) {
-                    WideCard(
-                        entry: entry, serverURL: serverURL,
-                        pipeline: pipeline, width: Theme.Art.continueCardWidth,
-                        preferSeriesThumb: true,
-                        metadata: shelfActions(for: entry),
-                        onPlay: { app?.nowPlayingItemId = entry.item.id },
-                        isNew: model.newEpisodeIds.contains(entry.id)
-                    )
-                }
-                .buttonStyle(.plain)
-            }
-        }
+        ProgressShelf(row: .next(newIds: model.newEpisodeIds), title: model.nextUpTitle, subtitle: serverName,
+                      note: model.note(for: .nextUp),
+                      action: model.nextUpEntries.count > HomeModel.seeAllThreshold ? onSeeAllNextUp : nil,
+                      entries: model.nextUpEntries, serverURL: serverURL, pipeline: pipeline,
+                      onPlay: { app?.nowPlayingItemId = $0 }, metadata: { shelfActions(for: $0) })
     }
 
     /// One section of the home screen.
@@ -134,7 +93,8 @@ extension ClassicHomeView {
                     capabilities: capabilities,
                     onPlay: { app?.nowPlayingItemId = $0 },
                     onRefresh: { await model.refreshSpotlight(libraries: libraries) },
-                    reasons: model.spotlightReasons
+                    reasons: model.spotlightReasons,
+                    metadata: { shelfActions(for: $0) }
                 )
             }
             HomeNewsLine(text: model.heroNote)

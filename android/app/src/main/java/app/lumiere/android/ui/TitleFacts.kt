@@ -10,7 +10,6 @@ import app.lumiere.android.api.pictureSize
 
 /** What there is to know of a title, for the foot of its page. */
 internal fun factsOf(item: Item): List<Pair<String, String>> = listOfNotNull(
-    item.genres.joinToString(", ").ifEmpty { null }?.let { "Genres" to it },
     item.studios.take(3).joinToString(", ").ifEmpty { null }?.let { (if (item.isSeries) "Network" else "Studio") to it },
     item.year?.let { "Released" to "$it" },
     item.officialRating?.let { "Rated" to it },

@@ -17,17 +17,19 @@ public extension JellyfinClient {
     /// Creates a playlist and returns its id.
     ///
     /// `mediaType` matters: a playlist created without one accepts anything, which
-    /// makes it invisible to the Music section it was created from.
+    /// makes it invisible to the Music section it was created from. `inRoom`: see
+    /// `createCollection`.
     func createPlaylist(
         name: String,
         itemIds: [String] = [],
-        mediaType: String = "Audio"
+        mediaType: String = "Audio",
+        inRoom: Bool = false
     ) async throws -> String {
         var query = [
             URLQueryItem(name: "Name", value: name),
             URLQueryItem(name: "userId", value: session.userId),
             URLQueryItem(name: "mediaType", value: mediaType),
-        ]
+        ] + Self.roomQuery(inRoom)
         if !itemIds.isEmpty {
             query.append(URLQueryItem(name: "Ids", value: itemIds.joined(separator: ",")))
         }

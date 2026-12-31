@@ -16,12 +16,28 @@ extension LibraryGridView {
     ///
     /// Only the row changed, so nothing else moves and nothing is refetched.
     func refreshRow(id: String) async {
-        guard let index = entries.firstIndex(where: { $0.id == id }),
-              let fresh = (try? await repository.entriesById([id]))?.first
-        else { return }
-        entries[index] = fresh
+        guard entries.contains(where: { $0.id == id }),
+              let fresh = (try? await repository.entriesById([id]))?.first else { return }
+        InPlace.swap(fresh, in: &entries)
     }
 
+    var placeKey: String { "grid:\(libraryId):\(tab):\(filter.isEmpty ? "" : "filtered")" }
+    private var roomKey: String { PagePlace.key(placeKey, inRoom: app?.isShowingPrivateLibraries == true) }
+    var placeOrder: String { "\(tab)\(sort)\(String(describing: descending))\(filter)" }
+
+    /// A new order or filter is a new list, read from its top. The first change
+    /// is only the saved sort arriving, before anything has loaded.
+    func startOver() {
+        if generation > 0 { PagePlace.memory.forget(roomKey) }
+        Task { await reload() }
+    }
+
+    private func noteCount() {
+        if activeFilter == nil { PagePlace.memory.remember(count: entries.count, for: roomKey) }
+    }
+
+    /// Reads the list again, as much of it as was loaded: back to one page, and
+    /// a reader ten pages down was at the top after every trip to a title.
     func reload() async {
         isLoading = true
         // Bumped before anything is awaited. A page already in flight — a scroll
@@ -50,7 +66,8 @@ extension LibraryGridView {
             searchTerm: activeFilter,
             filter: filter
         )
-        async let first = fetchPage(offset: 0)
+        let kept = activeFilter == nil ? PagePlace.memory.count(roomKey) : 0
+        async let first = fetchPage(offset: 0, limit: max(pageSize, kept))
         let (newTotal, newAnchors, page) = (try? await counted, try? await railed, await first)
         guard pass == generation else { return }
         defer { isLoading = false }
@@ -58,8 +75,9 @@ extension LibraryGridView {
         guard let page else { return }
         total = newTotal ?? total
         anchors = newAnchors ?? []
-        entries = page
+        if entries != page { entries = page }
         offset = page.count
+        noteCount()
     }
 
     func loadPage(generation: Int? = nil) async {
@@ -86,6 +104,7 @@ extension LibraryGridView {
         guard generation == self.generation else { return }
         entries.append(contentsOf: page)
         offset += page.count
+        noteCount()
     }
 
     /// In the private room collections have their own shelf and page, so All
@@ -97,13 +116,13 @@ extension LibraryGridView {
     }
 
     /// One page as the grid is filtered and sorted; nil when the read failed.
-    func fetchPage(offset: Int) async -> [LibraryEntry]? {
+    func fetchPage(offset: Int, limit: Int? = nil) async -> [LibraryEntry]? {
         try? await repository.entries(
             types: wallTypes,
             sort: sort,
             descending: descending,
             libraryId: libraryId,
-            limit: pageSize,
+            limit: limit ?? pageSize,
             offset: offset,
             searchTerm: activeFilter,
             filter: filter,

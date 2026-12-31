@@ -49,17 +49,29 @@ type folderMove struct {
 	restart                         bool // keeps its number; what it was named by belonged to another part
 }
 
+// inChosenOrder are the shows whose order somebody picked: their folders do not decide.
+func inChosenOrder(db *sql.DB) (map[string]bool, error) {
+	rows, err := db.Query(`SELECT item_id FROM item_value WHERE kind = 'tmdb:episodegroup'`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	ordered := map[string]bool{}
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		ordered[id] = true
+	}
+	return ordered, rows.Err()
+}
+
 // folderStrays finds the moves for every show.
 func folderStrays(db *sql.DB) ([]folderMove, error) {
-	ordered := map[string]bool{}
-	if rows, err := db.Query(`SELECT item_id FROM item_value WHERE kind = 'tmdb:episodegroup'`); err == nil {
-		for rows.Next() {
-			var id string
-			if rows.Scan(&id) == nil {
-				ordered[id] = true
-			}
-		}
-		rows.Close()
+	ordered, err := inChosenOrder(db)
+	if err != nil {
+		return nil, err
 	}
 	rows, err := db.Query(`
 		SELECT e.id, e.series_id, COALESCE(s.library_id, ''), COALESCE(s.path, ''),

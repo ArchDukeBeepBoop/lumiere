@@ -22,6 +22,8 @@ public final class MPVEngine: PlayerEngine {
     /// destroyed once its render context is freed. See `MPVRenderer.stop`.
     let closing = ClosingRenderer()
     let openGuard = OpenGuard()
+    /// The film's list of linked files on disk, while it is open.
+    var linkedPlaylist: URL?
 
     var cachedDuration: Double = 0
     var cachedPosition: Double = 0
@@ -118,11 +120,13 @@ public final class MPVEngine: PlayerEngine {
         // natively, the way VLC does; over HTTP it cannot scan a folder for
         // the segments, so it is handed a playlist of where they are. Opened
         // with the same headers as the episode, which were set above.
+        forgetLinkedPlaylist()
         if request.linkedFiles.isEmpty {
             setOption("ordered-chapters", "no")
         } else {
             let playlist = FileManager.default.temporaryDirectory
                 .appendingPathComponent("lumiere-linked-\(UUID().uuidString).m3u")
+            linkedPlaylist = playlist
             let body = (["#EXTM3U"] + request.linkedFiles.map(\.absoluteString))
                 .joined(separator: "\n") + "\n"
             if (try? body.write(to: playlist, atomically: true, encoding: .utf8)) != nil {

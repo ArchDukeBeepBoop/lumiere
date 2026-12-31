@@ -18,6 +18,8 @@ enum DockMenu {
         }
         // A failed read keeps the menu as it was; only the room empties it.
         guard let resume = try? await repository.resumeEntries(limit: 6) else { return }
+        // The room may have opened while the list was read, and the list is then the room's.
+        guard !app.isShowingPrivateLibraries, !RoomChrome.isOpen else { entries = []; return }
         entries = resume.map { entry in
             let item = entry.item
             let title = item.seriesName.map { "\($0) — \(item.name)" } ?? item.name
@@ -27,6 +29,12 @@ enum DockMenu {
 
     static func menu() -> NSMenu {
         let menu = NSMenu()
+        defer {
+            let close = NSMenuItem(title: "Close Lumiere, Keep Server On", action: #selector(DockTarget.closeClient), keyEquivalent: "")
+            close.target = DockTarget.shared
+            if !entries.isEmpty { menu.addItem(.separator()) }
+            menu.addItem(close)
+        }
         guard !entries.isEmpty else { return menu }
         let header = NSMenuItem(title: "Continue Watching", action: nil, keyEquivalent: "")
         header.isEnabled = false
@@ -47,9 +55,11 @@ enum DockMenu {
 final class DockTarget: NSObject {
     static let shared = DockTarget()
 
+    var close: (() -> Void)?
+    @objc func closeClient() { close?() }
+
     @objc func open(_ sender: NSMenuItem) {
         guard let id = sender.representedObject as? String else { return }
-        NSApp.activate(ignoringOtherApps: true)
-        NotificationCenter.default.post(name: .openDetail, object: id)
+        ClientState.shared.go(to: id, playing: false)
     }
 }

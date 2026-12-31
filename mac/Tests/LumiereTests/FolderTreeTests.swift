@@ -6,7 +6,7 @@ import LumiereKit
 ///
 /// Pinned because the browser keys on paths now rather than on Jellyfin's ParentId,
 /// and the two disagree: on the `3D` library fifteen rows had a parent whose own
-/// path was not their containing directory, and `Clips/Northwind` had no cached
+/// path was not their containing directory, and `Clips/Paper Lanterns` had no cached
 /// row at all while holding a file. Both cases are here.
 @MainActor
 func registerFolderTreeTests(_ t: TestRunner) async {
@@ -17,7 +17,7 @@ func registerFolderTreeTests(_ t: TestRunner) async {
         t.test("direct files are listed and deeper ones are not") {
             let listing = FolderTree.listing(of: root, paths: [
                 "\(root)/loose.mkv",
-                "\(root)/Northwind/one.mkv",
+                "\(root)/Paper Lanterns/one.mkv",
             ])
             t.expectEqual(listing.files, ["\(root)/loose.mkv"])
         }
@@ -27,18 +27,18 @@ func registerFolderTreeTests(_ t: TestRunner) async {
             // single video into a Movie item, so the directory is never reported —
             // and keying only on cached rows left the file nowhere to be shown.
             let listing = FolderTree.listing(of: root, paths: [
-                "\(root)/Northwind/one.mkv",
+                "\(root)/Paper Lanterns/one.mkv",
             ])
-            t.expectEqual(listing.folders, ["\(root)/Northwind"])
+            t.expectEqual(listing.folders, ["\(root)/Paper Lanterns"])
         }
 
         t.test("a folder holding many files is still one folder") {
             let listing = FolderTree.listing(of: root, paths: [
-                "\(root)/Lantern Road/a.mkv",
-                "\(root)/Lantern Road/b.mkv",
-                "\(root)/Lantern Road/c.mkv",
+                "\(root)/Stone Harbor/a.mkv",
+                "\(root)/Stone Harbor/b.mkv",
+                "\(root)/Stone Harbor/c.mkv",
             ])
-            t.expectEqual(listing.folders, ["\(root)/Lantern Road"])
+            t.expectEqual(listing.folders, ["\(root)/Stone Harbor"])
         }
 
         t.test("grandchildren contribute their own folder, not themselves") {
@@ -73,12 +73,12 @@ func registerFolderTreeTests(_ t: TestRunner) async {
 
         t.test("folders sort the way a file browser sorts them") {
             let listing = FolderTree.listing(of: root, paths: [
-                "\(root)/Lantern Road/a.mkv",
-                "\(root)/Far Horizon/b.mkv",
-                "\(root)/Northwind/c.mkv",
+                "\(root)/Stone Harbor/a.mkv",
+                "\(root)/Autumn Gallery/b.mkv",
+                "\(root)/Paper Lanterns/c.mkv",
             ])
             t.expectEqual(listing.folders.map { FolderTree.name(of: $0) },
-                          ["Far Horizon", "Lantern Road", "Northwind"])
+                          ["Autumn Gallery", "Paper Lanterns", "Stone Harbor"])
         }
     }
 }
@@ -88,11 +88,11 @@ func registerFolderTreeTests(_ t: TestRunner) async {
 /// Pinned because the failure is silent and subtractive: the server returns one item
 /// where the owner put ten files, so nothing errors and nothing looks broken — the
 /// folder is simply nine files short. Measured on `3D`, each
-/// `Clips/Compilations/…` folder returned one item against `Clips/Lantern Road`'s
+/// `Clips/Compilations/…` folder returned one item against `Clips/Stone Harbor`'s
 /// seven.
 @MainActor
 func registerMergedFileTests(_ t: TestRunner) async {
-    let folder = "/Volumes/M/3D/Clips/Compilations/Sample Uploader Collection"
+    let folder = "/Volumes/M/3D/Clips/Compilations/Harbor Lights - Part Two"
 
     t.suite("Merged files") { t in
 
@@ -151,10 +151,10 @@ func registerMergedFileTests(_ t: TestRunner) async {
             // twice — once synthesised from the files beneath it, once from its own
             // path, which is one level down and so looks exactly like a file. 37
             // tiles for 21 folders, and the duplicates drew as blank cells.
-            let cached = "\(folder)/Lantern Road"
+            let cached = "\(folder)/Stone Harbor"
             let listing = FolderTree.listing(
                 of: folder,
-                paths: [cached, "\(folder)/Lantern Road/one.mp4", "\(folder)/loose.mp4"],
+                paths: [cached, "\(folder)/Stone Harbor/one.mp4", "\(folder)/loose.mp4"],
                 directories: [cached]
             )
             t.expectEqual(listing.folders, [cached])
@@ -165,9 +165,9 @@ func registerMergedFileTests(_ t: TestRunner) async {
             // The other half, unchanged: naming the directories must not stop one
             // being synthesised from the files inside it.
             let listing = FolderTree.listing(
-                of: folder, paths: ["\(folder)/Northwind/one.mp4"], directories: []
+                of: folder, paths: ["\(folder)/Paper Lanterns/one.mp4"], directories: []
             )
-            t.expectEqual(listing.folders, ["\(folder)/Northwind"])
+            t.expectEqual(listing.folders, ["\(folder)/Paper Lanterns"])
             t.expect(listing.files.isEmpty)
         }
     }

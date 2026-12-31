@@ -22,6 +22,7 @@ struct HeroSpotlight: View {
     var onRefresh: (() async -> Void)?
     /// item id → why it is being shown. See `SpotlightReason`.
     var reasons: [String: String] = [:]
+    var metadata: (LibraryEntry) -> MetadataActions? = { _ in nil }
     @AppStorage(Preference.explainsSpotlight.name) private var explainsSpotlight
         = Preference.explainsSpotlight.defaultValue
 
@@ -51,6 +52,7 @@ struct HeroSpotlight: View {
                 // Identity is the item, so moving on tears the old backdrop down
                 // instead of re-rendering it in place. That teardown is the thing
                 // that releases the bitmap.
+                .modifier(MetadataContextMenu(actions: metadata(entry)))
                 .id(entry.id)
                 .transition(.opacity)
 

@@ -24,7 +24,7 @@ struct OtherCopiesLine: View {
             ForEach(copies) { copy in
                 NavigationLink(value: DetailRoute(itemId: copy.id)) {
                     (Text("Another copy: ").foregroundStyle(Theme.Palette.textMuted)
-                        + Text(fileName(copy)).foregroundStyle(Theme.Palette.accent))
+                        + Text(PlayerModel.filename(of: copy)).foregroundStyle(Theme.Palette.accent))
                         .font(Theme.Font.caption)
                         .lineLimit(1)
                         .truncationMode(.middle)
@@ -37,9 +37,5 @@ struct OtherCopiesLine: View {
             copies = await repository.otherCopies(of: entry)
             next = await repository.nextInCollection(after: entry)
         }
-    }
-
-    private func fileName(_ copy: LibraryEntry) -> String {
-        copy.item.path.map { URL(fileURLWithPath: $0).lastPathComponent } ?? copy.item.name
     }
 }

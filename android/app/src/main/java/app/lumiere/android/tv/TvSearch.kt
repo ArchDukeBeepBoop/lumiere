@@ -34,6 +34,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.lumiere.android.AppState
+import app.lumiere.android.SavedSearch
+import app.lumiere.android.Screen
 import app.lumiere.android.api.Item
 import app.lumiere.android.api.Server
 import app.lumiere.android.api.byIds
@@ -44,6 +46,8 @@ import app.lumiere.android.ui.Cover
 import app.lumiere.android.ui.Finder
 import app.lumiere.android.ui.LButton
 import app.lumiere.android.ui.LocalCardMenu
+import app.lumiere.android.ui.Mark
+import app.lumiere.android.ui.Marks
 import app.lumiere.android.ui.Palette
 import app.lumiere.android.ui.StartOn
 import app.lumiere.android.ui.SteeredList
@@ -56,6 +60,7 @@ import app.lumiere.android.ui.answer
 import app.lumiere.android.ui.entered
 import app.lumiere.android.ui.focusCard
 import app.lumiere.android.ui.imageFor
+import app.lumiere.android.ui.pageGround
 import app.lumiere.android.ui.rememberFinder
 
 private const val SPACE = "␣"
@@ -91,7 +96,7 @@ fun TvSearchScreen(state: AppState) {
     SteeredList(list, at, landing = 0f)
     fun Modifier.isAt(part: Int) = onFocusChanged { if (it.hasFocus) at = part }
     SteeredPage {
-        LazyColumn(Modifier.fillMaxSize().background(Palette.ground), list, PaddingValues(bottom = 240.dp)) {
+        LazyColumn(Modifier.fillMaxSize().pageGround(), list, PaddingValues(bottom = 240.dp)) {
             item("words") { Column(Modifier.padding(top = 28.dp).isAt(0), Arrangement.spacedBy(12.dp)) { Words(state, finder, first) } }
             if (best != null) item("best") { Column(inLine.padding(top = 16.dp).isAt(1)) { Best(best, server) { state.open(best) } } }
             kinds.filter { it.second.isNotEmpty() }.forEachIndexed { i, (kind, titles) ->
@@ -107,6 +112,7 @@ private fun Words(state: AppState, finder: Finder, first: FocusRequester) {
     Text(finder.term.ifEmpty { "Search" }, inLine, style = TvType.title.copy(fontSize = 30.sp), maxLines = 1, overflow = TextOverflow.Ellipsis,
         color = if (finder.term.isEmpty()) Palette.textMuted else Palette.textPrimary)
     Letters(finder, first)
+    Kept(finder) { state.push(Screen.SavedSearch(it)) }
     Hints(finder)
     if (finder.people.isNotEmpty()) Row(inLine, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         finder.people.take(4).forEach { person -> LButton(primary = false, onClick = { state.open(person) }) { Text(person.name) } }
@@ -130,6 +136,20 @@ private fun Letters(finder: Finder, first: FocusRequester) {
             }
         }
     }
+}
+
+/** The searches kept, before anything is typed, and then the way to keep this one. */
+@Composable
+private fun Kept(finder: Finder, open: (String) -> Unit) {
+    @Composable fun Pill(words: String, press: () -> Unit) = TvPill(press, selected = true) {
+        Mark(Marks.bookmark, size = 18.dp)
+        Text(words, Modifier.padding(start = 6.dp), maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+    if (finder.idle && finder.kept.isNotEmpty()) LazyRow(contentPadding = PaddingValues(horizontal = TvSpace.margin), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        items(finder.kept, { it.words }) { saved -> Pill(saved.words) { open(saved.words) } }
+    }
+    // It stays where it is once pressed, so that the remote does.
+    if (finder.keepable) Box(inLine) { Pill(if (finder.isKept) "Saved" else "Save Results") { if (!finder.isKept) finder.keep() } }
 }
 
 /** Whole names to jump to, or what was searched for before. */

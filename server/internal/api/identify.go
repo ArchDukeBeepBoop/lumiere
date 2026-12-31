@@ -2,10 +2,9 @@ package api
 
 import (
 	"context"
-	"crypto/sha256"
 	"database/sql"
-	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"io"
 	"log/slog"
 	"lumiere-server/internal/metadata"
@@ -16,7 +15,6 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
-	"time"
 
 	"lumiere-server/internal/store"
 )
@@ -82,7 +80,7 @@ func (h IdentifyHandler) Apply(w http.ResponseWriter, r *http.Request) {
 		Year:        req.ProductionYear,
 		ProviderIDs: req.ProviderIds,
 	}); err != nil {
-		if err == store.ErrNoItem {
+		if errors.Is(err, store.ErrNoItem) {
 			http.NotFound(w, r)
 			return
 		}
@@ -97,7 +95,7 @@ func (h IdentifyHandler) Apply(w http.ResponseWriter, r *http.Request) {
 	// success with a gap, and failing the whole call would undo nothing — the
 	// name is already written.
 	if req.ImageURL != "" {
-		if err := h.fetchPoster(itemID, req.ImageURL); err != nil {
+		if err := h.fetchPoster(r.Context(), itemID, req.ImageURL); err != nil {
 			h.Log.Info("identify: poster not fetched", "reason", err, "item", itemID)
 		}
 	}
@@ -106,7 +104,7 @@ func (h IdentifyHandler) Apply(w http.ResponseWriter, r *http.Request) {
 	// from the show it now names, right away rather than at the next pass.
 	// See PendingSeasons for how the season's own match outranks its show's.
 	if tmdb := req.ProviderIds["Tmdb"]; tmdb != "" {
-		h.enrichSeason(r.Context(), itemID, tmdb, req.ProviderIds["TmdbSeason"])
+		h.enrichSeason(r.Context(), itemID, req.ProviderIds["TmdbSeason"])
 	}
 
 	// A show: its backdrop and seasons follow the new match. See reArtShow.
@@ -136,55 +134,33 @@ func (h IdentifyHandler) rematch(ctx context.Context, itemID string) {
 	}
 }
 
-func (h IdentifyHandler) enrichSeason(ctx context.Context, itemID, tmdbID, number string) {
+// enrichSeason gives a season matched by hand its poster and its episodes' titles, text and
+// stills, from the show it now names. What was picked by hand stays, the poster chosen with
+// the match first of all.
+func (h IdentifyHandler) enrichSeason(ctx context.Context, itemID, number string) {
 	var kind string
 	var index sql.NullInt64
 	if err := h.Store.DB.QueryRow(
 		`SELECT type, index_number FROM item WHERE id = ?`, itemID).Scan(&kind, &index); err != nil || kind != "Season" {
 		return
 	}
-	season := PendingSeasonFor(itemID, tmdbID, number, index)
-	token := metadata.ReadToken(h.DataDir)
-	if token == "" {
-		return
+	// A season without a number is the first of the show it was matched to.
+	if n, err := strconv.Atoi(number); (err != nil || n <= 0) && index.Int64 <= 0 {
+		h.Store.SetItemValue(itemID, "provider:TmdbSeason", "1")
 	}
-	enricher := &metadata.Enricher{
-		Store: h.Store, TMDB: metadata.NewTMDB(token), ImageDir: h.ImageDir, Log: h.Log,
+	h.clearAutomatic(itemID, "Primary") // another show's
+	h.Store.SetItemValue(itemID, "provider:none", "")
+	err := error(errNoKey)
+	if token := metadata.ReadToken(h.DataDir); token != "" {
+		e := &metadata.Enricher{Store: h.Store, TMDB: metadata.NewTMDB(token), ImageDir: h.ImageDir, Log: h.Log}
+		err = e.Again(ctx, metadata.Pending{ID: itemID, Type: "Season"}, metadata.Automatic)
 	}
-	// A fresh identification means the old poster and the old "nothing
-	// found" mark are both about a different show.
-	h.Store.DB.Exec(`DELETE FROM image WHERE item_id = ? AND kind = 'Primary'`, itemID)
-	h.Store.DB.Exec(`DELETE FROM item_value WHERE item_id = ? AND kind = 'provider:none'`, itemID)
-	h.Store.DB.Exec(`
-		DELETE FROM item_value WHERE kind = 'provider:none'
-		  AND item_id IN (SELECT id FROM item WHERE parent_id = ? AND type = 'Episode')`, itemID)
-	if _, err := enricher.EnrichSeason(ctx, season); err != nil {
-		h.Log.Info("identify: season poster not fetched", "item", itemID, "error", err)
-	}
-	batches, err := enricher.PendingEpisodeArt(50)
 	if err != nil {
-		return
-	}
-	for _, batch := range batches {
-		if batch.TmdbID == tmdbID && batch.Season == season.Number {
-			if _, err := enricher.EnrichEpisodes(ctx, batch); err != nil {
-				h.Log.Info("identify: stills not fetched", "item", itemID, "error", err)
-			}
+		h.Log.Info("identify: the season waits for the next pass", "item", itemID, "reason", err)
+		if err := (&metadata.Enricher{Store: h.Store}).ReleaseSeason(itemID); err != nil {
+			h.Log.Error("identify: the season's episodes keep the old match's text", "item", itemID, "error", err)
 		}
 	}
-}
-
-// PendingSeasonFor builds the season the enricher should ask about: the
-// number given with the identification, else the season's own.
-func PendingSeasonFor(itemID, tmdbID, number string, index sql.NullInt64) metadata.PendingSeason {
-	n := int(index.Int64)
-	if parsed, err := strconv.Atoi(number); err == nil && parsed > 0 {
-		n = parsed
-	}
-	if n <= 0 {
-		n = 1
-	}
-	return metadata.PendingSeason{ID: itemID, Number: n, TmdbID: tmdbID}
 }
 
 // allowedArtworkURL decides whether a poster URL may be fetched at all.
@@ -200,63 +176,28 @@ func allowedArtworkURL(raw string) (*url.URL, error) {
 	return u, nil
 }
 
-func (h IdentifyHandler) fetchPoster(itemID, raw string) error {
-	u, err := allowedArtworkURL(raw)
+func (h IdentifyHandler) fetchPoster(ctx context.Context, itemID, raw string) error {
+	picture, err := fetchPicture(ctx, raw)
 	if err != nil {
 		return err
 	}
+	return keepPicture(h.Store, h.ImageDir, "identified", itemID, picture)
+}
 
-	client := &http.Client{
-		Timeout: 20 * time.Second,
-		// Redirects are where an allowlist is usually escaped: the first hop is
-		// permitted and the second is anywhere at all.
-		CheckRedirect: func(r *http.Request, via []*http.Request) error {
-			if !artworkHosts[strings.ToLower(r.URL.Hostname())] {
-				return errUnknownArtworkHost
-			}
-			return nil
-		},
-	}
-	resp, err := client.Get(u.String())
-	if err != nil {
-		return err
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		return errPosterUnavailable
-	}
-
-	// Capped: an unbounded read from a remote host is a memory budget somebody
-	// else controls. A poster is a few hundred KB.
-	body, err := io.ReadAll(io.LimitReader(resp.Body, 12<<20))
-	if err != nil {
-		return err
-	}
-
-	sum := sha256.Sum256(body)
-	tag := hex.EncodeToString(sum[:16])
-	dir := filepath.Join(h.ImageDir, "identified")
+// keepPicture files a downloaded poster or still under the folder that says where it came
+// from. See store.PosterSource.
+func keepPicture(s *store.Store, imageDir, folder, itemID string, picture metadata.Picture) error {
+	dir := filepath.Join(imageDir, folder)
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return err
 	}
-	path := filepath.Join(dir, itemID+"-primary"+extensionFor(resp.Header.Get("Content-Type")))
-	if err := safefs.WriteFile(dir, path, body, 0o600); err != nil {
+	path := filepath.Join(dir, itemID+"-primary"+picture.Ext)
+	if err := safefs.WriteFile(dir, path, picture.Body, 0o600); err != nil {
 		return err
 	}
 	// The tag is the content hash, so the client's artwork cache — which keys on
 	// the tag and never revalidates — busts exactly when the picture changes.
-	return h.Store.SetPrimaryImage(itemID, path, tag, len(body))
-}
-
-func extensionFor(contentType string) string {
-	switch {
-	case strings.Contains(contentType, "png"):
-		return ".png"
-	case strings.Contains(contentType, "webp"):
-		return ".webp"
-	default:
-		return ".jpg"
-	}
+	return s.SetPrimaryImage(itemID, path, picture.Tag, len(picture.Body))
 }
 
 var (

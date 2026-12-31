@@ -63,8 +63,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.lumiere.android.AppState
 import app.lumiere.android.Screen
+import app.lumiere.android.act
 import app.lumiere.android.api.Item
 import app.lumiere.android.api.Server
+import app.lumiere.android.api.ServerError
 import app.lumiere.android.api.addToCollection
 import app.lumiere.android.api.addToPlaylist
 import app.lumiere.android.api.applyArtwork
@@ -81,11 +83,12 @@ import app.lumiere.android.api.removeArtwork
 import app.lumiere.android.api.removeFromLibrary
 import app.lumiere.android.api.tryTo
 import app.lumiere.android.api.useFrameFromFile
+import app.lumiere.android.downloads.letGo
+import app.lumiere.android.downloads.save
 import app.lumiere.android.list
 import app.lumiere.android.mark
 import app.lumiere.android.notInterested
 import app.lumiere.android.player.upTo
-import app.lumiere.android.save
 import app.lumiere.android.star
 import app.lumiere.android.ui.CardShape
 import app.lumiere.android.ui.Cover
@@ -125,8 +128,11 @@ fun TvActions(state: AppState) {
     fun act(work: suspend () -> Unit) {
         note = "Working…"
         state.scope.launch {
-            tryTo { work() }.onSuccess { state.changes++; close() }
-                .onFailure { if (open()) note = it.inWords() else Notice.failed(it.inWords()) }
+            tryTo { work() }.onSuccess { state.changes++; close() }.onFailure {
+                // Part of what was refused may have been done: a title found, its pictures not.
+                if (it is ServerError) state.changes++
+                if (open()) note = it.inWords() else Notice.failed(it.inWords())
+            }
         }
     }
     BackHandler { if (page != Page.Menu) page = Page.Menu else close() }
@@ -146,10 +152,10 @@ fun TvActions(state: AppState) {
                     ))
                     Page.Playlist -> Picker(state, "Add to Playlist", newLabel = "New Playlist", load = { server.playlists(userId) },
                         onPick = { to -> act { server.addToPlaylist(to.id, listOf(item.id)); Notice.show("Added to ${to.name}") } },
-                        onNew = { name -> act { server.newPlaylist(name, listOf(item.id), userId); Notice.show("Added to $name") } })
+                        onNew = { name -> act { server.newPlaylist(name, listOf(item.id), userId, state.roomOpen); Notice.show("Added to $name") } })
                     Page.Collection -> Picker(state, "Add to Collection", newLabel = "New Collection", load = { server.collections(userId) },
                         onPick = { to -> act { server.addToCollection(to.id, listOf(item.id)); Notice.show("Added to ${to.name}") } },
-                        onNew = { name -> act { server.newCollection(name, listOf(item.id)); Notice.show("Added to $name") } })
+                        onNew = { name -> act { server.newCollection(name, listOf(item.id), state.roomOpen); Notice.show("Added to $name") } })
                     Page.Identify -> Identify(server, item) { c -> act { server.identifyApply(item.id, c); Notice.show("Identified as ${c.name}") } }
                     Page.Artwork -> ArtworkPicker(server, item,
                         onPick = { type, a -> act { server.applyArtwork(item.id, type, a.url); Notice.show("Artwork changed") } },
@@ -225,9 +231,11 @@ private fun keeping(state: AppState, item: Item, server: Server, userId: String,
             }
         })
     }
-    if (item.isPlayable && state.downloads.find(item.id) == null) add(MenuEntry("Download", Icons.Default.Download) {
-        act { state.save(item) }
-    })
+    if (item.isPlayable) state.downloads.find(item.id).let { saved ->
+        add(if (saved == null) MenuEntry("Download", Icons.Default.Download) { act { state.save(item) } }
+            else MenuEntry("Remove Download", Icons.Default.Delete) { act { state.letGo(saved) } })
+    }
+    if (item.isSeries) add(MenuEntry("Keep Episodes Ready…", Icons.Default.Download) { act { state.push(Screen.SavedShow(item)) } })
 }
 
 /** Its details and pictures. */
@@ -236,11 +244,11 @@ private fun describing(state: AppState, item: Item, server: Server, act: (suspen
     add(MenuEntry("Edit Details…", Icons.Default.Edit) { close(); state.push(Screen.Edit(item.id)) })
     if (item.type in setOf("Movie", "Series")) add(MenuEntry("Identify…", Icons.Default.Search) { open(Page.Identify) })
     add(MenuEntry("Refresh Metadata", Icons.Default.Refresh) {
-        act { server.refreshMetadata(item.id, false); Notice.show("Refreshing", "New details arrive in a moment.") }
+        act { server.refreshMetadata(item.id, false); Notice.show("Refreshed") }
     })
     add(MenuEntry("Replace Metadata and Artwork…", Icons.Default.Autorenew) {
-        open(Page.Confirm("Replace metadata and artwork?", "Everything is fetched again. Corrections made by hand are lost.", "Replace",
-            "Replacing. New details arrive in a moment.") { server.refreshMetadata(item.id, true) })
+        open(Page.Confirm("Replace metadata and artwork?", "It is looked up again. Titles, synopses and posters are replaced, including your own edits. Locked fields are kept.", "Replace",
+            "Replaced") { server.refreshMetadata(item.id, true) })
     })
     add(MenuEntry("Choose or Remove Artwork…", Icons.Default.Image) { open(Page.Artwork) })
     if (item.isPlayable) add(MenuEntry("Use Frame from File as Picture", Icons.Default.PhotoCamera) {

@@ -64,7 +64,7 @@ internal fun PlayerScreen(state: AppState, asked: Screen.Player) {
     }
     val transport = remember { Transport(film) }
 
-    if (!isTv) { ImmersiveLandscape(true); VideoSession(film) }
+    if (!isTv) VideoSession(film)
     BrightLamp(prefs.lampBright && !Flavor.quest)
     RemoteHold(film)
     AsItPlays(film)
@@ -137,6 +137,7 @@ private fun AsItPlays(film: Film) {
         try { while (true) { sound.follow(film.player, prefs); delay(2_000) } } finally { sound.release() }
     }
     LaunchedEffect(film.waiting) { film.countWait() }
+    LaunchedEffect(film.seen) { if (film.seen && !film.isOwn) film.handOn.find() }
     LaunchedEffect(film.offer) { film.countDown(film.offer) }
     LaunchedEffect(item?.id) {
         if (item == null) return@LaunchedEffect

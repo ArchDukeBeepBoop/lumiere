@@ -40,12 +40,15 @@ class Answer<T : Any>(internal var load: suspend () -> T) {
     var value by mutableStateOf<T?>(null)
     var problem by mutableStateOf<String?>(null)
         private set
+    /** The last time it was asked, nothing came: what [value] holds is from before. */
+    var missed by mutableStateOf(false)
+        private set
     /** How often it has been asked again by hand. */
     var asks by mutableIntStateOf(0)
         private set
 
     suspend fun ask() {
-        tryTo { load() }.onSuccess { value = it; problem = null }.onFailure { if (value == null) problem = it.inWords() }
+        tryTo { load() }.onSuccess { value = it; problem = null; missed = false }.onFailure { missed = true; if (value == null) problem = it.inWords() }
     }
 
     fun again() { problem = null; asks++ }

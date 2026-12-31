@@ -14,7 +14,11 @@ import (
 
 // PosterPreference is GET /Lumiere/Metadata/PosterPreference: {"Prefer": "TMDB"|"AniList"}.
 func (h CollectionSuggestHandler) PosterPreference(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, http.StatusOK, map[string]string{"Prefer": h.Store.PosterPreference()})
+	prefer, err := h.Store.PosterPreference()
+	if unread(w, h.Log, err) {
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"Prefer": prefer})
 }
 
 // SetPosterPreference is POST /Lumiere/Metadata/PosterPreference {"Prefer": ...}:
@@ -29,7 +33,10 @@ func (h CollectionSuggestHandler) SetPosterPreference(w http.ResponseWriter, r *
 		writeJSON(w, http.StatusBadRequest, errorBody{"Prefer is TMDB or AniList"})
 		return
 	}
-	h.Store.SetMeta(store.MetaPosterPreference, body.Prefer)
+	if h.Store.SetMeta(store.MetaPosterPreference, body.Prefer) != nil {
+		writeJSON(w, http.StatusInternalServerError, errorBody{"could not save"})
+		return
+	}
 	h.Log.Info("posters: preference", "prefer", body.Prefer)
 	background.Go("poster-preference", func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 60*time.Minute)
@@ -68,6 +75,9 @@ func (h CollectionSuggestHandler) restoreTMDBPosters(ctx context.Context) {
 		}
 	}
 	rows.Close()
+	if err := rows.Err(); err != nil {
+		h.Log.Warn("posters: the list was cut short", "error", err)
+	}
 	tmdb := metadata.NewTMDB(token)
 	e := &metadata.Enricher{Store: h.Store, TMDB: tmdb, ImageDir: h.imageDir(), Log: h.Log}
 	restored := 0
@@ -121,10 +131,10 @@ func (h CollectionSuggestHandler) PosterSources(w http.ResponseWriter, r *http.R
 // (metadata.RetryAniListPosters). Marked done only when every request was
 // answered, so an offline start asks again at the next.
 func (h CollectionSuggestHandler) PostersToTMDBOnce(ctx context.Context) {
-	if h.Store.PosterPreference() != store.SourceTMDB {
+	if prefer, err := h.Store.PosterPreference(); err != nil || prefer != store.SourceTMDB {
 		return
 	}
-	if done, _ := h.Store.Meta(metadata.MetaAniListPosterRetry); done != "" {
+	if done, err := h.Store.Meta(metadata.MetaAniListPosterRetry); err != nil || done != "" {
 		return
 	}
 	token := metadata.ReadToken(h.DataDir)

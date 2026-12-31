@@ -81,7 +81,7 @@ class RemotePlaceTest {
         assertTrue(shell.contains("LaunchedEffect(covered) { if (!covered) OnPage.back() }"))
         assertTrue(Sources.main("ui/Place.kt").contains("if (it.isFocused && !OnPage.covered)"))
         val over = Regex("""state\.(\w+)""").findAll(shell.substringAfter("val covered = ").substringBefore("SideEffect")).map { it.groupValues[1] }.toSet()
-        val drawn = setOf("quickToggles", "tvMenuOpen", "confirmExit", "question", "actionsFor", "pinFor", "choosingPin")
+        val drawn = setOf("quickToggles", "tvMenuOpen", "confirmExit", "question", "actionsFor", "filtering", "pinFor", "choosingPin")
         assertEquals(drawn, over)
     }
 

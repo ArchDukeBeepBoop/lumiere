@@ -25,16 +25,20 @@ public extension LibraryRepository {
             let now = Date()
             let parentId = itemId
             try await database.writer.write { [serverId] db in
+                let held = try Held(fetched.map(\.id), in: db)
                 for item in fetched {
                     var record = ItemRecord(from: item, serverId: serverId, syncedAt: now)
                     // Attached to the title they belong to. The server reports an
                     // extra's parent inconsistently, and without this they would be
                     // unfindable the next time the page opens.
                     record.parentId = parentId
+                    // The server does not say which library it is in, and without one a
+                    // private film's extra is not known to be private.
+                    record.libraryId = held.items[item.id]?.libraryId
                     // Marked as an extra even when the server omits ExtraType, since
                     // arriving from this endpoint is itself proof of what it is.
                     if record.extraType == nil { record.extraType = "Extra" }
-                    try record.save(db)
+                    try Self.keep(record, over: held.items[item.id], in: db)
                 }
             }
             return try await entriesById(fetched.map(\.id))
@@ -55,7 +59,8 @@ public extension LibraryRepository {
             return try LibraryEntry.fetchAll(db, request)
         }
         // Restored to the server's order, which groups trailers with trailers.
-        let order = Dictionary(uniqueKeysWithValues: ids.enumerated().map { ($1, $0) })
+        // A playlist may hold the same song twice.
+        let order = Dictionary(ids.enumerated().map { ($1, $0) }, uniquingKeysWith: { first, _ in first })
         return entries.sorted { order[$0.id, default: 0] < order[$1.id, default: 0] }
     }
 }
@@ -95,8 +100,14 @@ public extension LibraryRepository {
             // sorts past everything under `base + "/"`. Putting the `0` after the
             // slash instead — which is what this did first — excluded every child
             // whose name begins with a letter, which is all of them.
+            //
+            // Not the stand-ins. A file opened from Finder or On This Computer has a second row, with
+            // the same path and an id the server never heard of. It was taken for the file itself:
+            // Move and Delete were refused, and it stayed here after the file had left (2026-12-30).
+            let standIns = LocalLibrary.isLocal(itemId: parentId)
             let request = ItemRecord
                 .filter(Column("path") >= prefix && Column("path") < base + "0")
+                .filter(standIns || Column("serverId") != LocalLibrary.serverId)
                 .including(optional: ItemRecord.userDataAssociation)
             let below = try LibraryEntry.fetchAll(db, request)
 
@@ -192,7 +203,14 @@ public extension LibraryRepository {
                      ))
                     """, arguments: [libraryId, libraryId])
                 .including(optional: ItemRecord.userDataAssociation)
-            return try LibraryEntry.fetchAll(db, request)
+            let top = try LibraryEntry.fetchAll(db, request)
+            guard let own = LibraryTop.ownFolder(among: top.map(\.item)) else { return top }
+            let inside = try LibraryEntry.fetchAll(db, ItemRecord
+                .filter(Column("parentId") == own.id && Column("libraryId") == libraryId)
+                .including(optional: ItemRecord.userDataAssociation))
+            // Empty inside too: then it is an ordinary folder, or one not read yet.
+            guard !inside.isEmpty || top.count > 1 else { return top }
+            return top.filter { $0.id != own.id } + inside
         }
         return Self.foldersFirst(entries)
     }

@@ -21,10 +21,10 @@ func TestWatchedPercentMovesTheResumeCutoff(t *testing.T) {
 
 func TestStopPastTheWatchedPointMarksIt(t *testing.T) {
 	s := resumeFixture(t)
-	if !s.FinishIfWatched("half", 92) {
+	if done, _ := s.FinishIfWatched("half", 92); !done {
 		t.Fatal("92 of 100 is past 90%")
 	}
-	if s.FinishIfWatched("unknown", 92) {
+	if done, _ := s.FinishIfWatched("unknown", 92); done {
 		t.Error("no runtime, no percentage")
 	}
 	var played int

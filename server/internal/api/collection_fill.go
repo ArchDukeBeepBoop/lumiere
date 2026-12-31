@@ -16,13 +16,18 @@ import (
 //
 // 41 collections arrived from Jellyfin with a movie-database series id and
 // nothing in them. The series' film list is exactly what they should hold,
-// matched to this library by each film's own movie-database id. Only films
-// that are here are added; nothing is ever removed.
+// matched to this library by each film's own movie-database id. Only films that
+// are here are added. The one thing taken out is a show whose number is one of the
+// films': the movie database numbers the two separately.
 
 // FillFromSeries adds, to every collection with a series id, the films of
 // that series this library has and the collection lacks. Returns how many.
 func (h CollectionSuggestHandler) FillFromSeries(ctx context.Context, refresh bool) int {
 	h.identifyEmpty(ctx)
+	rooms, err := h.Store.LibraryRooms()
+	if err != nil {
+		return 0
+	}
 	series := h.lookUp(ctx, h.seriesOfCollections(), refresh)
 	added := 0
 	for _, c := range h.Store.CollectionsWithSeries() {
@@ -30,14 +35,27 @@ func (h CollectionSuggestHandler) FillFromSeries(ctx context.Context, refresh bo
 		if !ok {
 			continue
 		}
-		var ids []string
+		// A film stays in its own room: a private one in the main room's collection is
+		// in its count and its picture, whatever hides the name.
+		private := rooms.In(h.Store.ItemLibrary(c.ID), true)
+		var ids, numbers []string
 		for _, part := range info.Parts {
-			ids = append(ids, h.Store.ItemsWithTmdb(part.ID)...)
+			numbers = append(numbers, part.ID)
+			here, _ := h.Store.FilmsWithTmdb(part.ID)
+			for _, id := range here {
+				if is, known := rooms.Room(h.Store.ItemLibrary(id)); known && is == private {
+					ids = append(ids, id)
+				}
+			}
+		}
+		if gone, err := h.Store.DropShowsNumberedLike(c.ID, numbers); err == nil && gone > 0 {
+			h.Log.Info("collections: shows sharing a film's number taken out", "collection", c.ID, "shows", gone)
+			h.franchisePoster(c.ID)
 		}
 		n, err := h.Store.AddMissingLinks(c.ID, ids)
 		if err == nil && n > 0 {
 			added += n
-			h.Log.Info("collections: filled from film series", "name", c.Name, "added", n)
+			h.Log.Info("collections: filled from film series", "collection", c.ID, "added", n)
 		}
 	}
 	return added
@@ -48,7 +66,10 @@ func (h CollectionSuggestHandler) seriesOfCollections() []store.TmdbGroup {
 	for _, c := range h.Store.CollectionsWithSeries() {
 		groups = append(groups, store.TmdbGroup{TmdbID: c.TmdbID})
 	}
-	g, _ := h.Store.TmdbGroups()
+	g, err := h.Store.TmdbGroups()
+	if err != nil {
+		h.Log.Warn("collections: film series could not be read", "error", err)
+	}
 	return append(groups, g...)
 }
 
@@ -69,6 +90,7 @@ func (h CollectionSuggestHandler) KeepFresh() {
 				h.Log.Info("folders pictured by their first video", "count", pictured)
 			}
 			h.Store.MergeSplitShows(h.Log)
+			h.keepRoomsApart()
 			// Artwork a newer picture replaced, cleared. See media.SweepOrphanArt.
 			media.SweepOrphanArt(h.Store.DB, h.imageDir(), h.Log)
 			n := h.FillFromSeries(ctx, true)
@@ -106,13 +128,16 @@ func (h CollectionSuggestHandler) identifyEmpty(ctx context.Context) {
 			continue
 		}
 		h.Store.SetItemValue(c.ID, "tmdb_collection", id)
-		h.Log.Info("collections: found its film series by name", "name", c.Name, "tmdb", id)
+		h.Log.Info("collections: found its film series by name", "collection", c.ID, "tmdb", id)
 	}
 }
 
 // Fill is POST /Lumiere/Collections/Fill — the overnight pass, now, for the
 // Library Health button beside "Collections with nothing in them".
 func (h CollectionSuggestHandler) Fill(w http.ResponseWriter, r *http.Request) {
+	if _, err := h.Store.LibraryRooms(); unread(w, h.Log, err) {
+		return
+	}
 	ctx, cancel := context.WithTimeout(r.Context(), 3*time.Minute)
 	defer cancel()
 	n := h.FillFromSeries(ctx, false)

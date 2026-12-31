@@ -78,37 +78,21 @@ public final class LibraryDatabase: Sendable {
 
     // MARK: - Maintenance
 
+    /// Every table, since each holds something of the account: hidden collections go by
+    /// name, item ids are used again by another server, and progress still waiting would
+    /// be sent as the next account's. A test fails for a table missing here.
+    static let accountTables = [
+        "item", "userData", "library", "syncState", "itemDetail", "itemVersion",
+        "hiddenShelfItem", "hiddenCollection", "trackPreference", "subtitleOffset", "introSkip",
+        "collectionShelfLabel", "collectionRank", "download",
+        "playbackOutbox", "writeOutbox", "fact", "factVersion", "standing",
+    ]
+
     /// Drops every cached row. Used on sign-out and when switching servers —
     /// stale items from another account must never leak into a new session.
     public func reset() async throws {
         try await writer.write { db in
-            try db.execute(sql: "DELETE FROM item")
-            try db.execute(sql: "DELETE FROM userData")
-            try db.execute(sql: "DELETE FROM library")
-            try db.execute(sql: "DELETE FROM syncState")
-            try db.execute(sql: "DELETE FROM itemDetail")
-            // Item-keyed state derived from an account, and just as wrong to carry
-            // into the next one. Every row here is scoped to items that were just
-            // deleted, so leaving them behind is not "preserving preferences" —
-            // it is orphaned rows waiting for an id collision.
-            try db.execute(sql: "DELETE FROM hiddenShelfItem")
-            try db.execute(sql: "DELETE FROM trackPreference")
-            try db.execute(sql: "DELETE FROM collectionShelfLabel")
-            try db.execute(sql: "DELETE FROM collectionRank")
-            // Added by later migrations and missed here until an audit found them.
-            //
-            // `hiddenCollection` is the one that actually bit: it matches BoxSets by
-            // *name* rather than by id, deliberately, because the scraper rebuilds a
-            // collection under a new id — so a collection hidden on one account stays
-            // hidden on the next, with nothing in the UI to explain why a differently
-            // owned "Alien Collection" is invisible.
-            //
-            // `download` rows would otherwise survive pointing at items that no
-            // longer exist, and `subtitleOffset` is keyed to item ids that are about
-            // to be reused by a different server.
-            try db.execute(sql: "DELETE FROM hiddenCollection")
-            try db.execute(sql: "DELETE FROM subtitleOffset")
-            try db.execute(sql: "DELETE FROM download")
+            for table in Self.accountTables { try db.execute(sql: "DELETE FROM \(table)") }
         }
     }
 

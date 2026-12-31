@@ -165,14 +165,20 @@ type QueueByShow struct {
 	Waiting, Done, Failed int
 }
 
-// SubtitleQueueByShow is the queue grouped by show, busiest first.
-func (s *Store) SubtitleQueueByShow() ([]QueueByShow, error) {
+// SubtitleQueueByShow is one room's queue grouped by show, busiest first.
+func (s *Store) SubtitleQueueByShow(private bool) ([]QueueByShow, error) {
+	rooms, err := s.LibraryRooms()
+	if err != nil {
+		return nil, err
+	}
+	room, args := rooms.Clause("i.library_id", private)
 	rows, err := s.DB.Query(`
 		SELECT COALESCE(i.series_name, i.name),
 		       COALESCE(SUM(q.state = 'waiting'), 0), COALESCE(SUM(q.state = 'done'), 0),
 		       COALESCE(SUM(q.state = 'failed'), 0)
 		FROM subtitle_queue q JOIN item i ON i.id = q.item_id
-		GROUP BY 1 ORDER BY 2 DESC, 1`)
+		WHERE `+room+`
+		GROUP BY 1 ORDER BY 2 DESC, 1`, args...)
 	if err != nil {
 		return nil, err
 	}

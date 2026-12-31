@@ -8,10 +8,13 @@ import Foundation
 /// has fallen behind — the 48 hours of the plan, two missed nights.
 public struct BackupHealth: Equatable, Sendable {
     public let text: String
+    /// The same in two or three words, for a row with no room for more.
+    public let brief: String
     public let warning: Bool
 
-    public init(text: String, warning: Bool) {
+    public init(text: String, brief: String, warning: Bool) {
         self.text = text
+        self.brief = brief
         self.warning = warning
     }
 
@@ -24,15 +27,18 @@ public struct BackupHealth: Equatable, Sendable {
     public static func summarize(newest: Date?, mirror: (name: String, newest: Date?, attached: Bool)?,
                                  now: Date) -> BackupHealth {
         var parts: [String] = []
+        var brief = "None yet"
         var warning = false
         if let newest {
             let stale = now.timeIntervalSince(newest) > staleAfter
             warning = warning || stale
+            brief = relative(newest, now)
             parts.append((stale ? "Last backed up " : "Backed up ") + relative(newest, now))
         } else {
             parts.append("No backup yet")
             warning = true
         }
+        let firstIsLate = warning
         if let mirror {
             if let copy = mirror.newest, now.timeIntervalSince(copy) <= staleAfter {
                 parts.append("second copy on \(mirror.name)")
@@ -48,7 +54,7 @@ public struct BackupHealth: Equatable, Sendable {
         } else {
             parts.append("no second copy")
         }
-        return BackupHealth(text: parts.joined(separator: " · "), warning: warning)
+        return BackupHealth(text: parts.joined(separator: " · "), brief: warning && !firstIsLate ? "Second copy late" : brief, warning: warning)
     }
 
     private static func relative(_ date: Date, _ now: Date) -> String {

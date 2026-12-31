@@ -56,7 +56,10 @@ public extension LibraryRepository {
     /// unhiding alone would put every one of them straight back on the shelves it
     /// was hidden from, which is the opposite of the intent.
     func clearWatchHistoryForHiddenItems() async throws {
-        let ids = try await hiddenShelfIds()
+        var ids = try await hiddenShelfIds()
+        // The other room's stay: they were not in the list this was pressed under.
+        let entries = try await shelfEntries(ids)
+        ids.subtract(Set(entries.map(\.id)).subtracting(await visible(entries).map(\.id)))
         // One the server refused stays hidden, or it would be back on the shelf.
         for id in ids { await clearWatchHistory(itemId: id) }
     }
@@ -68,7 +71,10 @@ public extension LibraryRepository {
     }
 
     func hiddenShelfEntries() async throws -> [LibraryEntry] {
-        let ids = try await hiddenShelfIds()
+        await visible(try await shelfEntries(hiddenShelfIds()))
+    }
+
+    private func shelfEntries(_ ids: Set<String>) async throws -> [LibraryEntry] {
         guard !ids.isEmpty else { return [] }
         return try await database.writer.read { db in
             let request = ItemRecord

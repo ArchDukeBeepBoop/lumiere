@@ -44,7 +44,7 @@ func registerCinemaThemeTests(_ t: TestRunner) {
             t.expect(colour.contains("CinemaTheme.dark(dark)"))
         }
         t.test("navy stays a choice, in Settings and the View menu") {
-            t.expect(source("Sources/Lumiere/Design/LiquidGlass.swift").contains("CinemaTheme.navy"))
+            t.expect(SettingsBook.setting(PaperTheme.storageKey)?.describe(.text(CinemaTheme.navy)) == "Navy")
             t.expect(source("Sources/Lumiere/Menu/LibraryCommands.swift").contains("CinemaTheme.navy"))
         }
         t.test("Black's greys are the cinema's, and its page still black") {

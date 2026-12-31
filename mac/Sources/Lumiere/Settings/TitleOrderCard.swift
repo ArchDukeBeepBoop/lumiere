@@ -1,7 +1,7 @@
 import SwiftUI
 import LumiereKit
 
-/// Settings › Look › Title Order: which name each library's titles go by,
+/// Settings › Library › Title Order: which name each library's titles go by,
 /// and which sits under it on a title's page.
 struct TitleOrderCard: View {
     let libraries: [LibraryRecord]

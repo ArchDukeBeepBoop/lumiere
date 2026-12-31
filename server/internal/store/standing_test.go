@@ -57,11 +57,11 @@ func TestSeasonsShowsAndCollectionsAreRatedFromWhatTheyHold(t *testing.T) {
 	}
 	// Settled is settled: a second pass writes nothing, or every daily pass
 	// would send every client the whole library again.
-	before := s.LatestChange()
+	before, _ := s.LatestChange()
 	if err := s.SettleRatings(); err != nil {
 		t.Fatal(err)
 	}
-	if s.LatestChange() != before {
+	if now, _ := s.LatestChange(); now != before {
 		t.Error("a second pass changed rows that were already right")
 	}
 }

@@ -13,14 +13,14 @@ import (
 	"lumiere-server/internal/store"
 )
 
-// commit is stamped by LumiereControl's bundle script; "dev" from go run.
+// commit is stamped by Lumiere's bundle script; "dev" from go run.
 var commit = "dev"
 
-// outliveTheController keeps the server serving when LumiereControl, whose
+// outliveTheController keeps the server serving when Lumiere, whose
 // pipe is this process's stdout and stderr, goes away. Go exits on SIGPIPE from
 // a write to fd 1 or 2 unless the signal is handled; ignored, the write just
 // fails and logfile.Tee carries on with the file. The television does not care
-// whether a menu bar app is alive, and the next LumiereControl adopts this
+// whether a menu bar app is alive, and the next Lumiere adopts this
 // process rather than starting a second.
 func outliveTheController() { signal.Ignore(syscall.SIGPIPE) }
 
@@ -59,6 +59,7 @@ func openLibrary(cfg *config.Config, log *slog.Logger) *store.Store {
 		}
 	}
 	os.Remove(cfg.Refusal) // a library opened: nothing is refused now
+	background.KeepNow(cfg.NowFile, cfg.PauseFile)
 	db.KeepBackedUp(places, log)
 	useCacheFolder(db, cfg, log)
 	return db
@@ -100,4 +101,22 @@ func refuse(cfg *config.Config, log *slog.Logger, why error, db *store.Store) {
 		db.Close()
 	}
 	os.Exit(0)
+}
+
+// settleCollections sees to the collections before anything else can go wrong.
+func settleCollections(db *store.Store, cfg config.Config, log *slog.Logger) {
+	// Collections and Playlists exist, and every collection is in one. See
+	// store.EnsureContainerLibraries.
+	if homed, err := db.EnsureContainerLibraries(); err != nil {
+		log.Error("could not ensure the Collections and Playlists libraries", "error", err)
+	} else if homed > 0 {
+		log.Info("collections filed into their library", "count", homed)
+	}
+	// Today's list of collections beside the backups, before anything else
+	// can go wrong. See store.WriteCollectionsExport.
+	if path, err := db.WriteCollectionsExport(cfg.BackupDir); err != nil {
+		log.Warn("collections list not written", "error", err)
+	} else {
+		log.Info("collections list written", "path", path)
+	}
 }

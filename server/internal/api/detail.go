@@ -1,12 +1,10 @@
 package api
 
 import (
-	"errors"
 	"net/http"
 	"strings"
 
 	"lumiere-server/internal/jellyfin"
-	"lumiere-server/internal/scanner"
 	"lumiere-server/internal/store"
 )
 
@@ -25,10 +23,10 @@ func (h ItemsHandler) ItemDetail(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	item, err := h.Store.ItemByID(id)
+	if unread(w, h.Log, err) {
+		return
+	}
 	if err != nil {
-		if !errors.Is(err, store.ErrNoItem) {
-			h.Log.Error("detail lookup failed", "error", err, "item", id)
-		}
 		http.NotFound(w, r)
 		return
 	}
@@ -85,22 +83,7 @@ func (h ItemsHandler) detail(item store.Item) (jellyfin.BaseItem, error) {
 	if err != nil {
 		return b, err
 	}
-	// Never read: read it now, a tenth of a second, so the player has tracks
-	// to name and a TV has formats to check before it tries.
-	if len(streams) == 0 {
-		if tool := scanner.FindFFprobe(); tool != "" {
-			if rows, err := scanner.ProbeStreams(tool, item.Path); err == nil && len(rows) > 0 {
-				h.Store.WriteStreams(item.ID, rows)
-				streams, _ = h.Store.Streams(item.ID)
-			}
-		}
-	}
-	// Subtitle files beside the video, found as it is opened: an MP4 with an
-	// .srt in its folder gets that subtitle offered like any other.
-	if h.Store.LinkSidecarSubtitles(item.ID, item.Path, streams) {
-		streams, _ = h.Store.Streams(item.ID)
-	}
-	source := mediaSource(item, streams)
+	source := mediaSource(item, h.fromDisk(item, streams))
 	b.MediaSources = []jellyfin.MediaSource{source}
 	b.MediaStreams = source.MediaStreams
 	return b, nil

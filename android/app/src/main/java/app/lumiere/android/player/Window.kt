@@ -9,11 +9,10 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 
-/** A phone turned to landscape and awake, its bars out of the way, while a film is up. */
+/** A phone turned to landscape and awake, its bars out of the way, for as long as films are up: not each film's own, or the screen turns between two episodes. */
 @Composable
-internal fun ImmersiveLandscape(enabled: Boolean) {
+internal fun ImmersiveLandscape() {
     val activity = LocalActivity.current ?: return
-    if (!enabled) return
     DisposableEffect(Unit) {
         val previous = activity.requestedOrientation
         val bars = WindowCompat.getInsetsController(activity.window, activity.window.decorView)

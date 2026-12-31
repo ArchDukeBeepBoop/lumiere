@@ -12,9 +12,9 @@ func registerRoomExposureTests(_ t: TestRunner) {
     }
     t.suite("Nothing of the room outside the window") { t in
         t.test("regression: an opened file reaches macOS's Recent Items only outside the room, and only when remembered") {
-            t.expect(RoomExposure.recordsRecentFile(remembers: true, inRoom: false))
-            t.expect(!RoomExposure.recordsRecentFile(remembers: true, inRoom: true), "the room's files in the Dock's Recent Items")
-            t.expect(!RoomExposure.recordsRecentFile(remembers: false, inRoom: false),
+            t.expect(RoomExposure.recordsRecentFile(remembers: true, inRoom: false, mayName: true))
+            t.expect(!RoomExposure.recordsRecentFile(remembers: true, inRoom: true, mayName: true), "the room's files in the Dock's Recent Items")
+            t.expect(!RoomExposure.recordsRecentFile(remembers: false, inRoom: false, mayName: true),
                      "Remember Recent Files off still filled macOS's list")
             let open = source("Sources/Lumiere/AppModel+Open.swift")
             guard let rule = open.range(of: "RoomExposure.recordsRecentFile("),

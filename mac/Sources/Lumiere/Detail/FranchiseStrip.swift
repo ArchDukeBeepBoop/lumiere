@@ -16,6 +16,13 @@ struct FranchiseStrip: View {
     let franchise: LibraryRepository.Franchise
     let serverURL: URL
     let pipeline: ImagePipeline
+    @State private var showsAll = false
+
+    /// A long one opens on the parts around this title: forty-five rows put Related out of sight.
+    private var shown: [LibraryRepository.FranchisePart] {
+        let parts = franchise.parts
+        return showsAll ? parts : Array(parts[FranchiseOrdering.shown(of: parts.count, around: parts.firstIndex(where: \.isCurrent))])
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.Space.md) {
@@ -29,12 +36,19 @@ struct FranchiseStrip: View {
             }
 
             VStack(spacing: 0) {
-                ForEach(Array(franchise.parts.enumerated()), id: \.element.id) { index, part in
+                ForEach(shown) { part in
                     row(part)
-                    if index < franchise.parts.count - 1 {
+                    if part.id != shown.last?.id {
                         Divider().padding(.leading, 30)
                     }
                 }
+            }
+
+            if showsAll || shown.count < franchise.parts.count {
+                Button(showsAll ? "Show fewer" : "Show all \(franchise.parts.count)") { showsAll.toggle() }
+                    .buttonStyle(.plain)
+                    .font(Theme.Font.caption)
+                    .foregroundStyle(Theme.Palette.accent)
             }
         }
         .detailMargin()

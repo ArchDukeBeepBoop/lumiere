@@ -101,7 +101,7 @@ private fun KeepsRemote(state: AppState, places: Places, name: String, onTabs: (
     val focus = LocalFocusManager.current
     // What opens over the page holds the remote itself, and may be without it for a moment as what it lists changes.
     val covered = state.quickToggles || state.tvMenuOpen || state.confirmExit || state.question != null ||
-        state.actionsFor != null || state.pinFor != null || state.choosingPin
+        state.actionsFor != null || state.filtering != null || state.pinFor != null || state.choosingPin
     SideEffect { if (covered) OnPage.covered = true }
     LaunchedEffect(covered) { if (!covered) OnPage.back() }
     LaunchedEffect(state.hasRemote, name, covered) {

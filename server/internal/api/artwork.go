@@ -5,13 +5,14 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
-	"io"
+	"errors"
 	"log/slog"
 	"net/http"
 	"os"
 	"strings"
 
 	"lumiere-server/internal/metadata"
+	"lumiere-server/internal/safefs"
 	"lumiere-server/internal/store"
 )
 
@@ -36,7 +37,7 @@ type ArtworkHandler struct {
 // What a provider has for this title. Empty rather than an error where the item
 // was never matched or no key is set: the sheet then says it found nothing,
 // which is true, instead of showing a failure for a library that simply has no
-// provider behind it.
+// provider behind it. A provider that did not answer is an error.
 func (h ArtworkHandler) Remote(w http.ResponseWriter, r *http.Request) {
 	itemID := store.NormalizeID(r.PathValue("id"))
 	wanted := caseInsensitive(r.URL.Query())("type")
@@ -52,12 +53,18 @@ func (h ArtworkHandler) Remote(w http.ResponseWriter, r *http.Request) {
 	}
 
 	tmdbID, err := h.Store.ProviderID(itemID, "Tmdb")
-	if err != nil || tmdbID == "" {
+	if unread(w, h.Log, err) {
+		return
+	}
+	if tmdbID == "" {
 		writeJSON(w, http.StatusOK, empty)
 		return
 	}
 
 	item, err := h.Store.ItemByID(itemID)
+	if unread(w, h.Log, err) {
+		return
+	}
 	if err != nil {
 		writeJSON(w, http.StatusOK, empty)
 		return
@@ -70,7 +77,7 @@ func (h ArtworkHandler) Remote(w http.ResponseWriter, r *http.Request) {
 	images, err := metadata.NewTMDB(token).Images(r.Context(), kind, tmdbID)
 	if err != nil {
 		h.Log.Info("artwork: provider lookup failed", "item", itemID, "error", err)
-		writeJSON(w, http.StatusOK, empty)
+		writeJSON(w, http.StatusBadGateway, errorBody{"the movie database did not answer"})
 		return
 	}
 
@@ -143,7 +150,11 @@ func (h ArtworkHandler) Upload(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	encoded, err := io.ReadAll(io.LimitReader(r.Body, 32<<20))
+	encoded, err := readWhole(r.Body, mostPicture*4/3+4)
+	if errors.Is(err, errTooLarge) {
+		writeJSON(w, http.StatusRequestEntityTooLarge, errorBody{err.Error()})
+		return
+	}
 	if err != nil {
 		writeJSON(w, http.StatusBadRequest, errorBody{"unreadable body"})
 		return
@@ -155,11 +166,15 @@ func (h ArtworkHandler) Upload(w http.ResponseWriter, r *http.Request) {
 		body = encoded
 	}
 
-	// From the bytes, not the header. A poster saved from a browser is a
+	// By its bytes, not the header. A poster saved from a browser is a
 	// WebP more often than not, whatever its name says, and the file was
 	// being written as .jpg with WebP inside.
-	extension := sniffExtension(body, r.Header.Get("Content-Type"))
-	if err := h.store(itemID, kind, body, extension); err != nil {
+	picture, err := metadata.PictureOf(body)
+	if err != nil {
+		writeJSON(w, http.StatusUnsupportedMediaType, errorBody{"that file is not a JPEG, PNG or WebP picture"})
+		return
+	}
+	if err := h.store(itemID, kind, picture); err != nil {
 		h.Log.Error("artwork: upload failed", "item", itemID, "error", err)
 		writeJSON(w, http.StatusInternalServerError, errorBody{"could not store the image"})
 		return
@@ -193,49 +208,31 @@ func (h ArtworkHandler) Delete(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Only files this server wrote. Jellyfin's metadata tree is not ours to
-	// delete from — the row is what this server controls, and removing the
-	// source file would damage a library Jellyfin still manages.
-	if path != "" && strings.HasPrefix(path, h.ImageDir) {
-		_ = os.Remove(path)
-	}
+	h.removeUnshown(path)
 	// Kept removed: no automatic pass puts this kind back. See the
 	// image_keep_removed trigger.
 	h.Store.DB.Exec(`INSERT OR IGNORE INTO item_value (item_id, kind, value) VALUES (?, 'art:removed', ?)`, itemID, kind)
 	w.WriteHeader(http.StatusNoContent)
 }
 
-func (h ArtworkHandler) fetch(ctx context.Context, itemID, kind, raw string) error {
-	u, err := allowedArtworkURL(raw)
-	if err != nil {
-		return err
+// removeUnshown deletes a picture's file: only one this server wrote, and only when
+// nothing else shows it, as a season does that borrows its first episode's.
+func (h ArtworkHandler) removeUnshown(path string) {
+	if path == "" || !safefs.Inside(h.ImageDir, path) {
+		return
 	}
-	request, err := http.NewRequestWithContext(ctx, http.MethodGet, u.String(), nil)
-	if err != nil {
-		return err
+	var shown int
+	if err := h.Store.DB.QueryRow(`SELECT count(*) FROM image WHERE path = ?`, path).Scan(&shown); err == nil && shown == 0 {
+		os.Remove(path)
 	}
+}
 
-	client := &http.Client{
-		CheckRedirect: func(r *http.Request, via []*http.Request) error {
-			if !artworkHosts[strings.ToLower(r.URL.Hostname())] {
-				return errUnknownArtworkHost
-			}
-			return nil
-		},
-	}
-	response, err := client.Do(request)
+func (h ArtworkHandler) fetch(ctx context.Context, itemID, kind, raw string) error {
+	picture, err := fetchPicture(ctx, raw)
 	if err != nil {
 		return err
 	}
-	defer response.Body.Close()
-	if response.StatusCode != http.StatusOK {
-		return errPosterUnavailable
-	}
-	body, err := io.ReadAll(io.LimitReader(response.Body, 24<<20))
-	if err != nil {
-		return err
-	}
-	return h.store(itemID, kind, body, extensionFor(response.Header.Get("Content-Type")))
+	return h.store(itemID, kind, picture)
 }
 
 // imageKind accepts the types this server stores, and nothing else: the kind
@@ -259,21 +256,4 @@ func imageKind(raw string) string {
 func contentTag(body []byte) string {
 	sum := sha256.Sum256(body)
 	return hex.EncodeToString(sum[:16])
-}
-
-// sniffExtension names the file by what it actually holds.
-func sniffExtension(body []byte, contentType string) string {
-	switch {
-	case len(body) >= 12 && string(body[:4]) == "RIFF" && string(body[8:12]) == "WEBP":
-		return ".webp"
-	case len(body) >= 8 && string(body[:8]) == "\x89PNG\r\n\x1a\n":
-		return ".png"
-	case len(body) >= 3 && body[0] == 0xFF && body[1] == 0xD8 && body[2] == 0xFF:
-		return ".jpg"
-	case strings.Contains(contentType, "png"):
-		return ".png"
-	case strings.Contains(contentType, "webp"):
-		return ".webp"
-	}
-	return ".jpg"
 }

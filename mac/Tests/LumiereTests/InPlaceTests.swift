@@ -118,6 +118,14 @@ func registerRoomScopeTests(_ t: TestRunner) {
                      "the room must be known before the remembered list is read")
             let view = source("Sources/Lumiere/Home/HomeView.swift")
             t.expect(view.contains("HomeModel(repository: repository, inRoom: inRoom)"))
+            // regression: the private libraries' cards and genres stayed on the regular
+            // Home until its own were read (2026-12-27).
+            let cleared = source("Sources/Lumiere/Home/HomeModel+Patch.swift").components(separatedBy: "func clearForRoomChange").last ?? ""
+            for line in source("Sources/Lumiere/Home/HomeModel.swift").components(separatedBy: "\n") {
+                guard line.range(of: #"^    var \w+: \[.*(LibraryEntry|CardItem)"#, options: .regularExpression) != nil,
+                      let name = line.split(separator: " ").dropFirst().first?.dropLast() else { continue }
+                t.expect(cleared.contains("\(name) = []"), "\(name) is kept from the other room")
+            }
             t.expect(view.contains("if model.inRoom != inRoom { model.clearForRoomChange(inRoom: inRoom) }"),
                      "a kept model that missed the switch")
         }

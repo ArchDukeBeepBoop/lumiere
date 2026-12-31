@@ -52,6 +52,9 @@ func MusicCovers(db *sql.DB, ffmpeg, imageDir string, limit int, log *slog.Logge
 		}
 		albums = append(albums, a)
 	}
+	if err := rows.Err(); err != nil {
+		return 0, err
+	}
 	rows.Close()
 
 	made := 0
@@ -63,9 +66,12 @@ func MusicCovers(db *sql.DB, ffmpeg, imageDir string, limit int, log *slog.Logge
 		picture := CoverInFolder(folder)
 		if picture == "" && a.track != "" && ffmpeg != "" {
 			out := filepath.Join(imageDir, "covers", a.id+".jpg")
-			if err := extractEmbeddedCover(ffmpeg, a.track, out); err == nil {
+			if err := extractCover(ffmpeg, a.track, out); err == nil {
 				picture = out
 			}
+		}
+		if picture == "" && !readable(folder, a.track) {
+			continue // not looked at is not "none"
 		}
 		if picture == "" {
 			db.Exec(`INSERT INTO item_value (item_id, kind, value) VALUES (?, 'cover:none', ?)

@@ -2,10 +2,6 @@ package api
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
-	"os"
-	"path/filepath"
 	"sort"
 	"strconv"
 	"strings"
@@ -13,7 +9,6 @@ import (
 	"time"
 
 	"lumiere-server/internal/anilist"
-	"lumiere-server/internal/mosaic"
 	"lumiere-server/internal/store"
 	"lumiere-server/internal/wikidata"
 )
@@ -42,18 +37,34 @@ func (h CollectionSuggestHandler) AniListFranchises(ctx context.Context, lookups
 	}
 	defer anilistRunning.Unlock()
 	client := anilist.NewClient()
-	folders, _ := h.Store.AniListLibraries(h.privateViews())
+	folders, _, err := h.Store.AniListLibraries()
+	if err != nil {
+		h.Log.Warn("anilist: which libraries to look up could not be read", "error", err)
+		return 0, 0
+	}
 	if n := h.Store.AniListRecheck(folders); n > 0 {
 		h.Log.Info("anilist: titles not found put back to look up again", "count", n)
 	}
 	h.matchAniList(ctx, client, folders, lookups)
 
-	matched := h.Store.AniListMatched()
+	// Unreadable is not "no titles": the franchises would be emptied.
+	matched, err := h.Store.AniListMatchedIn(folders)
+	if err != nil {
+		h.Log.Warn("anilist: matched titles could not be read", "error", err)
+		return 0, 0
+	}
 	nodes := h.walkAniList(ctx, client, matched)
 	h.refreshPopularity(ctx, client, matched, time.Now())
 	h.refreshArt(ctx, client, nodes, matched)
-	rooms := h.Store.LibraryRooms(h.privateViews())
-	naming := h.Store.FranchiseNaming()
+	naming, err := h.Store.FranchiseNaming()
+	if err != nil {
+		return 0, 0 // the names they have stay
+	}
+	// Read after all that asking: a library can have been made private meanwhile.
+	rooms, err := h.Store.LibraryRooms()
+	if err != nil {
+		return 0, 0
+	}
 	for _, component := range anilist.Components(nodes) {
 		members := map[string]bool{}
 		for _, id := range component {
@@ -79,10 +90,11 @@ func (h CollectionSuggestHandler) AniListFranchises(ctx context.Context, lookups
 		byRoom := map[bool][]string{}
 		for m := range members {
 			lib := h.Store.ItemLibrary(m)
-			if rooms.Excluded[lib] {
+			private, known := rooms.Room(lib)
+			if !known || rooms.Excluded[lib] {
 				continue
 			}
-			byRoom[rooms.Private[lib]] = append(byRoom[rooms.Private[lib]], m)
+			byRoom[private] = append(byRoom[private], m)
 		}
 		for private, list := range byRoom {
 			sort.SliceStable(list, func(i, j int) bool { return rank[list[i]] < rank[list[j]] })
@@ -94,7 +106,7 @@ func (h CollectionSuggestHandler) AniListFranchises(ctx context.Context, lookups
 	if made+changed > 0 {
 		h.Log.Info("collections: anime franchises", "made", made, "changed", changed)
 	}
-	if m, c := h.womenCreators(ctx, client, wikidata.NewClient()); m+c > 0 {
+	if m, c := h.womenCreators(ctx, client, wikidata.NewClient(), rooms, matched); m+c > 0 {
 		h.Log.Info("collections: anime by women creators", "made", m, "changed", c)
 		made, changed = made+m, changed+c
 	}
@@ -216,20 +228,27 @@ func (h CollectionSuggestHandler) keepFranchise(ctx context.Context, name, key s
 		room = "room"
 	}
 	marker := key + ":" + room
-	existing := h.Store.CollectionWithValue("anilist:franchise", marker)
-	if existing == "" && h.Store.CoveredByCollection(name, members) {
+	existing, err := h.Store.CollectionWithValue("anilist:franchise", marker)
+	if err != nil {
+		return 0, 0
+	}
+	if existing == "" && h.Store.CoveredByCollection(name, members, private) {
 		return 0, 0
 	}
 	if existing != "" {
 		// Renamed as the naming improves, unless someone named it by hand.
-		if h.Store.ItemValue(existing, "lock:name") == "" {
+		if !h.Store.IsLocked(existing, "name") {
 			h.Store.DB.Exec(`UPDATE item SET name = ?, sort_name = ? WHERE id = ? AND name <> ?`, name, name, existing, name)
 		}
-		a, r := h.Store.SyncLinks(existing, members)
-		h.Store.SetLinkOrder(existing, members)
+		a, r, err := h.Store.SyncLinks(existing, members)
+		if err != nil {
+			return 0, 0
+		}
+		h.Store.OrderLinks(existing, members)
 		dressed := h.franchiseArt(ctx, existing, art)
 		// Back to the mosaic when AniList's art was turned off.
-		undressed := !dressed && strings.HasPrefix(h.Store.ImageTags(existing)["Primary"], "anilist")
+		tags, _ := h.Store.ImageTags(existing)
+		undressed := !dressed && strings.HasPrefix(tags["Primary"], "anilist")
 		if (a+r > 0 && !dressed) || undressed {
 			h.franchisePoster(existing)
 		}
@@ -247,25 +266,9 @@ func (h CollectionSuggestHandler) keepFranchise(ctx context.Context, name, key s
 		return 0, 0
 	}
 	h.Store.SetItemValue(id, "anilist:franchise", marker)
-	h.Store.SetLinkOrder(id, members)
+	h.Store.OrderLinks(id, members)
 	if !h.franchiseArt(ctx, id, art) {
 		h.franchisePoster(id)
 	}
 	return 1, 0
-}
-
-// franchisePoster is the four-poster mosaic every made collection gets.
-func (h CollectionSuggestHandler) franchisePoster(id string) {
-	ours, posters := h.Store.CollectionPosters(id)
-	if !ours || len(posters) == 0 {
-		return
-	}
-	sum := sha256.Sum256([]byte(strings.Join(posters, "\n")))
-	dir := h.imageDir()
-	os.MkdirAll(dir, 0o755)
-	out := filepath.Join(dir, id+"-mosaic.jpg")
-	if mosaic.Compose(posters, out) == nil {
-		h.Store.SetImage(id, "Primary", out, "mosaic"+hex.EncodeToString(sum[:6]), 0)
-		h.Store.SetItemValue(id, "art:mosaic", "1")
-	}
 }

@@ -24,7 +24,7 @@ public extension LibraryRepository {
         guard let token = MetadataCredentials.key(for: .tmdb) else {
             return EpisodeImageResult(
                 fetched: 0, considered: 0,
-                blocked: "No TMDB key. Add one in Settings › Metadata Providers."
+                blocked: "No TMDB key. Add one in Settings › Server › Metadata Providers."
             )
         }
 

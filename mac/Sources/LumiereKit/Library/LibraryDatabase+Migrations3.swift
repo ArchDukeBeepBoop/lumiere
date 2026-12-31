@@ -161,7 +161,7 @@ extension LibraryDatabase {
             // hanging off it as extra MediaSources, so a folder listing built from
             // items showed one tile where the user had put ten files. Measured on
             // `3D`: each `Clips/Compilations/…` folder returned exactly one item,
-            // while `Clips/Lantern Road` returned seven — Lantern Road's filenames were
+            // while `Clips/Stone Harbor` returned seven — Stone Harbor's filenames were
             // different enough that the server did not merge them.
             //
             // Stored rather than fetched on demand so a folder still lists correctly

@@ -1,6 +1,7 @@
 package store
 
 import (
+	"database/sql"
 	"math"
 	"strconv"
 	"strings"
@@ -14,6 +15,11 @@ const LookupAllowedClause = `NOT EXISTS (
 		WHERE m.key = 'metadata_skip_libraries' AND lf.folder_id = item.library_id
 		  AND instr(',' || m.value || ',', ',' || lf.view_id || ',') > 0
 	)`
+
+// LookupAllowed is LookupAllowedClause for a query that calls the table something else.
+func LookupAllowed(alias string) string {
+	return strings.Replace(LookupAllowedClause, "item.library_id", alias+".library_id", 1)
+}
 
 // Standing is how one title is doing, in its source's own figures. They are
 // only ever compared within a source. See Facts.
@@ -82,11 +88,14 @@ func (s *Store) SaveStanding(v Standing, at time.Time) error {
 	if v.Source == "tmdb" {
 		var month, year float64
 		err := s.DB.QueryRow(`SELECT month, year FROM standing WHERE item_id = ? AND source = 'tmdb'`, v.Item).Scan(&month, &year)
-		if err == nil {
+		switch err {
+		case nil:
 			v.Month = month + (v.Trending-month)/30
 			v.Year = year + (v.Trending-year)/365
-		} else {
+		case sql.ErrNoRows:
 			v.Month, v.Year = v.Trending, v.Trending
+		default:
+			return err // the averages so far stay
 		}
 	}
 	if _, err := s.DB.Exec(`

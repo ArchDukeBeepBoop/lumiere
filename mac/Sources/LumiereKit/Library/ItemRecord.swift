@@ -83,6 +83,7 @@ public struct ItemRecord: Codable, Sendable, Identifiable, Hashable,
     public var countries: String?  // Newline-joined codes, for the country filter.
     public var romajiTitle: String?  // From AniList via Lumiere Server; see `LibraryTitleOrder`.
     public var posterSource: String?  // Where the poster came from; see `PosterSource`.
+    public var missing: String?  // What the file lacks; see `IncompleteVideo`.
 
     public var isFolder: Bool
     public var collectionType: String?
@@ -120,6 +121,7 @@ public struct ItemRecord: Codable, Sendable, Identifiable, Hashable,
         self.countries = (item.productionLocations ?? []).filter { !$0.isEmpty }.joined(separator: "\n").nilIfEmpty
         self.romajiTitle = item.romajiTitle?.nilIfEmpty
         self.posterSource = item.lumierePosterSource?.nilIfEmpty
+        self.missing = item.lumiereMissing?.nilIfEmpty
         self.primaryTag = item.imageTags?["Primary"]
         self.backdropTag = item.backdropImageTags?.first
         self.thumbTag = item.imageTags?["Thumb"]

@@ -3,19 +3,22 @@ import LumiereKit
 
 extension DownloadedView {
 
-    /// How many titles, what they take, and what room is left.
+    /// How long it lasts, what it takes, what room is left, and what to do about it.
     func header(_ groups: DownloadedGroups) -> some View {
-        let count = groups.films.count + groups.shows.reduce(0) { $0 + $1.episodes.count }
-        var parts = ["\(count) title\(count == 1 ? "" : "s")",
-                     ByteCountFormatter.string(fromByteCount: groups.bytesOnDisk, countStyle: .file) + " on this Mac"]
+        var parts = groups.saved.isEmpty ? [] : [groups.about + " on this Mac"]
         if let freeBytes {
             parts.append(ByteCountFormatter.string(fromByteCount: freeBytes, countStyle: .file) + " free")
         }
         return VStack(alignment: .leading, spacing: Theme.Space.xxs) {
-            Text(parts.joined(separator: " · "))
-                .font(Theme.Font.body)
-                .foregroundStyle(Theme.Palette.textSecondary)
-                .monospacedDigit()
+            HStack(spacing: Theme.Space.md) {
+                Text(parts.joined(separator: " · "))
+                    .font(Theme.Font.body)
+                    .foregroundStyle(Theme.Palette.textSecondary)
+                    .monospacedDigit()
+                Spacer(minLength: Theme.Space.md)
+                Button("Pack for a Trip…") { sheet = .trip }
+                Button("Make Room…") { sheet = .room }.disabled(groups.saved.isEmpty)
+            }
             if let freeBytes, freeBytes < DownloadSpace.reserveBytes * 2 {
                 Text("Space is low. Downloads stop before they would leave less than 5 GB free.")
                     .font(Theme.Font.caption)
@@ -84,28 +87,9 @@ extension DownloadedView {
         }
     }
 
-    // MARK: - Ready to watch
-
-    func grid(_ title: String, _ entries: [LibraryEntry]) -> some View {
-        VStack(alignment: .leading, spacing: Theme.Space.sm) {
-            sectionTitle(title)
-            LazyVGrid(columns: columns, alignment: .leading, spacing: Theme.Space.xl) {
-                ForEach(entries) { entry in
-                    NavigationLink(value: DetailRoute.forEntry(entry)) {
-                        // The shared menu (Identify, Edit, Refresh and the rest) with
-                        // Remove Download in it. A menu of its own here had only that.
-                        PosterCard(entry: entry, serverURL: serverURL, pipeline: pipeline,
-                                   metadata: actions(for: entry))
-                    }
-                    .buttonStyle(.plain)
-                }
-            }
-        }
-    }
-
-    private func sectionTitle(_ text: String) -> some View {
+    func sectionTitle(_ text: String) -> some View {
         Text(text)
-            .font(Theme.Font.sectionHeader)
+            .font(Theme.Font.shelfTitle)
             .foregroundStyle(Theme.Palette.textPrimary)
     }
 }

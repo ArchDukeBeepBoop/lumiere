@@ -16,11 +16,17 @@ public extension LibraryRepository {
     /// already had to be fixed for. Watch state is keyed by item id and item ids
     /// are derived from paths, so a file that is still there keeps everything it
     /// had — see `LocalLibrary.id(for:)`.
+    ///
+    /// A folder that could not be read says nothing about its files: a drive that is not
+    /// connected emptied the library. What was under it stays.
     @discardableResult
     func scanLocalFolder(at url: URL) async throws -> LocalScanSummary {
-        let libraryId = LocalLibrary.libraryId(for: url.path)
-        let scanner = LocalLibraryScanner(root: url, libraryId: libraryId)
-        let result = scanner.scan()
+        let (libraryId, result, unread) = await DiskQueue.read {
+            let id = LocalLibrary.libraryId(for: url.path)
+            let result = LocalLibraryScanner(root: url, libraryId: id).scan()
+            return (id, result, result.unreadable.map { LocalLibrary.canonicalPath($0) + "/" })
+        }
+        guard !result.unreadable.contains(url.path) else { throw LocalScanError.unreadable(url.lastPathComponent) }
 
         try await database.writer.write { db in
             try LibraryRecord(
@@ -40,12 +46,10 @@ public extension LibraryRepository {
             let seen = Set(result.records.map(\.id))
             for record in result.records { try record.save(db) }
 
-            let stale = try String.fetchAll(
-                db,
-                sql: "SELECT id FROM item WHERE libraryId = ?",
-                arguments: [libraryId]
-            ).filter { !seen.contains($0) }
-            for id in stale {
+            guard !result.isCutShort else { return }
+            for row in try Row.fetchAll(db, sql: "SELECT id, path FROM item WHERE libraryId = ?", arguments: [libraryId]) {
+                let (id, path): (String, String) = (row["id"], row["path"] ?? "")
+                guard !seen.contains(id), !unread.contains(where: path.hasPrefix) else { continue }
                 try db.execute(sql: "DELETE FROM item WHERE id = ?", arguments: [id])
             }
         }
@@ -83,7 +87,7 @@ public extension LibraryRepository {
             try LibraryRecord
                 .filter(Column("serverId") == LocalLibrary.serverId)
                 // Opened files are bookkeeping, not a folder anyone added.
-                .filter(Column("id") != LocalLibrary.openedLibraryId)
+                .filter(![LocalLibrary.openedLibraryId, LocalLibrary.privateOpenedLibraryId].contains(Column("id")))
                 .order(Column("name"))
                 .fetchAll(db)
         }
@@ -105,13 +109,17 @@ public extension LibraryRepository {
                 arguments: [libraryId]
             )
         }
+        return await DiskQueue.read { Self.root(of: libraryId, above: paths) }
+    }
+
+    /// At most a few steps up: the shortest path in the library is the root or
+    /// sits just inside it.
+    private static func root(of libraryId: String, above paths: [String]) -> String? {
         for path in paths {
-            var url = URL(fileURLWithPath: path)
-            // At most a few steps: the shortest path in the library is the root or
-            // sits just inside it.
+            var folder = path
             for _ in 0..<3 {
-                url = url.deletingLastPathComponent()
-                if LocalLibrary.libraryId(for: url.path) == libraryId { return url.path }
+                folder = (folder as NSString).deletingLastPathComponent
+                if LocalLibrary.libraryId(for: folder) == libraryId { return folder }
             }
         }
         return nil
@@ -128,11 +136,11 @@ public extension LibraryRepository {
     /// one a file abandoned in its credits, or watched to the end, reopened on its
     /// last frame. Local rows only: a server row's runtime is the server's to set.
     func recordLocalRuntime(itemId: String, seconds: Double) async throws {
-        guard LocalLibrary.isLocal(itemId: itemId), seconds > 0, seconds.isFinite else { return }
+        guard LocalLibrary.isLocal(itemId: itemId), seconds > 0, let ticks = Ticks.from(seconds: seconds) else { return }
         try await database.writer.write { db in
             try db.execute(
                 sql: "UPDATE item SET runTimeTicks = ? WHERE id = ?",
-                arguments: [Int64(seconds * 10_000_000), itemId]
+                arguments: [ticks, itemId]
             )
         }
     }
@@ -146,8 +154,17 @@ public extension LibraryRepository {
         }
         // A network stream opened by address: played as it is, nothing to check.
         if let path, path.contains("://"), let url = URL(string: path) { return url }
-        guard let path, FileManager.default.fileExists(atPath: path) else { return nil }
-        return URL(fileURLWithPath: path)
+        guard let path, await DiskQueue.exists(path) else { return nil }
+        return URL(fileURLWithPath: path, isDirectory: false)
+    }
+}
+
+public enum LocalScanError: LocalizedError {
+    case unreadable(String)
+
+    public var errorDescription: String? {
+        guard case .unreadable(let name) = self else { return nil }
+        return "\(name) could not be read, so nothing was changed. Its drive may not be connected."
     }
 }
 

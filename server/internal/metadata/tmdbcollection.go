@@ -7,7 +7,7 @@ import (
 	"strings"
 )
 
-// A film series as the movie database lists it: its name and every film in
+// TMDBCollection is a film series as the movie database lists it: its name and every film in
 // it, so a collection can say which ones this library is missing.
 type TMDBCollection struct {
 	ID           string

@@ -80,6 +80,8 @@ final class HomeModel {
     var wallOffset = 0
     let wallPageSize = 60
     var isLoadingMore = false
+    /// Which read of the wall is the latest. See `loadWall`.
+    var wallPass = 0
 
     /// What the last completed load covered, and when. See
     /// HomeModel+Coalescing.swift.

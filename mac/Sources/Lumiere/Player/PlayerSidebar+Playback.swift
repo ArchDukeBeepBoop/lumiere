@@ -43,6 +43,7 @@ struct PlayerSidebarPlayback: View {
                 Button { Task { await model.stepFrame(-1) } } label: { Label("Back", systemImage: "backward.frame") }
                 Button { Task { await model.stepFrame(1) } } label: { Label("Forward", systemImage: "forward.frame") }
                 Button { Task { await model.saveScreenshot() } } label: { Label("Still", systemImage: "camera") }
+                    .disabled(PlayerModel.capturesAreOff)
             }
             .font(Theme.Font.playerRow.weight(.medium))
             .buttonStyle(PlayerCapsuleButtonStyle(prominent: false))

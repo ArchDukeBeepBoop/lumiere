@@ -106,9 +106,11 @@ public extension JellyfinClient {
         try await sendVoid(path: "Lumiere/Libraries/\(libraryId)/Folders/\(folderId)", method: "DELETE")
     }
 
-    func changePassword(current: String, new: String) async throws {
-        try await sendVoid(path: "Lumiere/Account/Password", method: "POST",
-                           body: try JSONSerialization.data(withJSONObject: ["Current": current, "New": new]))
+    /// Returns how many other devices were signed out, which is none unless asked for.
+    func changePassword(current: String, new: String, signsOutOthers: Bool) async throws -> Int {
+        struct Changed: Decodable, Sendable { let SignedOut: Int }
+        return try await send(Changed.self, path: "Lumiere/Account/Password", method: "POST", body: try JSONSerialization.data(
+            withJSONObject: ["Current": current, "New": new, "SignOutOthers": signsOutOthers] as [String: Any])).SignedOut
     }
 }
 

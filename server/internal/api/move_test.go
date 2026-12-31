@@ -13,6 +13,11 @@ import (
 )
 
 func moveFixture(t *testing.T) (*http.ServeMux, string, func(id, typ, path, lib string, folder bool)) {
+	mux, root, add, _ := moveFixtureStore(t)
+	return mux, root, add
+}
+
+func moveFixtureStore(t *testing.T) (*http.ServeMux, string, func(id, typ, path, lib string, folder bool), *store.Store) {
 	t.Helper()
 	s, err := store.Open(filepath.Join(t.TempDir(), "data"))
 	if err != nil {
@@ -29,7 +34,7 @@ func moveFixture(t *testing.T) (*http.ServeMux, string, func(id, typ, path, lib 
 	h := HealthHandler{Store: s, Log: slog.New(slog.NewTextHandler(os.Stderr, nil))}
 	mux := http.NewServeMux()
 	h.Register(mux)
-	return mux, root, add
+	return mux, root, add, s
 }
 
 func post(mux *http.ServeMux, target, body string) *httptest.ResponseRecorder {
@@ -114,7 +119,45 @@ func TestMoveItemsRefusesAnotherLibraryAndAFolderIntoItself(t *testing.T) {
 	if rec := post(mux, "/Lumiere/Items/Move", `{"Ids":["c1000000000000000000000000000000"],"Folder":"c2000000000000000000000000000000"}`); rec.Code != http.StatusConflict {
 		t.Errorf("moved a folder into itself: %d", rec.Code)
 	}
+	// A folder that no library owns is private, and two such folders are not one library.
+	add("e1", "Video", filepath.Join(root, "Private", "secret.mkv")+"/../loose.mkv", "", false)
+	add("e2", "Folder", filepath.Join(root, "Loose"), "", true)
+	touch(t, filepath.Join(root, "Private", "loose.mkv"))
+	os.MkdirAll(filepath.Join(root, "Loose"), 0o755)
+	if rec := post(mux, "/Lumiere/Items/Move", `{"Ids":["e1000000000000000000000000000000"],"Folder":"e2000000000000000000000000000000"}`); rec.Code != http.StatusConflict {
+		t.Errorf("moved between folders of no known library: %d", rec.Code)
+	}
 	if !exists(filepath.Join(root, "Private", "secret.mkv")) || !exists(filepath.Join(root, "Shows", "Inner")) {
 		t.Error("something moved that was refused")
 	}
+}
+
+// regression: an Undo that could not be done forgot the move, and so did pressing Move with
+// nothing left to move.
+func TestRegressionAMoveCanBeUndoneUntilItIs(t *testing.T) {
+	mux, root, add := moveFixture(t)
+	from, to := filepath.Join(root, "A", "one.mkv"), filepath.Join(root, "B", "one.mkv")
+	touch(t, from)
+	os.MkdirAll(filepath.Dir(to), 0o755)
+	add("f1", "Video", from, "lib", false)
+	add("d1", "Folder", filepath.Dir(to), "lib", true)
+	expect := func(path, body string, want int) {
+		t.Helper()
+		if rec := post(mux, path, body); rec.Code != want {
+			t.Errorf("%s answered %d %s, want %d", path, rec.Code, rec.Body, want)
+		}
+	}
+	expect("/Lumiere/Items/Move", `{"Ids":["f1000000000000000000000000000000"],"Folder":"d1000000000000000000000000000000"}`, 200)
+	expect("/Library/Health/MoveMisfiled", `{"Ids":[]}`, 200)
+	touch(t, from) // another file took its place meanwhile
+	expect("/Library/Health/UndoMove", ``, http.StatusConflict)
+	if !exists(to) {
+		t.Fatal("the moved file is gone")
+	}
+	os.Remove(from)
+	expect("/Library/Health/UndoMove", ``, 200)
+	if !exists(from) || exists(to) {
+		t.Error("it was not put back")
+	}
+	expect("/Library/Health/UndoMove", ``, http.StatusGone)
 }

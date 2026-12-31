@@ -59,13 +59,13 @@ func (s *Store) RehearseWeekly(dir string) (ran bool, problem string) {
 	return true, problem
 }
 
-func (s *Store) restoreIssue() HealthIssue {
+func (s *Store) restoreIssue() (HealthIssue, error) {
 	issue := HealthIssue{Kind: "BackupUnusable", Samples: []HealthSample{}}
-	if problem, _ := s.Meta(metaRestoreFailed); problem != "" {
-		issue.Count = 1
+	problem, err := s.Meta(metaRestoreFailed)
+	if problem != "" {
 		issue.Samples = append(issue.Samples, HealthSample{ID: "backup", Name: problem})
 	}
-	return issue
+	return issue, err
 }
 
 func newestBackup(dir string) string {

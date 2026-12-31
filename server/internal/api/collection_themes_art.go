@@ -7,8 +7,10 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
+	"lumiere-server/internal/safefs"
 	"lumiere-server/internal/store"
 	"lumiere-server/internal/themeart"
 )
@@ -20,7 +22,11 @@ import (
 
 // isTheme writes a refusal and reports true for a theme collection.
 func (h CollectionSuggestHandler) isTheme(w http.ResponseWriter, id string) bool {
-	if h.Store.ItemValue(id, "theme") == "" {
+	theme, err := h.Store.ItemValue(id, "theme")
+	if unread(w, h.Log, err) {
+		return true
+	}
+	if theme == "" {
 		return false
 	}
 	writeJSON(w, http.StatusConflict, errorBody{
@@ -31,7 +37,7 @@ func (h CollectionSuggestHandler) isTheme(w http.ResponseWriter, id string) bool
 // reclaim undoes an identify on a theme collection: the series link, the
 // name and synopsis it brought, and its artwork, which is then made again.
 func (h CollectionSuggestHandler) reclaim(id string, theme store.Theme) {
-	if h.Store.ItemValue(id, "tmdb_collection") == "" {
+	if series, err := h.Store.ItemValue(id, "tmdb_collection"); err != nil || series == "" {
 		return
 	}
 	h.Store.SetItemValue(id, "tmdb_collection", "")
@@ -64,17 +70,23 @@ func (h CollectionSuggestHandler) themeArt(id string, theme store.Theme, members
 	poster := filepath.Join(dir, id+"-poster.jpg")
 	backdrop := filepath.Join(dir, id+"-backdrop.jpg")
 	var current string
-	h.Store.DB.QueryRow(`SELECT path FROM image WHERE item_id = ? AND kind = 'Primary' LIMIT 1`, id).Scan(&current)
-	made := h.Store.ItemValue(id, "art:theme")
-	mosaic := h.Store.ItemValue(id, "art:mosaic") != ""
-	if current != "" && current != poster && !mosaic {
+	err := h.Store.DB.QueryRow(`SELECT path FROM image WHERE item_id = ? AND kind = 'Primary' LIMIT 1`, id).Scan(&current)
+	made, madeErr := h.Store.ItemValue(id, "art:theme")
+	mosaic, mosaicErr := h.Store.ItemValue(id, "art:mosaic")
+	posters, backdrops, artErr := h.Store.ArtSources(members, 4)
+	if (err != nil && !notThere(err)) || madeErr != nil || mosaicErr != nil || artErr != nil {
+		return // not known to be ours to make again
+	}
+	if current != "" && current != poster && mosaic == "" {
 		return // a poster someone picked
 	}
-	posters, backdrops := h.Store.ArtSources(members, 4)
 	sum := sha256.Sum256([]byte(fmt.Sprint(theme.Name, len(members), posters, backdrops)))
 	tag := "theme" + hex.EncodeToString(sum[:6])
-	if made == tag && current == poster {
+	if made == tag && current == poster && !safefs.Gone(poster) {
 		return
+	}
+	if slices.ContainsFunc(append(posters, backdrops...), safefs.Gone) {
+		return // on their way back. See PictureKeeper
 	}
 	os.MkdirAll(dir, 0o755)
 	art := themeart.Art{Key: theme.Slug, Title: theme.Name, Count: len(members), Posters: posters, Backdrops: backdrops}

@@ -59,10 +59,14 @@ func RecheckContainers(db *store.Store, log *slog.Logger) {
 	var files []file
 	for rows.Next() {
 		var f file
-		rows.Scan(&f.id, &f.path, &f.container)
-		files = append(files, f)
+		if rows.Scan(&f.id, &f.path, &f.container) == nil {
+			files = append(files, f)
+		}
 	}
 	rows.Close()
+	if rows.Err() != nil {
+		return // checked once, so not on part of the list
+	}
 	var fixed, unreadable int
 	for _, f := range files {
 		if _, err := os.Stat(f.path); err != nil {

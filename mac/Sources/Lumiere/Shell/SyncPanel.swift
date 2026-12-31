@@ -99,14 +99,14 @@ struct SyncPanel: View {
     }
 
     private var headlineDetail: String {
-        if let error = scan?.Error, !error.isEmpty, !isScanning { return error }
+        if let error = scan?.Error, !error.isEmpty, !isScanning { return app.shownScanError(error) }
         if isScanning, let scan {
-            let library = scan.Library ?? "…"
+            let library = scan.Library.map(app.shownLibraryName) ?? "…"
             guard let index = scan.Index, let total = scan.Total else { return library }
             return "\(library) — library \(index) of \(total)"
         }
         if let progress = app.syncProgress {
-            return "\(progress.libraryName) — library \(progress.libraryIndex) "
+            return "\(app.shownLibraryName(progress.libraryName)) — library \(progress.libraryIndex) "
                  + "of \(progress.libraryCount)"
         }
         if app.feedIsLive {

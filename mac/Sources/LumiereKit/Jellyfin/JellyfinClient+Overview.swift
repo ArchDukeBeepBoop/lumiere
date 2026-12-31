@@ -10,7 +10,8 @@ public struct LibraryOverview: Decodable, Sendable {
 }
 
 public extension JellyfinClient {
-    func libraryOverview() async -> LibraryOverview? {
-        try? await send(LibraryOverview.self, path: "Lumiere/Overview")
+    /// One room's: it names its largest files.
+    func libraryOverview(room: Bool) async -> LibraryOverview? {
+        try? await send(LibraryOverview.self, path: "Lumiere/Overview", query: Self.roomQuery(room))
     }
 }

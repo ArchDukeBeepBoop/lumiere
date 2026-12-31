@@ -82,7 +82,7 @@ func (h LibrariesHandler) Create(w http.ResponseWriter, r *http.Request) {
 	if h.failed(w, err) {
 		return
 	}
-	h.Log.Info("library created", "name", req.Name, "kind", kind, "folders", len(req.Paths))
+	h.Log.Info("library created", "id", id, "kind", kind, "folders", len(req.Paths))
 	h.changed()
 	h.rescan()
 	writeJSON(w, http.StatusOK, map[string]string{"Id": id})
@@ -152,7 +152,7 @@ func (h LibrariesHandler) failed(w http.ResponseWriter, err error) bool {
 // in the first of a new one.
 func (h LibrariesHandler) changed() {
 	if err := LoadLibraryViews(h.Store); err != nil {
-		h.Log.Error("which library each title is in could not be read again; private ones may show", "error", err)
+		h.Log.Error("which library each title is in could not be read again; new ones have none yet", "error", err)
 	}
 }
 

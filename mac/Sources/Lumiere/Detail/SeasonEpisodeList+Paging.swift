@@ -106,6 +106,7 @@ extension SeasonEpisodeList {
                     onEpisodeArtwork(episode.id)
                 }
             }
+            ShowInFinderCommand(app: app, items: [episode.item])
             if onRemoveEpisode != nil || onDeleteEpisode != nil {
                 Divider()
             }

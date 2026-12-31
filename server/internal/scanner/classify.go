@@ -1,15 +1,9 @@
-// Package scanner builds the library from the filesystem, without Jellyfin.
+// Package scanner builds the library from the files on disk, and repairs what earlier
+// versions of it got wrong (repair.go, repairversion.go).
 //
-// The import in `internal/importer` reads Jellyfin's database, which makes this
-// server a mirror: nothing can appear here that Jellyfin has not catalogued
-// first, and a file copied in five minutes ago is invisible for as long as
-// Jellyfin takes to notice it. This package removes that dependency for the part
-// that matters most — what exists — by walking the media roots directly.
-//
-// Deliberately additive in this pass. A scanner that deletes is a scanner that
-// can empty a library on a mount that failed to come up, and the recovery is a
-// re-import of watch state that no longer has rows to attach to. Missing files
-// are reported, not removed.
+// A folder that cannot be read is never a folder with nothing in it: a drive that failed to
+// come up would empty the library. Only a file that is gone while its drive is there is
+// removed, and its watch history is kept (refresh.go, reconcile.go).
 package scanner
 
 import (

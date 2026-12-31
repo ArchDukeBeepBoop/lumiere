@@ -2,8 +2,10 @@ package media
 
 import (
 	"database/sql"
+	"errors"
 	"fmt"
 	"os"
+	"time"
 )
 
 // Frames that no longer match their video, and videos that cannot give one.
@@ -60,6 +62,9 @@ func changedFrames(db *sql.DB, limit int) ([]bare, error) {
 			all = append(all, s)
 		}
 	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
 	rows.Close()
 	var changed []bare
 	for _, s := range all {
@@ -82,12 +87,24 @@ func changedFrames(db *sql.DB, limit int) ([]bare, error) {
 func failedBefore(db *sql.DB, id, fingerprint string) bool {
 	var v string
 	db.QueryRow(`SELECT value FROM item_value WHERE item_id = ? AND kind = 'frame:failed'`, id).Scan(&v)
-	return v != "" && v == failureMark(fingerprint)
+	return v != "" && (v == failureMark(fingerprint) || v == failureMark(fingerprint)+today())
 }
+
+// noteFailure remembers it for this version of the file. One that took too long says nothing
+// about the file, only about a disk that was busy: it is tried again another day.
+func noteFailure(db *sql.DB, id, fingerprint string, err error) {
+	mark := failureMark(fingerprint)
+	if errors.Is(err, errTooSlow) {
+		mark += today()
+	}
+	setFrameValue(db, id, "frame:failed", mark)
+}
+
+func today() string { return time.Now().Format("@2006-01-02") }
 
 // failureMark is what a failure is remembered as. Bump the version when
 // extraction learns to read files it could not before.
-func failureMark(fingerprint string) string { return "v2:" + fingerprint }
+func failureMark(fingerprint string) string { return "v3:" + fingerprint }
 
 func setFrameValue(db *sql.DB, id, kind, value string) {
 	db.Exec(`DELETE FROM item_value WHERE item_id = ? AND kind = ?`, id, kind)

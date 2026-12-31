@@ -10,7 +10,7 @@ import Foundation
 /// in. Measured on the `3D` library, fifteen rows had a parent whose own path was
 /// not their containing directory — a folder holding a single video is collapsed
 /// into a Movie item, so the video's parent becomes that item rather than the
-/// folder on disk. And `Clips/Northwind` had no cached row at all while holding
+/// folder on disk. And `Clips/Paper Lanterns` had no cached row at all while holding
 /// a file, so keying purely on cached rows would have left that file with nowhere
 /// to appear.
 public enum FolderTree {

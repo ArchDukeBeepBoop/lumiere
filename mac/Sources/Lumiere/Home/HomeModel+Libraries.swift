@@ -84,7 +84,7 @@ extension HomeModel {
     /// candidate down. Eight rather than four, because the best-rated title in a
     /// library is more likely than the newest to be an old one whose artwork
     /// nobody ever scraped.
-    static let libraryCardArtworkDepth = 8
+    nonisolated static let libraryCardArtworkDepth = 8
 
     /// Builds the library row.
     ///
@@ -96,82 +96,77 @@ extension HomeModel {
     ///
     /// Two queries per library: how much is in it, and what best represents it.
     func loadLibraryCards(libraries: [LibraryRecord], generation: Int) async {
-        var cards: [LibraryCardItem] = []
-        for library in libraries {
-            // See the same guard in HomeModel+Genres: the actor is serial, so a
-            // stale pass delays the live one rather than just wasting itself.
-            guard isCurrent(generation) else { return }
-            let count = (try? await repository.count(
-                types: LibraryRepository.topLevelTypes, libraryId: library.id
-            )) ?? 0
-
-            // The best-rated titles, not the newest.
-            //
-            // The card used to take whatever the library's own shelf had at the
-            // front, which is the most recently added thing — so the picture for
-            // "Anime" changed every time anything was added, and what it changed
-            // to was as likely to be a one-episode oddity as anything worth
-            // representing a library by. Rating is both a better answer and a
-            // stable one: it is a statement about the library rather than about
-            // last week.
-            //
-            // Descending community rating, which the grid's own "Rating" sort
-            // uses, so the card shows what that page would put first.
-            var artwork = (try? await repository.entries(
-                types: LibraryRepository.topLevelTypes,
-                sort: .rating, descending: true, libraryId: library.id,
-                limit: Self.libraryCardArtworkDepth,
-                // The Top 10 row's own correction, for the same reason and with
-                // the same trade — see `HomeModel.settlingPeriod`. Jellyfin
-                // carries no vote count, so a title rated 10.0 by three people
-                // outranks one rated 8.7 by forty thousand. Unfiltered, this
-                // picked "Gigantic Formula" to stand for a library holding
-                // Frieren, and "Lessons Learned" to stand for one holding
-                // Breaking Bad.
-                releasedBefore: Date().addingTimeInterval(-Self.settlingPeriod)
-            )) ?? []
-            if artwork.isEmpty, library.collectionType == "music" {
-                // Music is never synced, so the cache has nothing to show: a
-                // random album or artist instead, chosen once per launch so the
-                // card does not change under you each time Home refreshes.
-                //
-                // Never awaited here. Home rebuilds every few seconds while the
-                // server sends changes, and a request in the middle of this loop
-                // was overtaken by the next rebuild every time — the row was
-                // thrown away before Music's card was added, so the card was
-                // missing. The card is drawn now and its picture patched in.
-                if let chosen = Self.musicCardArt[library.id] {
-                    artwork = chosen
-                } else {
-                    fetchMusicCardArt(for: library)
-                }
-            }
-            if artwork.isEmpty {
-                // A folder library — loose video files rather than films or
-                // series — has nothing the type filter above matches, and nothing
-                // carries a rating either. Newest is the only order left.
-                artwork = (try? await repository.entries(
-                    sort: .dateAdded, descending: true, libraryId: library.id,
-                    limit: Self.libraryCardArtworkDepth
-                )) ?? []
-            }
-
-            cards.append(LibraryCardItem(
-                library: library,
-                count: count,
-                artwork: Array(artwork.prefix(Self.libraryCardArtworkDepth))
-            ))
-        }
-        // After the awaits above, so a superseded load cannot repaint the row.
-        guard isCurrent(generation) else { return }
-        libraryCards = cards
-        // The pinned collections' rows, refreshed with the cards.
-        await PinnedCollectionRows.shared.load(repository: repository)
-        await RoomCollections.shared.load(repository: repository)
-        // Not awaited: a request per recent title, and the banner patches
-        // itself in when it has an answer.
         let repository = self.repository
-        Task { await ContinueFranchise.shared.load(repository: repository) }
+        let read = await libraries.sideBySide { await Self.card(for: $0, repository: repository) }
+        // After the reads, so a superseded load cannot repaint the row.
+        guard isCurrent(generation) else { return }
+        show(\.libraryCards, zip(libraries, read).map { library, card in
+            // No answer keeps the card that is there: it is how a library is reached.
+            let card = card ?? libraryCards.first { $0.id == library.id }
+                ?? LibraryCardItem(library: library, count: 0, artwork: [])
+            return withMusicPicture(card)
+        })
+    }
+
+    /// nil when the cache gave no answer.
+    nonisolated private static func card(
+        for library: LibraryRecord, repository: LibraryRepository
+    ) async -> LibraryCardItem? {
+        guard let count = try? await repository.count(
+            types: LibraryRepository.topLevelTypes, libraryId: library.id
+        ) else { return nil }
+
+        // The best-rated titles, not the newest.
+        //
+        // The card used to take whatever the library's own shelf had at the
+        // front, which is the most recently added thing — so the picture for
+        // "Anime" changed every time anything was added, and what it changed
+        // to was as likely to be a one-episode oddity as anything worth
+        // representing a library by. Rating is both a better answer and a
+        // stable one: it is a statement about the library rather than about
+        // last week.
+        //
+        // Descending community rating, which the grid's own "Rating" sort
+        // uses, so the card shows what that page would put first.
+        var artwork = (try? await repository.entries(
+            types: LibraryRepository.topLevelTypes,
+            sort: .rating, descending: true, libraryId: library.id,
+            limit: libraryCardArtworkDepth,
+            // The Top 10 row's own correction, for the same reason and with
+            // the same trade — see `HomeModel.settlingPeriod`. Jellyfin
+            // carries no vote count, so a title rated 10.0 by three people
+            // outranks one rated 8.7 by forty thousand. Unfiltered, this
+            // picked "Gigantic Formula" to stand for a library holding
+            // Frieren, and "Lessons Learned" to stand for one holding
+            // Breaking Bad.
+            releasedBefore: Date().addingTimeInterval(-settlingPeriod)
+        )) ?? []
+        if artwork.isEmpty {
+            // A folder library — loose video files rather than films or
+            // series — has nothing the type filter above matches, and nothing
+            // carries a rating either. Newest is the only order left.
+            artwork = (try? await repository.entries(
+                sort: .dateAdded, descending: true, libraryId: library.id,
+                limit: libraryCardArtworkDepth
+            )) ?? []
+        }
+        return LibraryCardItem(library: library, count: count, artwork: artwork)
+    }
+
+    /// Music is never synced, so the cache has nothing to show: a random album
+    /// or artist instead, chosen once per launch so the card does not change
+    /// under you each time Home refreshes.
+    ///
+    /// Never awaited: a request in the middle of a rebuild was overtaken by the
+    /// next one every time, and the card went missing with it. The card is drawn
+    /// now and its picture patched in.
+    private func withMusicPicture(_ card: LibraryCardItem) -> LibraryCardItem {
+        guard card.artwork.isEmpty, card.library.collectionType == "music" else { return card }
+        guard let chosen = Self.musicCardArt[card.id] else {
+            fetchMusicCardArt(for: card.library)
+            return card
+        }
+        return LibraryCardItem(library: card.library, count: card.count, artwork: chosen)
     }
 }
 

@@ -34,6 +34,8 @@ type Layout struct {
 	// name for a film, always with the release year and the scene tags removed.
 	Title string
 	Year  int
+	// Folder is the one the file is in, which finds the season kept for it.
+	Folder string
 }
 
 type Kind int
@@ -83,6 +85,14 @@ var (
 // between it and the file are the only ones that carry meaning — an absolute
 // path would otherwise put "Volumes" and the drive name into every decision.
 func Describe(root, path string) Layout {
+	layout := describe(root, path)
+	if layout.Kind == KindEpisode {
+		layout.Folder = filepath.Dir(path)
+	}
+	return layout
+}
+
+func describe(root, path string) Layout {
 	relative, err := filepath.Rel(root, path)
 	if err != nil {
 		relative = filepath.Base(path)
@@ -135,7 +145,7 @@ func Describe(root, path string) Layout {
 	}
 
 	// A file that names its episode but not its season, inside a show's folder:
-	// `Hoshi no Uta/Hoshi no Uta Episode 1.mp4`. The commonest shape in a
+	// `Quiet Harbor/Quiet Harbor Episode 1.mp4`. The commonest shape in a
 	// library of short series, and it used to fall through to the film rule
 	// below — so two episodes became two films, both called by the folder's
 	// name, and the show never existed. Depth two only: the folder is the

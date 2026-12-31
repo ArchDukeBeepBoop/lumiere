@@ -3,6 +3,10 @@ package scanner
 import (
 	"database/sql"
 	"path/filepath"
+	"slices"
+
+	"lumiere-server/internal/safefs"
+	"lumiere-server/internal/store"
 )
 
 // reconcile settles the files a walk did not find.
@@ -23,12 +27,12 @@ import (
 // its id, its watch state, its artwork, its provider match — and simply learns
 // the new path and parents; the fresh row is dropped. Nothing is lost.
 //
-// A *deletion* is what remains, and it is deleted only under two guards. The
-// walk must have opened the root, which Walk already insists on; and no more
-// than a third of the library may vanish in one pass. Past that it is not a
-// tidy-up, it is a mount that came up half empty, and the rows are left for a
-// scan that can see them.
-func (s *Scanner) reconcile(libraryID string, known, seen map[string]bool, result *Result) error {
+// A *deletion* is what remains, and it is deleted only under three guards. The
+// walk must have opened the root, which Walk already insists on; no more than a
+// third of the library may vanish in one pass; and the file must be known to be
+// gone, not merely in a folder that could not be read. Otherwise it is a mount
+// that came up half empty, and the rows are left for a scan that can see them.
+func (s *Scanner) reconcile(libraryID, root string, known, seen map[string]bool, result *Result) error {
 	var missing []string
 	for path := range known {
 		if !seen[path] {
@@ -45,6 +49,11 @@ func (s *Scanner) reconcile(libraryID string, known, seen map[string]bool, resul
 		added[moveKey{filepath.Base(file.Path), file.Size}] = file
 	}
 
+	have, err := s.videosOf(libraryID, root)
+	if err != nil {
+		return err
+	}
+	have.oldestFirst(missing)
 	var gone []missingFile
 	for _, path := range missing {
 		var id string
@@ -62,11 +71,23 @@ func (s *Scanner) reconcile(libraryID string, known, seen map[string]bool, resul
 			// from this folder into that one.
 			file, moved = s.pass.added[k]
 		}
+		if !moved && (safefs.Gone(path) || passedOver(root, path)) {
+			isNew := func(path string) bool {
+				return slices.ContainsFunc(result.added, func(f Found) bool { return f.Path == path })
+			}
+			if by, ok := s.replaced(have, seen, isNew, path); ok {
+				result.Moved++
+				if isNew(by) {
+					result.Added--
+				}
+				continue
+			}
+		}
 		if !moved || size == 0 {
 			gone = append(gone, missingFile{id: id, path: path, key: k})
 			continue
 		}
-		if err := s.adoptMove(id, file); err != nil {
+		if err := s.adoptMove(id, file.Path); err != nil {
 			s.Log.Info("scan: could not record move", "item", id, "error", err)
 			continue
 		}
@@ -79,18 +100,18 @@ func (s *Scanner) reconcile(libraryID string, known, seen map[string]bool, resul
 		// Settled at the end of the pass, once every library has been read:
 		// the file may turn up in one scanned after this. See FinishPass.
 		s.pass.deferred = append(s.pass.deferred, deferredLibrary{
-			libraryID: libraryID, known: len(known), gone: gone,
+			libraryID: libraryID, root: root, known: len(known), gone: gone,
 		})
 		return nil
 	}
-	s.settle(libraryID, len(known), gone, result)
+	s.settle(libraryID, root, len(known), gone, result)
 	return nil
 }
 
 // settle removes what is still missing, under the third-of-a-library guard.
 // Counted against what was known, not what is left, so a small library
 // losing two files is still allowed to.
-func (s *Scanner) settle(libraryID string, known int, gone []missingFile, result *Result) {
+func (s *Scanner) settle(libraryID, root string, known int, gone []missingFile, result *Result) {
 	if len(gone) == 0 {
 		return
 	}
@@ -101,6 +122,10 @@ func (s *Scanner) settle(libraryID string, known int, gone []missingFile, result
 		return
 	}
 	for _, m := range gone {
+		if !safefs.Gone(m.path) && !passedOver(root, m.path) {
+			result.Missing++
+			continue
+		}
 		if err := s.removeFile(m.id); err != nil {
 			s.Log.Info("scan: could not remove missing file", "id", m.id, "error", err)
 			continue
@@ -109,39 +134,60 @@ func (s *Scanner) settle(libraryID string, known int, gone []missingFile, result
 	}
 }
 
-// adoptMove gives the old row the new file's place and drops the new row.
-func (s *Scanner) adoptMove(oldID string, file Found) error {
-	newID := ItemID(file.Path)
-	tx, err := s.Store.DB.Begin()
-	if err != nil {
+// adoptMove gives the old row the place of the file at this path, and drops that file's own row.
+func (s *Scanner) adoptMove(oldID, path string) error {
+	return withTx(s.Store.DB, func(tx *sql.Tx) error {
+		// Everything about *where* it is comes from the fresh row, which the
+		// layout rules have already placed; everything about *what* it is stays.
+		// Read, then dropped, then written: one file is one row, and the old row
+		// cannot take the path while the fresh one still holds it.
+		var newID, libraryID string
+		var parentID, seriesID, series, seasonID, typ, container sql.NullString
+		var season, episode, size, ticks, bitrate sql.NullInt64
+		var was sql.NullInt64
+		if err := tx.QueryRow(`
+			SELECT id, library_id, parent_id, series_id,
+			       (SELECT s.name FROM item s WHERE s.id = item.series_id), season_id,
+			       parent_index_number, index_number, type, size, runtime_ticks, container, total_bitrate,
+			       (SELECT o.size FROM item o WHERE o.id = ?)
+			FROM item WHERE path = ? AND is_folder = 0`, oldID, path).Scan(
+			&newID, &libraryID, &parentID, &seriesID, &series, &seasonID, &season, &episode, &typ,
+			&size, &ticks, &container, &bitrate, &was); err != nil {
+			return err
+		}
+		if size != was { // not the file moved, but another one of the same video
+			if err := forgetReading(tx, oldID); err != nil {
+				return err
+			}
+			if _, err := tx.Exec(`UPDATE chapter SET item_id = ? WHERE item_id = ?`, oldID, newID); err != nil {
+				return err
+			}
+			if _, err := tx.Exec(`UPDATE item SET size = ?, runtime_ticks = ?, container = ?, total_bitrate = ? WHERE id = ?`,
+				size, ticks, container, bitrate, oldID); err != nil {
+				return err
+			}
+			if err := store.NoteReplaced(tx, oldID, was.Int64, size.Int64); err != nil {
+				return err
+			}
+		}
+		if err := store.TakePlaceOf(tx, newID, oldID); err != nil {
+			return err
+		}
+		if err := store.Forget(tx, newID); err != nil {
+			return err
+		}
+		for _, q := range []string{`DELETE FROM item WHERE id = ?`, `DELETE FROM gone_file WHERE id = ?`} {
+			if _, err := tx.Exec(q, newID); err != nil {
+				return err
+			}
+		}
+		_, err := tx.Exec(`
+			UPDATE item SET path = ?, library_id = ?, parent_id = ?, series_id = ?, series_name = ?,
+			    season_id = ?, season_name = NULL, parent_index_number = ?, index_number = ?, type = ?
+			WHERE id = ?`,
+			path, libraryID, parentID, seriesID, series, seasonID, season, episode, typ, oldID)
 		return err
-	}
-	defer tx.Rollback()
-
-	// Everything about *where* it is comes from the fresh row, which the
-	// layout rules have already placed; everything about *what* it is stays.
-	// Read, then dropped, then written: one file is one row, and the old row
-	// cannot take the path while the fresh one still holds it.
-	var path, libraryID string
-	var parentID, seriesID, typ sql.NullString
-	var season, episode sql.NullInt64
-	if err := tx.QueryRow(`
-		SELECT path, library_id, parent_id, series_id, parent_index_number, index_number, type
-		FROM item WHERE id = ?`, newID).Scan(
-		&path, &libraryID, &parentID, &seriesID, &season, &episode, &typ); err != nil {
-		return err
-	}
-	if _, err := tx.Exec(`DELETE FROM item WHERE id = ?`, newID); err != nil {
-		return err
-	}
-	if _, err := tx.Exec(`
-		UPDATE item SET path = ?, library_id = ?, parent_id = ?, series_id = ?,
-		    parent_index_number = ?, index_number = ?, type = ?
-		WHERE id = ?`,
-		path, libraryID, parentID, seriesID, season, episode, typ, oldID); err != nil {
-		return err
-	}
-	return tx.Commit()
+	})
 }
 
 // removeFile drops a file row and what hangs off it. Watch history is kept:
@@ -153,10 +199,8 @@ func (s *Scanner) removeFile(id string) error {
 		return err
 	}
 	defer tx.Rollback()
-	for _, table := range []string{"image", "stream", "chapter", "segment", "item_value"} {
-		if _, err := tx.Exec(`DELETE FROM `+table+` WHERE item_id = ?`, id); err != nil {
-			return err
-		}
+	if err := store.Forget(tx, id); err != nil {
+		return err
 	}
 	if _, err := tx.Exec(`DELETE FROM item WHERE id = ?`, id); err != nil {
 		return err

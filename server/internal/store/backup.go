@@ -165,11 +165,12 @@ func (s *Store) KeepBackedUp(places BackupPlaces, log *slog.Logger) {
 		for {
 			if age := newestBackupAge(places.Dir); age < 20*time.Hour {
 				// A restart, not a new day: the copy from this morning stands.
-				if !background.Sleep(24*time.Hour - age) {
+				if !background.SleepThroughPause(24*time.Hour - age) {
 					return
 				}
 				continue
 			}
+			done := background.Working("Backing up the library")
 			if path, err := s.Backup(places.Dir); err != nil {
 				log.Error("backup failed", "error", err)
 			} else {
@@ -185,6 +186,9 @@ func (s *Store) KeepBackedUp(places BackupPlaces, log *slog.Logger) {
 					if _, err := s.WriteCollectionsExport(dir); err != nil {
 						log.Warn("collections not written beside the backup", "folder", dir, "error", err)
 					}
+					if err := s.CopyChosen(dir); err != nil {
+						log.Warn("hand-picked pictures not copied beside the backup", "folder", dir, "error", err)
+					}
 				}
 				if places.Mirror != "" {
 					if err := Mirror(path, places.Mirror); err != nil {
@@ -192,6 +196,12 @@ func (s *Store) KeepBackedUp(places BackupPlaces, log *slog.Logger) {
 					} else {
 						log.Info("second backup copy written", "folder", places.Mirror)
 					}
+				}
+				// After the copy, which still holds them. See forget.go.
+				if n, err := s.SweepLeftovers(); err != nil {
+					log.Warn("rows of titles long gone were not cleared", "error", err)
+				} else if n > 0 {
+					log.Info("cleared what was held about titles long gone", "rows", n)
 				}
 				// Then the night-on-night comparison. See drift.go.
 				if warning, err := s.CheckDrift(); err == nil && warning != "" {
@@ -206,7 +216,8 @@ func (s *Store) KeepBackedUp(places BackupPlaces, log *slog.Logger) {
 					log.Info("restore rehearsal passed")
 				}
 			}
-			if !background.Sleep(24 * time.Hour) {
+			done()
+			if !background.SleepThroughPause(24 * time.Hour) {
 				return
 			}
 		}
@@ -227,6 +238,19 @@ func newestBackupAge(dir string) time.Duration {
 		}
 	}
 	return newest
+}
+
+// OpenToRead opens a library for looking only, beside a server that may be using it.
+func OpenToRead(dataDir string) (*Store, error) {
+	path := filepath.Join(dataDir, "library.db")
+	if _, err := os.Stat(path); err != nil {
+		return nil, err
+	}
+	db, err := sql.Open("sqlite", "file:"+path+"?mode=ro")
+	if err != nil {
+		return nil, err
+	}
+	return &Store{DB: db}, nil
 }
 
 // verifyBackup opens a copy read-only and asks SQLite whether it is whole.

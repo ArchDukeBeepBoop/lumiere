@@ -1,5 +1,6 @@
 import Foundation
 import AVFoundation
+import Combine
 import LumiereKit
 
 /// The AVFoundation half of the music player: building the queue, observing it, and
@@ -41,6 +42,7 @@ extension MusicPlayerModel {
         // to happen.
         player.automaticallyWaitsToMinimizeStalling = false
         self.player = player
+        unheardFrom = index
 
         observe(player)
         position = 0
@@ -64,11 +66,10 @@ extension MusicPlayerModel {
                 url: url,
                 options: ["AVURLAssetHTTPHeaderFieldsKey": ["X-Emby-Token": token]]
             )
-            return AVPlayerItem(asset: asset)
+            let item = AVPlayerItem(asset: asset)
+            itemSongs[ObjectIdentifier(item)] = entry.id
+            return item
         }
-        // Recorded so the end-of-track observer can tell our items from the video
-        // player's, which posts the same notification.
-        ourItemIDs.formUnion(items.map(ObjectIdentifier.init))
         return items
     }
 
@@ -97,6 +98,7 @@ extension MusicPlayerModel {
             MainActor.assumeIsolated {
                 guard let self else { return }
                 self.position = time.seconds
+                if time.seconds > 0, self.unheardFrom != nil || self.skipped != nil { self.soundHeard() }
                 self.tick(at: time.seconds)
                 if let item = player.currentItem {
                     let length = item.duration.seconds
@@ -123,7 +125,8 @@ extension MusicPlayerModel {
             let finished = (notification.object as? AVPlayerItem).map(ObjectIdentifier.init)
             guard let finished else { return }
             MainActor.assumeIsolated {
-                guard let self, self.ourItemIDs.contains(finished) else { return }
+                // The song the queue is at, or `followPlayer` has already moved it on.
+                guard let self, let song = self.itemSongs[finished], song == self.current?.id else { return }
                 if self.sleep == .endOfSong {
                     self.fallAsleep()
                     // The next song is ready but not started: Play goes on to it.
@@ -138,6 +141,53 @@ extension MusicPlayerModel {
                 self.advance(automatic: true)
             }
         }
+
+        // On the main queue, so after the end of the song before it was announced.
+        itemWatch = player.publisher(for: \.currentItem)
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in MainActor.assumeIsolated { self?.followPlayer() } }
+    }
+
+    /// The player goes past a song that will not load, and nothing announces it. So the
+    /// queue asks which song the player has.
+    private func followPlayer() {
+        guard let player else { return }
+        guard let item = player.currentItem else { return ranDry() }
+        guard item.status != .failed, let song = itemSongs[ObjectIdentifier(item)],
+              let index = QueuePlace.moved(to: song, in: queue.map(\.id), from: currentIndex) else { return }
+        // A song that was heard is not one that would not load.
+        if unheardFrom != nil || position == 0 { skipped = current?.item.name }
+        currentIndex = index
+        position = 0
+        duration = 0
+        refillLookahead()
+        songChanged()
+    }
+
+    /// Nothing is left in the player and no song ended, so the last ones would not load.
+    /// Goes on past them once. When nothing has been heard since, the server is likely away,
+    /// and asking for the rest of the queue in turn would help nobody.
+    private func ranDry() {
+        let next = max(loadedThrough, currentIndex) + 1
+        if unheardFrom == nil, next < queue.count || repeatMode == .all {
+            let name = current?.item.name
+            currentIndex = next < queue.count ? next : 0
+            rebuildPlayer(startingAt: currentIndex)
+            skipped = name
+            return resume()
+        }
+        let nothingPlayed = unheardFrom != nil
+        currentIndex = min(unheardFrom ?? currentIndex, max(queue.count - 1, 0))
+        rest()
+        onTrouble?(nothingPlayed ? "The music would not load, so it was stopped." : "The last song would not load.")
+    }
+
+    /// Said once the next song is heard: when none is, the music stops and that is said.
+    private func soundHeard() {
+        unheardFrom = nil
+        guard let name = skipped else { return }
+        skipped = nil
+        onTrouble?("\(name) would not load, so it was skipped.")
     }
 
     /// Moves to the next track.
@@ -205,14 +255,17 @@ extension MusicPlayerModel {
 
     func teardown() {
         // Dropped with the player that owned them. An ObjectIdentifier is the
-        // object's address and the allocator reuses addresses, so a set that only
+        // object's address and the allocator reuses addresses, so a list that only
         // ever grew would eventually match an AVPlayerItem belonging to the *video*
         // player at a recycled address — and finishing a film would skip the music
-        // queue forward, which is the exact cross-contamination this set exists to
+        // queue forward, which is the exact cross-contamination this list exists to
         // prevent. Cleared here rather than while restocking, because a track that
         // is finishing right now is already out of `player.items()` and pruning
         // against that would discard the id the end observer is about to look up.
-        ourItemIDs.removeAll()
+        itemSongs.removeAll()
+        itemWatch = nil
+        unheardFrom = nil
+        skipped = nil
         if let timeObserver { player?.removeTimeObserver(timeObserver) }
         timeObserver = nil
         if let endObserver { NotificationCenter.default.removeObserver(endObserver) }

@@ -21,8 +21,8 @@ extension JellyfinClient {
         /// video files in one folder become a single Movie with the rest hanging off
         /// it as extra `MediaSources`, so a listing built from items shows one tile
         /// where the user put ten files. Measured on `3D`: `Clips/Compilations/…`
-        /// returned one item per collection folder while `Clips/Lantern Road` returned
-        /// seven, because Lantern Road's filenames were different enough not to merge.
+        /// returned one item per collection folder while `Clips/Stone Harbor` returned
+        /// seven, because Stone Harbor's filenames were different enough not to merge.
         ///
         /// Not in `.list` itself. MediaSources carries every stream of every file and
         /// is far the heaviest field the API offers — asking for it across 45,000

@@ -6,8 +6,7 @@ import LumiereKit
 func registerSeasonNeighbourTests(_ t: TestRunner) {
     t.suite("Auto-skip") { t in
         t.test("the third skip in a season turns it on, for that season only") {
-            let defaults = UserDefaults(suiteName: "lumiere.tests.autoskip")!
-            defaults.removePersistentDomain(forName: "lumiere.tests.autoskip")
+            let defaults = scratchDefaults()
             for _ in 0..<2 { AutoSkip.record("s1", in: defaults) }
             t.expect(!AutoSkip.isOn(for: "s1", in: defaults))
             AutoSkip.record("s1", in: defaults)

@@ -26,7 +26,7 @@ func (h ItemsHandler) Artists(w http.ResponseWriter, r *http.Request) {
 
 	items, total, err := h.Store.Items(q)
 	if err != nil {
-		h.Log.Error("artists query failed", "error", err, "query", r.URL.RawQuery)
+		h.Log.Error("artists query failed", "error", err, "asked", asked(r))
 		writeJSON(w, http.StatusInternalServerError, errorBody{"query failed"})
 		return
 	}

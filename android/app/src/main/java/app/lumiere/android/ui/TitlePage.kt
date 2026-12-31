@@ -23,7 +23,7 @@ import app.lumiere.android.cache.childrenOrSaved
 import app.lumiere.android.cache.episodesOrSaved
 import app.lumiere.android.cache.itemOrSaved
 import app.lumiere.android.cache.seasonsOrSaved
-import app.lumiere.android.downloads.download
+import app.lumiere.android.downloads.save
 import app.lumiere.android.mark
 import app.lumiere.android.player.nextOf
 import app.lumiere.android.star
@@ -180,12 +180,7 @@ internal class TitlePage(private val state: AppState, val id: String, private va
     /** The chosen season's episodes not yet on this device, as far as there is room for them. */
     fun saveSeason() = state.act {
         val wanted = if (season?.id == episodesOf) episodes.filter { state.downloads.find(it.id) == null } else return@act
-        val started = wanted.takeWhile { state.download(it.id) }.size
-        when {
-            started == wanted.size -> Notice.show("Downloading ${counted(started, "episode")}")
-            started > 0 -> Notice.failed("Downloading ${counted(started, "episode")}. There's no room for the rest.")
-            else -> Notice.failed("There's no room for them.")
-        }
+        state.save(wanted.map { it.id })
     }
 }
 

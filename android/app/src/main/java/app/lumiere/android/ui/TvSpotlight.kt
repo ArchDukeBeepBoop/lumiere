@@ -32,11 +32,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.key.onPreviewKeyEvent
@@ -81,7 +84,13 @@ internal fun SpotlightPicture(state: AppState, server: Server, title: Item?, nex
     }
     val alpha = animateFloatAsState(if (shown) 1f else 0f, tween(Motion.ms(400)), label = "spotlight")
     val there by remember { derivedStateOf { alpha.value > 0f } }
-    if (there) Box(Modifier.fillMaxSize().clipToBounds().graphicsLayer { this.alpha = alpha.value }) {
+    val tall = state.heroShare
+    // In the private room the page's own ground shows under it, with its damask. That takes a layer, which the other Home does without.
+    val ends = Modifier.graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }.drawWithContent {
+        drawContent()
+        drawRect(Brush.verticalGradient(0.35f * tall to Color.Black, 0.66f * tall to Color.Transparent), blendMode = BlendMode.DstIn)
+    }
+    if (there) Box(Modifier.fillMaxSize().clipToBounds().graphicsLayer { this.alpha = alpha.value }.then(if (state.roomOpen) ends else Modifier)) {
         val near = drift(1f, 1.06f, 14_000)
         Crossfade(title?.let { imageFor(it, server, CardShape.Wide, 1920) }, animationSpec = tween(Motion.ms(900)), label = "picture") {
             if (it != null) Cover(it, null, Modifier.fillMaxSize().graphicsLayer { scaleX = near.value; scaleY = near.value }, large = true)
@@ -89,7 +98,7 @@ internal fun SpotlightPicture(state: AppState, server: Server, title: Item?, nex
         if (title != null && shown && !state.tvMenuOpen) BannerPreview(state, title, server)
         // Dark at the left for the words, and gone into the ground where the first row begins.
         Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(0f to Color.Black.copy(alpha = 0.6f), 0.55f to Color.Transparent)))
-        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.35f to Color.Transparent, 0.55f to Palette.canvas.copy(alpha = 0.75f), 0.66f to Palette.canvas)))
+        if (!state.roomOpen) Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.35f to Color.Transparent, 0.55f to Palette.canvas.copy(alpha = 0.75f), 0.66f to Palette.canvas)))
     }
 }
 
@@ -136,7 +145,9 @@ internal fun Spotlight(state: AppState, server: Server, title: Item, at: Int, co
             SongBanner(song, server, Modifier.focusRequester(cover).tells(Spot.Song)) { state.push(Screen.NowPlaying) }
         }
         Column(Modifier.align(Alignment.BottomStart).padding(start = TvSpace.margin, bottom = 30.dp).widthIn(max = 420.dp), Arrangement.spacedBy(10.dp)) {
-            TitleLogo(title, server, Modifier.height(72.dp).widthIn(max = 300.dp), 900) {
+            // The private room's is lower, and has no room for the story.
+            val low = state.heroShare < 0.85f
+            TitleLogo(title, server, Modifier.height(if (low) 48.dp else 72.dp).widthIn(max = 300.dp), 900) {
                 Text(title.heading, maxLines = 2, overflow = TextOverflow.Ellipsis,
                     style = TvType.display.copy(shadow = Shadow(Color.Black.copy(alpha = 0.5f), blurRadius = 16f)))
             }
@@ -144,7 +155,7 @@ internal fun Spotlight(state: AppState, server: Server, title: Item, at: Int, co
                 Text(whatItIs(title), Modifier.weight(1f, fill = false), style = TvType.meta, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 badgesOf(title).forEach { Badge(it) }
             }
-            title.overview?.let { Text(it, Modifier.widthIn(max = 380.dp), style = TvType.body, maxLines = 2, overflow = TextOverflow.Ellipsis) }
+            title.overview?.takeUnless { low }?.let { Text(it, Modifier.widthIn(max = 380.dp), style = TvType.body, maxLines = 2, overflow = TextOverflow.Ellipsis) }
             Row(Modifier.padding(top = 4.dp), Arrangement.spacedBy(14.dp), Alignment.CenterVertically) {
                 PlayCapsule(playWords(title), Modifier.focusRequester(play).tells(Spot.Play)) { state.resume(title) }
                 if (!state.roomOpen && title.positionTicks == 0L) {

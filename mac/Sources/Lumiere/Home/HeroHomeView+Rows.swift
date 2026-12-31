@@ -25,7 +25,8 @@ extension HeroHomeView {
                 capabilities: capabilities,
                 onPlay: { app?.nowPlayingItemId = $0 },
                 onRefresh: { await model.refreshSpotlight(libraries: shelfLibraries) },
-                reasons: model.spotlightReasons
+                reasons: model.spotlightReasons,
+                metadata: { shelfActions(for: $0) }
             )
             HomeNewsLine(text: model.heroNote)
 
@@ -57,26 +58,11 @@ extension HeroHomeView {
 
         case .nextUp:
             if !model.nextUpEntries.isEmpty {
-                Shelf(
-                    title: model.nextUpTitle, note: model.note(for: section),
-                    action: model.nextUpEntries.count > HomeModel.seeAllThreshold
-                        ? onSeeAllNextUp : nil,
-                    itemCount: model.nextUpEntries.count, itemWidth: Theme.Art.continueCardWidth
-                ) {
-                    ForEach(model.nextUpEntries) { entry in
-                        NavigationLink(value: DetailRoute.forEntry(entry)) {
-                            WideCard(
-                                entry: entry, serverURL: serverURL, pipeline: pipeline,
-                                width: Theme.Art.continueCardWidth,
-                                preferSeriesThumb: true,
-                                metadata: shelfActions(for: entry),
-                                onPlay: { app?.nowPlayingItemId = entry.item.id },
-                                isNew: model.newEpisodeIds.contains(entry.id)
-                            )
-                        }
-                        .buttonStyle(.plain)
-                    }
-                }
+                ProgressShelf(row: .next(newIds: model.newEpisodeIds), title: model.nextUpTitle,
+                              note: model.note(for: section),
+                              action: model.nextUpEntries.count > HomeModel.seeAllThreshold ? onSeeAllNextUp : nil,
+                              entries: model.nextUpEntries, serverURL: serverURL, pipeline: pipeline,
+                              onPlay: { app?.nowPlayingItemId = $0 }, metadata: { shelfActions(for: $0) })
             }
 
         case .finishSeason:
@@ -160,19 +146,8 @@ extension HeroHomeView {
 
     func resumeShelf(_ title: String, _ entries: [LibraryEntry], seeAll: (() -> Void)?,
                      note: String? = nil) -> some View {
-        Shelf(title: title, note: note, action: seeAll, itemCount: entries.count, itemWidth: Theme.Art.continueCardWidth) {
-            ForEach(entries) { entry in
-                NavigationLink(value: DetailRoute.forEntry(entry)) {
-                    WideCard(
-                        entry: entry, serverURL: serverURL, pipeline: pipeline,
-                        width: Theme.Art.continueCardWidth,
-                        preferSeriesThumb: true,
-                        metadata: shelfActions(for: entry),
-                        onPlay: { app?.nowPlayingItemId = entry.item.id }
-                    )
-                }
-                .buttonStyle(.plain)
-            }
-        }
+        ProgressShelf(row: .resume, title: title, note: note, action: seeAll, entries: entries,
+                      serverURL: serverURL, pipeline: pipeline,
+                      onPlay: { app?.nowPlayingItemId = $0 }, metadata: { shelfActions(for: $0) })
     }
 }

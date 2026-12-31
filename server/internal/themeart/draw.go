@@ -1,26 +1,24 @@
 package themeart
 
 import (
+	"bytes"
 	"image"
 	"image/color"
 	"image/jpeg"
 	_ "image/png"
 	"math"
-	"os"
+	"path/filepath"
 
 	"golang.org/x/image/draw"
+
+	"lumiere-server/internal/safefs"
 )
 
 // The drawing primitives the two layouts are made of: loading, covering a
 // frame, blurring, washes, gradients, rounded cards with a soft shadow.
 
 func load(path string) image.Image {
-	f, err := os.Open(path)
-	if err != nil {
-		return nil
-	}
-	defer f.Close()
-	img, _, err := image.Decode(f)
+	img, err := safefs.Picture(path)
 	if err != nil {
 		return nil
 	}
@@ -28,12 +26,11 @@ func load(path string) image.Image {
 }
 
 func save(img image.Image, out string) error {
-	f, err := os.Create(out)
-	if err != nil {
+	var made bytes.Buffer
+	if err := jpeg.Encode(&made, img, &jpeg.Options{Quality: 90}); err != nil {
 		return err
 	}
-	defer f.Close()
-	return jpeg.Encode(f, img, &jpeg.Options{Quality: 90})
+	return safefs.WriteFile(filepath.Dir(out), out, made.Bytes(), 0o644)
 }
 
 // cover scales src to fill r, cropping the overflow from the centre.

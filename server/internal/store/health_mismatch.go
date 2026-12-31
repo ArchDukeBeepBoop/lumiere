@@ -68,6 +68,9 @@ func (s *Store) mismatchedShows() (HealthIssue, error) {
 			t.disagreeing++
 		}
 	}
+	if err := rows.Err(); err != nil {
+		return issue, err
+	}
 	for _, id := range order {
 		t := shows[id]
 		// Five named files at least, and four in five disagreeing: a show
@@ -77,10 +80,7 @@ func (s *Store) mismatchedShows() (HealthIssue, error) {
 		if !wrongTitles && !neverNamed {
 			continue
 		}
-		issue.Count++
-		if len(issue.Samples) < healthSamples {
-			issue.Samples = append(issue.Samples, HealthSample{ID: id, Name: t.name})
-		}
+		issue.Samples = append(issue.Samples, HealthSample{ID: id, Name: t.name})
 	}
 	return issue, rows.Err()
 }
@@ -111,9 +111,7 @@ func titlesAgree(a, b string) bool {
 func (s *Store) showsNamedUnlikeTheirFolders() (map[string]bool, error) {
 	rows, err := s.DB.Query(`
 		SELECT id, name, COALESCE(original_title, ''), COALESCE(path, '') FROM item
-		WHERE type = 'Series' AND COALESCE(path, '') <> ''
-		  AND NOT EXISTS (SELECT 1 FROM health_dismissed d
-		                  WHERE d.kind = 'MismatchedShows' AND d.key = item.id)`)
+		WHERE type = 'Series' AND COALESCE(path, '') <> ''`)
 	if err != nil {
 		return nil, err
 	}

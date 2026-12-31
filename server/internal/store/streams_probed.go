@@ -17,17 +17,18 @@ type ProbedStream struct {
 // PathItem is an item's id and file.
 type PathItem struct{ ID, Path string }
 
-// ItemsWithoutStreams lists videos with no tracks recorded and no failed probe.
+// ItemsWithoutStreams lists videos with no tracks recorded and no failed probe. A failure
+// marked "1" is from before a disk that was asleep was told from a broken file.
 func (s *Store) ItemsWithoutStreams(limit int) []PathItem {
 	rows, err := s.DB.Query(`
 		SELECT id, path FROM item i
 		WHERE i.is_folder = 0 AND i.path IS NOT NULL AND i.path <> ''
 		  AND i.type IN ('Movie', 'Episode', 'Video')
 		  AND NOT EXISTS (SELECT 1 FROM stream s WHERE s.item_id = i.id)
-		  AND NOT EXISTS (SELECT 1 FROM item_value v WHERE v.item_id = i.id AND v.kind = 'streams:failed')
+		  AND NOT EXISTS (SELECT 1 FROM item_value v WHERE v.item_id = i.id AND v.kind = 'streams:failed' AND v.value <> '1')
 		ORDER BY date_created DESC LIMIT ?`, limit)
 	if err != nil {
-		return nil
+		return nil // asked again in five minutes
 	}
 	defer rows.Close()
 	var out []PathItem

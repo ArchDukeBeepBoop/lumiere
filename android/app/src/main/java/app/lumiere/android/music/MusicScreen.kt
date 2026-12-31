@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -66,6 +67,7 @@ import app.lumiere.android.ui.TvSpace
 import app.lumiere.android.ui.TvType
 import app.lumiere.android.ui.focusCard
 import app.lumiere.android.ui.kept
+import app.lumiere.android.ui.pageGround
 import app.lumiere.android.ui.rememberTvScroll
 
 /**
@@ -78,11 +80,11 @@ fun MusicScreen(state: AppState, view: Item) {
     val server = state.server ?: return
     val userId = state.session?.userId ?: return
     val shelves = kept("shelves") { MusicShelves(server, userId, view.id) }
-    var tab by kept("tab") { mutableStateOf(MusicTab.Albums) }
+    var tab by kept("tab") { mutableStateOf(MusicTab.Listen) }
     /** The card the remote is on, told about over the band. */
     var told by remember { mutableStateOf<Item?>(null) }
 
-    BoxWithConstraints(Modifier.fillMaxSize().background(Palette.ground)) {
+    BoxWithConstraints(Modifier.fillMaxSize().pageGround()) {
         val band = maxHeight * TvSpace.strip
         Column(Modifier.fillMaxSize()) {
             Row(Modifier.fillMaxWidth().height(band).padding(start = TvSpace.margin, end = TvSpace.margin, bottom = 12.dp), verticalAlignment = Alignment.Bottom) {
@@ -93,14 +95,15 @@ fun MusicScreen(state: AppState, view: Item) {
                     MusicTab.entries.forEach { t -> TvPill({ tab = t; told = null }, selected = tab == t) { Text(t.name) } }
                 }
             }
-            if (tab == MusicTab.Songs) Songs(state, server, shelves)
+            if (tab == MusicTab.Listen) TvListen(state, server, view.id)
+            else if (tab == MusicTab.Songs) Songs(state, server, shelves)
             else SteeredPage {
                 when (tab) {
-                    // Top 10 Artists across the head of the albums, as on the Mac.
-                    MusicTab.Albums -> Covers(shelves.albums, onTold = { told = it }, head = { onHere -> TopArtistsRow(state, server, view.id, onHere) }) {
+                    // Each its own Top 10 across the head, as on the Mac.
+                    MusicTab.Albums -> Covers(shelves.albums, onTold = { told = it }, head = { onHere -> TopOf(state, server, view.id, artists = false, onHere) }) {
                         SquareCard(it, server) { state.push(Screen.Album(it.id)) }
                     }
-                    MusicTab.Artists -> Covers(shelves.artists, onTold = { told = it?.item }) { g ->
+                    MusicTab.Artists -> Covers(shelves.artists, onTold = { told = it?.item }, head = { onHere -> TopOf(state, server, view.id, artists = true, onHere) }) { g ->
                         ArtistCard(g, server) { state.push(Screen.Artist(g.item, view.id, g.ids, g.imageId, g.imageTag)) }
                     }
                     // Genres are 16:9 cards, so four across.
@@ -186,9 +189,10 @@ fun SquareCard(item: Item, server: Server, onClick: () -> Unit) {
 
 /** A song on a TV, by its cover or, on its own album's page, its number. */
 @Composable
-fun TrackRow(song: Item, server: Server, showArt: Boolean, onClick: () -> Unit) {
+fun TrackRow(song: Item, server: Server, showArt: Boolean, place: Int? = null, onClick: () -> Unit) {
     Row(Modifier.fillMaxWidth().focusCard(onClick).padding(horizontal = LocalFormFactor.current.gutter, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        place?.let { Text("$it", Modifier.width(30.dp), style = TvType.title, color = Palette.textMuted) }
         if (showArt) AlbumArt(cover(song, server, 120), Modifier.size(44.dp), 4.dp)
         else Text(song.indexNumber?.toString().orEmpty(), style = MaterialTheme.typography.labelMedium, modifier = Modifier.size(24.dp))
         Column(Modifier.weight(1f)) {

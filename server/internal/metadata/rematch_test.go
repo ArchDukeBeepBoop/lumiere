@@ -72,6 +72,11 @@ func cast(e *Enricher) (out string) {
 	return
 }
 
+func values(e *Enricher, id, kind string) []string {
+	all, _ := e.Store.ItemValues(id, kind)
+	return all
+}
+
 func TestRegressionACorrectedMatchBringsItsOwnText(t *testing.T) {
 	e, item := corrected(t, web)
 	if done, err := e.Rematch(t.Context(), item); err != nil || !done {
@@ -81,11 +86,11 @@ func TestRegressionACorrectedMatchBringsItsOwnText(t *testing.T) {
 		t.Errorf("still %q with %q", overview(e), cast(e))
 	}
 	for kind, want := range map[string]string{"studio": "W TV", "genre": "Animation", "tag": "space", "country": "GB"} {
-		if got := strings.Join(e.values("a", kind), ","); got != want {
+		if got := strings.Join(values(e, "a", kind), ","); got != want {
 			t.Errorf("%s is %q, want %q", kind, got, want)
 		}
 	}
-	if len(e.values("a", "match:before")) != 1 {
+	if len(values(e, "a", "match:before")) != 1 {
 		t.Error("the old text was not kept")
 	}
 	if left, _ := e.PendingRematch(10); len(left) != 0 {
@@ -118,7 +123,7 @@ func TestALockedDescriptionStays(t *testing.T) {
 	e, item := corrected(t, web)
 	e.Store.DB.Exec(`INSERT INTO item_value (item_id, kind, value) VALUES ('a', 'lock:overview', '1')`)
 	e.Rematch(t.Context(), item)
-	if overview(e) != oldStory || strings.Join(e.values("a", "studio"), "") != "W TV" {
+	if overview(e) != oldStory || strings.Join(values(e, "a", "studio"), "") != "W TV" {
 		t.Error("the lock was ignored, or held more than the description")
 	}
 }

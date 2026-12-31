@@ -35,7 +35,7 @@ extension SetupGuide {
             SetupHeading(title: "Add your libraries",
                          detail: "A library is a shelf of one kind of thing, such as Films or Anime, filled from one or more folders. Lumiere reads the folders, scans them, and keeps watching for anything new.")
             ServerLibraryEditor(app: app, showsRoom: false)
-            SettingsNote("Tip: files named like “Film Title (2019).mkv” or “Show/Season 1/Show S01E01.mkv” match on their own. Folders played without the server can be added later in Settings › Library.")
+            SettingsNote("Tip: files named like “Film Title (2019).mkv” or “Show/Season 1/Show S01E01.mkv” match on their own. Folders played without the server can be added later in Settings › Server.")
                 .padding(.top, Theme.Space.lg)
         }
     }
@@ -53,16 +53,22 @@ extension SetupGuide {
 struct SetupRoomsList: View {
     let app: AppModel
     @State private var libraries: [ServerLibrary] = []
+    @State private var unnamed: UnnamedLibraries
     @AppStorage(Preference.roomRequiresUnlock.name) private var unlock = Preference.roomRequiresUnlock.defaultValue
     @AppStorage(Preference.roomBlursCovers.name) private var blur = Preference.roomBlursCovers.defaultValue
     @AppStorage(Preference.looksUpPrivateLibraries.name) private var lookUp = Preference.looksUpPrivateLibraries.defaultValue
+
+    init(app: AppModel) {
+        self.app = app
+        _unnamed = State(initialValue: UnnamedLibraries(app))
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.Space.sm) {
             if libraries.isEmpty {
                 SettingsNote("Add a library first, then choose its room here.")
             }
-            ForEach(libraries) { library in
+            ForEach(libraries.filter { unnamed.names($0.id) }) { library in
                 Toggle(isOn: Binding(
                     get: { app.privateLibraryIds.contains(library.id) },
                     set: { on in
@@ -74,12 +80,13 @@ struct SetupRoomsList: View {
                 }
                 .toggleStyle(.switch)
             }
+            UnnamedLibrariesRow(count: libraries.count { !unnamed.names($0.id) }) { unnamed.nameAll() }
             Divider().padding(.vertical, Theme.Space.sm)
             Text("The Private Room").font(Theme.Font.cardTitle)
             Toggle("Ask for Touch ID or your password to open it", isOn: $unlock)
             Toggle("Blur its posters until you point at them", isOn: $blur)
             Toggle("Look its titles up on The Movie Database", isOn: $lookUp)
-            SettingsNote("Each room keeps its own look and settings. These, and the rest, are in Settings › Privacy.")
+            SettingsNote("Each room keeps its own look and settings. These, and the rest, are in Settings › Private Room.")
         }
         .task { libraries = (try? await app.client?.serverLibraries()) ?? [] }
     }

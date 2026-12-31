@@ -196,6 +196,6 @@ extension AppModel {
     /// state, and nothing said it: browsing works from the cache, but only these
     /// actually start.
     var playableOfflineCount: Int {
-        downloadRecords.filter { $0.state == .complete }.count
+        downloadRecords.filter { $0.state == .complete && !missingDownloads.contains($0.itemId) }.count
     }
 }

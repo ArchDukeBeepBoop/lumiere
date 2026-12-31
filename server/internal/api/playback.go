@@ -2,7 +2,6 @@ package api
 
 import (
 	"encoding/json"
-	"errors"
 	"log/slog"
 	"lumiere-server/internal/background"
 	"net/http"
@@ -55,10 +54,10 @@ func (h PlaybackHandler) PlaybackInfo(w http.ResponseWriter, r *http.Request) {
 	}
 
 	item, err := h.Store.ItemByID(id)
+	if unread(w, h.Log, err) {
+		return
+	}
 	if err != nil {
-		if !errors.Is(err, store.ErrNoItem) {
-			h.Log.Error("playback info lookup failed", "error", err, "item", id)
-		}
 		http.NotFound(w, r)
 		return
 	}

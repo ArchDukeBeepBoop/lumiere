@@ -88,7 +88,7 @@ func TestMissingEpisodesGroupByShowAndCanBeIgnored(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	issue, err := s.missingEpisodes()
+	issue, err := oneKind(s, "MissingEpisodes")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -101,16 +101,16 @@ func TestMissingEpisodesGroupByShowAndCanBeIgnored(t *testing.T) {
 	if err := s.DismissHealth("MissingEpisodesSeason", "s1"); err != nil {
 		t.Fatal(err)
 	}
-	if issue, _ = s.missingEpisodes(); issue.Count != 2 {
+	if issue, _ = oneKind(s, "MissingEpisodes"); issue.Count != 2 {
 		t.Errorf("after ignoring season 1, count = %d, want season 2's 2", issue.Count)
 	}
 	if err := s.DismissHealth("MissingEpisodes", "op"); err != nil {
 		t.Fatal(err)
 	}
-	if issue, _ = s.missingEpisodes(); issue.Count != 0 {
+	if issue, _ = oneKind(s, "MissingEpisodes"); issue.Count != 0 {
 		t.Errorf("an ignored show still counts %d", issue.Count)
 	}
-	if n, _ := s.RestoreHealth(); n != 2 {
+	if n, _ := s.RestoreHealth(""); n != 2 {
 		t.Errorf("restored %d, want 2", n)
 	}
 }
@@ -216,7 +216,7 @@ func TestAGapNamesTheMisfiledFilesThatMayFillIt(t *testing.T) {
 	gaps := HealthIssue{Samples: []HealthSample{{Name: "Aristocrat — 5 missing: season 1: 20, 21, 22, 23, 24"}, {Name: "Naruto — 1 missing: season 1: 12"}}}
 	misfiled := HealthIssue{Samples: []HealthSample{{Name: "Aristocrat — S01E20 sits in the season 2 folder among season 2 files"}}}
 	LinkGapsToMisfiled(&gaps, misfiled)
-	if !strings.Contains(gaps.Samples[0].Name, "1 misfiled file below may be these") {
+	if !strings.Contains(gaps.Samples[0].Name, "1 misfiled file may be these") {
 		t.Errorf("got %q", gaps.Samples[0].Name)
 	}
 	if strings.Contains(gaps.Samples[1].Name, "misfiled") {
@@ -228,12 +228,12 @@ func TestASuggestedOrderIsOfferedUntilChosenOrIgnored(t *testing.T) {
 	s := testStore(t)
 	s.DB.Exec(`INSERT INTO item (id, type, name, is_folder) VALUES ('g', 'Series', 'Gintama', 1)`)
 	s.DB.Exec(`INSERT INTO item_value (item_id, kind, value) VALUES ('g', 'tmdb:suggestedgroup', 'grp1` + "\t" + `DVD Order')`)
-	issue, err := s.orderSuggestions()
+	issue, err := oneKind(s, "OrderSuggestions")
 	if err != nil || issue.Count != 1 || issue.Samples[0].Path != "grp1" {
 		t.Fatalf("issue = %+v (%v)", issue, err)
 	}
 	s.DB.Exec(`INSERT INTO item_value (item_id, kind, value) VALUES ('g', 'tmdb:episodegroup', 'grp1')`)
-	if issue, _ = s.orderSuggestions(); issue.Count != 0 {
+	if issue, _ = oneKind(s, "OrderSuggestions"); issue.Count != 0 {
 		t.Error("a chosen order is still suggested")
 	}
 }

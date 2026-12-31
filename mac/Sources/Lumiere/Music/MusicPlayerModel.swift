@@ -1,6 +1,7 @@
 import Foundation
 import Observation
 import AVFoundation
+import Combine
 import LumiereKit
 
 /// The music player: a queue that outlives whatever screen you are on.
@@ -37,6 +38,7 @@ final class MusicPlayerModel {
     private(set) var isPlaying = false {
         didSet {
             guard oldValue != isPlaying else { return }
+            watchForSilence()
             // The same focus the video player takes. See AppModel+Playback.swift.
             onPlaybackStateChange?()
             onChange?()
@@ -52,6 +54,8 @@ final class MusicPlayerModel {
     var onSongHeard: ((LibraryEntry) -> Void)?
     /// The song, the queue or whether it plays changed.
     var onChange: (() -> Void)?
+    /// Something would not play, in words for the screen.
+    var onTrouble: ((String) -> Void)?
     var loudnessOf: ((String) async -> Double?)?
     /// Songs that go with this one, leaving out these ids.
     var moreLike: ((LibraryEntry, [String]) async -> [LibraryEntry])?
@@ -60,6 +64,7 @@ final class MusicPlayerModel {
     var heard = 0.0
     var hasCounted = false
     var lastTick: Double?
+    var silenceWatch: Task<Void, Never>?
     var gains: [String: Float] = [:]
     var trackGain: Float = 1 { didSet { player?.volume = effectiveGain } }
     var fade: Float = 1 { didSet { player?.volume = effectiveGain } }
@@ -119,9 +124,15 @@ final class MusicPlayerModel {
     /// The last queue index stocked into the player. The window is refilled from
     /// here rather than loading the whole queue up front.
     var loadedThrough: Int = -1
-    /// Identifies our own player items, so the end-of-track notification can be told
-    /// apart from the video player's.
-    var ourItemIDs: Set<ObjectIdentifier> = []
+    /// Which song each of our player items is. It also tells them apart from the video
+    /// player's, whose end is announced the same way.
+    var itemSongs: [ObjectIdentifier: String] = [:]
+    /// Watches which song the player has. See `followPlayer`.
+    var itemWatch: AnyCancellable?
+    /// Where this player began, until it has made a sound.
+    var unheardFrom: Int?
+    /// A song gone past because it would not load, until the next one is heard.
+    var skipped: String?
 
     var current: LibraryEntry? {
         queue.indices.contains(currentIndex) ? queue[currentIndex] : nil
@@ -168,7 +179,8 @@ final class MusicPlayerModel {
             resumesAt = nil
         }
         player?.play()
-        isPlaying = true
+        // With nothing to play this is not playing, and must not hold back the sync.
+        isPlaying = player != nil
     }
 
     func pause() {
@@ -249,7 +261,6 @@ final class MusicPlayerModel {
 
     func clear() {
         teardown()
-        ourItemIDs = []
         loadedThrough = -1
         queue = []
         originalQueue = []

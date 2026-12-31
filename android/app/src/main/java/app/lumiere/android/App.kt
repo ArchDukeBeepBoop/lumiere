@@ -29,7 +29,15 @@ import androidx.compose.ui.focus.onFocusChanged
 import app.lumiere.android.api.Item
 import app.lumiere.android.api.libraries
 import app.lumiere.android.api.tryTo
+import app.lumiere.android.downloads.Downloads
 import app.lumiere.android.downloads.DownloadsScreen
+import app.lumiere.android.downloads.MakeRoomScreen
+import app.lumiere.android.downloads.SavedShowScreen
+import app.lumiere.android.downloads.TripScreen
+import app.lumiere.android.downloads.keepUp
+import app.lumiere.android.handoff.Arrivals
+import app.lumiere.android.health.HealthKindScreen
+import app.lumiere.android.health.HealthScreen
 import app.lumiere.android.local.OnThisPhoneScreen
 import app.lumiere.android.music.AlbumScreen
 import app.lumiere.android.music.ArtistScreen
@@ -37,11 +45,13 @@ import app.lumiere.android.music.Music
 import app.lumiere.android.music.MusicGenreScreen
 import app.lumiere.android.music.MusicScreen
 import app.lumiere.android.music.PhoneNowPlaying
+import app.lumiere.android.player.ImmersiveLandscape
 import app.lumiere.android.player.PlayerScreen
 import app.lumiere.android.remote.PairingCode
 import app.lumiere.android.remote.RemoteHost
 import app.lumiere.android.remote.RemoteScreen
 import app.lumiere.android.settings.PhoneSettings
+import app.lumiere.android.settings.PhoneSettingsPage
 import app.lumiere.android.settings.TvSettings
 import app.lumiere.android.tv.DiagnosticsScreen
 import app.lumiere.android.tv.QuickToggles
@@ -58,7 +68,9 @@ import app.lumiere.android.ui.EditScreen
 import app.lumiere.android.ui.ExitDialog
 import app.lumiere.android.ui.FavouritesScreen
 import app.lumiere.android.ui.GenreScreen
+import app.lumiere.android.ui.HistoryScreen
 import app.lumiere.android.ui.HomeScreen
+import app.lumiere.android.ui.LibraryFilters
 import app.lumiere.android.ui.LibraryScreen
 import app.lumiere.android.ui.LocalCardMenu
 import app.lumiere.android.ui.LocalChanges
@@ -73,6 +85,7 @@ import app.lumiere.android.ui.PhoneLibraryScreen
 import app.lumiere.android.ui.PinPad
 import app.lumiere.android.ui.PlaylistScreen
 import app.lumiere.android.ui.PlaylistsScreen
+import app.lumiere.android.ui.SavedSearchScreen
 import app.lumiere.android.ui.Screensaver
 import app.lumiere.android.ui.SearchScreen
 import app.lumiere.android.ui.SetupScreen
@@ -80,6 +93,7 @@ import app.lumiere.android.ui.SignInScreen
 import app.lumiere.android.ui.Tint
 import app.lumiere.android.ui.WhileSeen
 import app.lumiere.android.ui.rememberTvScroll
+import app.lumiere.android.widget.ResumeWidget
 import coil.compose.LocalImageLoader
 import java.util.Calendar
 import kotlinx.coroutines.delay
@@ -118,10 +132,12 @@ internal fun App(state: AppState, theater: Boolean, onExit: () -> Unit) {
         Box(Modifier.fillMaxSize().onFocusChanged { state.hasRemote = it.hasFocus }) {
             // Whoever has the device when the room shuts sees nothing of it slide or fade away.
             key(state.timesShut) {
+                if (!tv && state.top is Screen.Player) ImmersiveLandscape()
                 Shell(state) { Page(state, it, tv) }
                 // The TV's alone: a phone has its own lock screen.
                 if (Flavor.tv && state.top !is Screen.Player) Screensaver(state, state.saverPool)
                 if (tv) TvActions(state) else PhoneActions(state)
+                state.filtering?.let { shelf -> LibraryFilters(shelf) { state.filtering = null } }
                 QuickToggles(state)
                 Notice.Host()
                 PairingCode()
@@ -151,7 +167,12 @@ private fun Page(state: AppState, screen: Screen, tv: Boolean) {
         is Screen.Player -> key(screen) { PlayerScreen(state, screen) }
         Screen.Search -> if (tv) TvSearchScreen(state) else SearchScreen(state)
         Screen.Settings -> if (tv) TvSettings(state) else PhoneSettings(state)
+        is Screen.SettingsPage -> PhoneSettingsPage(state, screen.section)
+        is Screen.SavedSearch -> SavedSearchScreen(state, screen.words)
         Screen.Downloads -> DownloadsScreen(state)
+        is Screen.SavedShow -> SavedShowScreen(state, screen.show)
+        Screen.Trip -> TripScreen(state)
+        Screen.MakeRoom -> MakeRoomScreen(state)
         Screen.Remote -> RemoteScreen(state)
         Screen.PhoneLibrary -> PhoneLibraryScreen(state)
         Screen.OnThisPhone -> OnThisPhoneScreen(state)
@@ -161,13 +182,16 @@ private fun Page(state: AppState, screen: Screen, tv: Boolean) {
         Screen.NowPlaying -> if (tv) TvNowPlayingScreen(state) else PhoneNowPlaying(state)
         is Screen.Edit -> EditScreen(state, screen.id)
         Screen.Favourites -> FavouritesScreen(state)
+        Screen.History -> HistoryScreen(state)
         Screen.Collections -> CollectionsScreen(state)
         Screen.Playlists -> PlaylistsScreen(state)
         is Screen.Playlist -> PlaylistScreen(state, screen.id, screen.name)
         is Screen.Person -> if (tv) TvPersonScreen(state, screen.id, screen.name) else PersonScreen(state, screen.id, screen.name)
-        is Screen.Genre -> GenreScreen(state, screen.name)
+        is Screen.Genre -> GenreScreen(state, screen.name, screen.tag)
         is Screen.MusicGenre -> MusicGenreScreen(state, screen.name, screen.libraryId, tv)
         Screen.DiagnosticsView -> DiagnosticsScreen(state)
+        Screen.Health -> HealthScreen(state)
+        is Screen.HealthOf -> HealthKindScreen(state, screen.kind)
         Screen.TvLibrary -> TvLibraryScreen(state)
         Screen.Setup -> SetupScreen(state)
     }
@@ -242,6 +266,11 @@ private fun Upkeep(state: AppState, activity: Activity, tv: Boolean) {
         val libraries = tryTo { server.libraries() }.getOrNull() ?: return@LaunchedEffect
         if (libraries.isEmpty()) state.push(Screen.Setup) else settings.setupDone = true
     }
+    val playing = state.top is Screen.Player
+    LaunchedEffect(server, signedIn, playing) { if (server != null && signedIn && !playing) state.keepUp() }
+    // A library made private is off the device's home screen at once.
+    LaunchedEffect(state.privateLibraries) { ResumeWidget.update(activity) }
+    WhileSeen(server, signedIn, settings.goesOnHere) { if (server != null && signedIn && settings.goesOnHere) Arrivals(state, activity).follow(server) }
     // The phone as remote: listening only on a TV, only when allowed in Settings.
     LaunchedEffect(tv, settings.phoneRemote, signedIn) {
         if (!Flavor.listensForRemote || !tv || !settings.phoneRemote || !signedIn) { RemoteHost.stop(); return@LaunchedEffect }

@@ -74,9 +74,10 @@ func registerSkipIntervalTests(_ t: TestRunner) {
             t.expect(nowPlaying.contains("SkipInterval.current"))
         }
         t.test("Settings offers it, resets it, lists it once changed, and keeps it per room") {
-            t.expect(source("Sources/Lumiere/Settings/SettingsView+Playback.swift").contains("SkipInterval.choices"))
-            t.expect(source("Sources/Lumiere/Settings/SettingsReset.swift").contains("Preference.skipSeconds.name"))
-            t.expect(source("Sources/Lumiere/Settings/SettingsCatalog.swift").contains("Preference.skipSeconds"))
+            guard case .choices(let choices)? = SettingsBook.setting(Preference.skipSeconds.name)?.control else {
+                return t.expect(false, "Settings does not offer it")
+            }
+            t.expectEqual(choices.map(\.value), SkipInterval.choices.map { .whole($0) })
             t.expect(RoomPreferences.keys.contains(Preference.skipSeconds.name),
                      "the private room would share the main room's interval")
         }

@@ -142,10 +142,11 @@ extension JellyfinClient {
         playSessionId: String?,
         positionSeconds: Double
     ) async throws {
+        guard let ticks = Ticks.from(seconds: positionSeconds) else { return }
         var body: [String: Any] = [
             "ItemId": itemId,
             "MediaSourceId": mediaSourceId,
-            "PositionTicks": Int64(max(0, positionSeconds) * 10_000_000),
+            "PositionTicks": ticks,
         ]
         if let playSessionId { body["PlaySessionId"] = playSessionId }
 
@@ -165,10 +166,11 @@ extension JellyfinClient {
         isPaused: Bool,
         eventName: String?
     ) async throws {
+        guard let ticks = Ticks.from(seconds: positionSeconds) else { return }
         var body: [String: Any] = [
             "ItemId": itemId,
             "MediaSourceId": mediaSourceId,
-            "PositionTicks": Int64(max(0, positionSeconds) * 10_000_000),
+            "PositionTicks": ticks,
             "IsPaused": isPaused,
             "IsMuted": false,
             "CanSeek": true,

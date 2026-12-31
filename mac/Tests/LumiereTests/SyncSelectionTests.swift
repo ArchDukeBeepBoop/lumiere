@@ -89,16 +89,8 @@ func registerSyncSelectionTests(_ t: TestRunner) {
 
     t.suite("Sync selection storage") { t in
 
-        /// An isolated defaults domain, so the suite cannot read or clobber the
-        /// real app's stored choice on this machine.
-        func scratchDefaults(_ name: String) -> UserDefaults {
-            let defaults = UserDefaults(suiteName: "lumiere.tests.\(name)")!
-            defaults.removePersistentDomain(forName: "lumiere.tests.\(name)")
-            return defaults
-        }
-
         t.test("a saved selection comes back") {
-            let defaults = scratchDefaults("roundtrip")
+            let defaults = scratchDefaults()
             SyncSelection(depth: .full, excludedLibraryIds: ["anime", "movies"])
                 .save(to: defaults)
             let loaded = SyncSelection.load(from: defaults)
@@ -109,13 +101,13 @@ func registerSyncSelectionTests(_ t: TestRunner) {
         t.test("nothing stored means everything, quickly") {
             // This is what a first run gets, and it has to match the behaviour the
             // app had before the panel existed.
-            let loaded = SyncSelection.load(from: scratchDefaults("empty"))
+            let loaded = SyncSelection.load(from: scratchDefaults())
             t.expectEqual(loaded.depth, .quick)
             t.expect(loaded.excludedLibraryIds.isEmpty)
         }
 
         t.test("an unreadable depth falls back rather than throwing") {
-            let defaults = scratchDefaults("garbage")
+            let defaults = scratchDefaults()
             defaults.set("thorough", forKey: "sync.depth")
             t.expectEqual(SyncSelection.load(from: defaults).depth, .quick)
         }
@@ -123,7 +115,7 @@ func registerSyncSelectionTests(_ t: TestRunner) {
         t.test("the stored exclusion list is stable between writes") {
             // A Set's iteration order is not, and an unstable plist value makes any
             // diff of the defaults file useless for checking what was remembered.
-            let defaults = scratchDefaults("stable")
+            let defaults = scratchDefaults()
             SyncSelection(excludedLibraryIds: ["c", "a", "b"]).save(to: defaults)
             t.expectEqual(defaults.stringArray(forKey: "sync.excludedLibraryIds"), ["a", "b", "c"])
         }

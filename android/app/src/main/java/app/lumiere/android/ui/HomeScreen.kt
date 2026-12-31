@@ -26,6 +26,9 @@ import androidx.compose.ui.unit.dp
 import app.lumiere.android.AppState
 import app.lumiere.android.Motion
 import app.lumiere.android.R
+import app.lumiere.android.Screen
+import app.lumiere.android.downloads.Downloads
+import app.lumiere.android.downloads.shownDownloads
 import app.lumiere.android.tv.OfflineHome
 import app.lumiere.android.tv.Wake
 
@@ -37,15 +40,23 @@ fun HomeScreen(state: AppState) {
     WhileSeen(feed, state.changes, feed.asks) { feed.load() }
     val titles = feed.titles
     val problem = feed.problem
-    Box(Modifier.fillMaxSize().background(Palette.ground)) {
+    Box(Modifier.fillMaxSize().pageGround()) {
         when {
             titles != null -> if (tv) TvHome(state, titles) else PhoneHome(state, feed, titles)
-            problem != null -> if (tv) OfflineHome(state, problem, feed::again) else Unanswered(problem, Modifier.align(Alignment.Center), feed::again)
+            problem != null -> if (tv) OfflineHome(state, problem, feed::again) else Away(state, problem, Modifier.align(Alignment.Center), feed::again)
             !tv -> Column(Modifier.statusBarsPadding()) { repeat(3) { SkeletonShelf() } }
         }
         if (tv) LaunchIcon(titles == null && problem == null)
-        if (titles != null && problem != null) OldNews(state, tv)
+        if (titles != null && problem != null) OldNews(state, problem, tv)
     }
+}
+
+/** No answer, and no Home saved: what is on the phone plays all the same. */
+@Composable
+private fun Away(state: AppState, problem: String, modifier: Modifier, again: () -> Unit) = Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
+    Unanswered(problem, again = again)
+    val here = state.shownDownloads().size
+    if (here > 0) LTextButton({ state.push(Screen.Downloads) }) { Text("Watch What's Downloaded ($here)") }
 }
 
 /** The app's icon where the launch window had it, fading into Home once there is one. */
@@ -59,11 +70,11 @@ private fun BoxScope.LaunchIcon(waiting: Boolean) {
     })
 }
 
-/** Said over a Home that the Mac has not answered for. A TV wakes the Mac by itself. */
+/** Said over a Home that is older than now, with the reason. A TV wakes the Mac by itself. */
 @Composable
-private fun BoxScope.OldNews(state: AppState, tv: Boolean) {
+private fun BoxScope.OldNews(state: AppState, problem: String, tv: Boolean) {
     if (tv) LaunchedEffect(Unit) { state.settings.wakeAddress.takeIf { it.isNotEmpty() }?.let { Wake.send(it) } }
-    Text("The Mac isn't answering. This is what was saved.", style = MaterialTheme.typography.labelLarge, color = Palette.textPrimary, textAlign = TextAlign.Center,
+    Text("$problem This is what was saved.", style = MaterialTheme.typography.labelLarge, color = Palette.textPrimary, textAlign = TextAlign.Center,
         modifier = Modifier.align(Alignment.TopCenter).then(if (tv) Modifier else Modifier.statusBarsPadding().padding(top = 52.dp))
             .padding(horizontal = 16.dp, vertical = 14.dp).background(Palette.surfaceRaised, RoundedCornerShape(50))
             .padding(horizontal = 16.dp, vertical = 8.dp))

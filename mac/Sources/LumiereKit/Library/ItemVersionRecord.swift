@@ -11,7 +11,7 @@ import GRDB
 /// separate thing they put there.
 ///
 /// Measured on the `3D` library: every `Clips/Compilations/…` folder came back with
-/// one item, while `Clips/Lantern Road` came back with seven, because Lantern Road's
+/// one item, while `Clips/Stone Harbor` came back with seven, because Stone Harbor's
 /// filenames differed enough that the server left them alone.
 public struct ItemVersionRecord: Codable, Sendable, Hashable,
                                 FetchableRecord, PersistableRecord {

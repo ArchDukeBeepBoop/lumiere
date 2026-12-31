@@ -75,13 +75,20 @@ func franchiseArtFor(nodes map[int]anilist.Node, component []int) anilist.Node {
 // franchiseArt dresses a franchise collection in AniList's art; false when
 // it is off or there is none, and the mosaic stands.
 func (h CollectionSuggestHandler) franchiseArt(ctx context.Context, id string, art anilist.Node) bool {
-	if !h.Store.AniListArtOn() || art.Cover == "" {
+	on, err := h.Store.AniListArtOn()
+	if err != nil {
+		return true // what stands, stands
+	}
+	if !on || art.Cover == "" {
 		return false
 	}
 	if ours, _ := h.Store.CollectionPosters(id); !ours {
 		return true
 	}
-	tags := h.Store.ImageTags(id)
+	tags, err := h.Store.ImageTags(id)
+	if err != nil {
+		return true
+	}
 	dir := filepath.Join(h.imageDir(), "franchises")
 	if tags["Primary"] != artTag(art.Cover) {
 		out := filepath.Join(dir, id+"-poster.jpg")
@@ -104,7 +111,11 @@ func (h CollectionSuggestHandler) franchiseArt(ctx context.Context, id string, a
 // showArt gives matched shows and films the poster or backdrop they lack,
 // from their own entry; returns how many pictures it added.
 func (h CollectionSuggestHandler) showArt(ctx context.Context, nodes map[int]anilist.Node, matched map[int][]string) int {
-	if !h.Store.AniListArtOn() {
+	if on, err := h.Store.AniListArtOn(); err != nil || !on {
+		return 0
+	}
+	prefer, err := h.Store.PosterPreference()
+	if err != nil {
 		return 0
 	}
 	added := 0
@@ -118,7 +129,10 @@ func (h CollectionSuggestHandler) showArt(ctx context.Context, nodes map[int]ani
 			if ctx.Err() != nil {
 				return added
 			}
-			tags := h.Store.ImageTags(item)
+			tags, err := h.Store.ImageTags(item)
+			if err != nil {
+				continue
+			}
 			for _, pic := range []struct{ kind, url, file string }{
 				{"Primary", n.Cover, item + "-poster.jpg"},
 				{"Backdrop", n.Banner, item + "-backdrop.jpg"},
@@ -129,7 +143,7 @@ func (h CollectionSuggestHandler) showArt(ctx context.Context, nodes map[int]ani
 				// A gap is filled; a poster is replaced only where AniList's is
 				// preferred over TMDB's. See store.PosterWins.
 				if tags[pic.kind] != "" && (pic.kind != "Primary" || !store.PosterWins(
-					h.Store.CurrentPosterSource(item), store.SourceAniList, h.Store.PosterPreference())) {
+					h.Store.CurrentPosterSource(item), store.SourceAniList, prefer)) {
 					continue
 				}
 				out := filepath.Join(dir, pic.file)
@@ -151,7 +165,7 @@ func (h CollectionSuggestHandler) showArt(ctx context.Context, nodes map[int]ani
 // refreshArt re-reads entries cached before banners were asked for, where a
 // franchise or a show would use them.
 func (h CollectionSuggestHandler) refreshArt(ctx context.Context, c *anilist.Client, nodes map[int]anilist.Node, matched map[int][]string) {
-	if !h.Store.AniListArtOn() {
+	if on, err := h.Store.AniListArtOn(); err != nil || !on {
 		return
 	}
 	var stale []int

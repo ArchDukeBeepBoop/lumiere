@@ -95,6 +95,10 @@ fun parseItem(o: JSONObject): Item {
         extraType = o.str("ExtraType"),
         childCount = o.int("ChildCount"),
         dateCreated = o.optString("DateCreated").ifEmpty { null },
+        originalTitle = o.str("OriginalTitle"),
+        tags = o.optJSONArray("Tags")?.let { a -> List(a.length()) { a.optString(it) } }.orEmpty(),
+        episodes = o.int("LumiereEpisodes"), episodesWatched = o.int("LumiereWatched"),
+        missing = o.str("LumiereMissing"),
         chapters = o.optJSONArray("Chapters").objects().map {
             Chapter(it.optLong("StartPositionTicks") / TICKS_PER_SECOND.toDouble(), it.str("Name"))
         },

@@ -273,5 +273,6 @@ public enum DemoFixtures {
 
         try await seedDetails(for: seeded.map(\.0), database: database)
         await seedArtwork(for: seeded.map(\.0), pipeline: pipeline)
+        if hasFolders { try await seedFolders(database: database, pipeline: pipeline, now: now) }
     }
 }

@@ -1,14 +1,13 @@
 package metadata
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
-	"fmt"
-	"io"
-	"net/http"
+	"context"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
+
+	"lumiere-server/internal/safefs"
 )
 
 // FetchImage stores a TMDB picture (size and path, "w780/abc.jpg") as an
@@ -18,42 +17,57 @@ func (e *Enricher) FetchImage(itemID, kind, path string) error {
 }
 
 func (e *Enricher) fetchImage(itemID, kind, path string) error {
-	response, err := e.TMDB.HTTP.Get(ImageBase + path)
+	return e.putImage(itemID, kind, path, false)
+}
+
+// ReplaceImage is FetchImage over a picture chosen by hand too, or removed: asked for by name.
+func (e *Enricher) ReplaceImage(itemID, kind, path string) error {
+	return e.putImage(itemID, kind, path, true)
+}
+
+func (e *Enricher) putImage(itemID, kind, path string, replace bool) error {
+	if replace && e.Store.IsLocked(itemID, "Images") {
+		return nil
+	}
+	if !replace {
+		// Taken off by hand, and to stay off.
+		if removed, err := e.Store.ItemValues(itemID, "art:removed"); err != nil || slices.Contains(removed, kind) {
+			return err
+		}
+	}
+	picture, err := e.TMDB.Picture(context.Background(), path)
 	if err != nil {
 		return err
 	}
-	defer response.Body.Close()
-	if response.StatusCode != http.StatusOK {
-		return fmt.Errorf("image: %s", response.Status)
-	}
-
-	// Capped: an unbounded read from a remote host is a memory budget somebody
-	// else controls.
-	body, err := io.ReadAll(io.LimitReader(response.Body, 12<<20))
-	if err != nil {
-		return err
-	}
-
-	sum := sha256.Sum256(body)
-	tag := hex.EncodeToString(sum[:16])
 	dir := filepath.Join(e.ImageDir, "metadata")
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return err
 	}
-	extension := ".jpg"
-	if strings.Contains(response.Header.Get("Content-Type"), "png") {
-		extension = ".png"
-	}
-	file := filepath.Join(dir, itemID+"-"+strings.ToLower(kind)+extension)
-	if err := os.WriteFile(file, body, 0o600); err != nil {
+	file := filepath.Join(dir, itemID+"-"+strings.ToLower(kind)+picture.Ext)
+	if err := safefs.WriteFile(dir, file, picture.Body, 0o600); err != nil {
 		return err
 	}
-
-	// The tag is the content hash, so the client's artwork cache — which keys
-	// on the tag and never revalidates — busts exactly when the picture does.
-	_, err = e.Store.DB.Exec(`
+	tx, err := e.Store.DB.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if replace {
+		// The old one goes in the same step, now that there is one to put in its place.
+		for _, q := range []string{
+			`DELETE FROM image WHERE item_id = ? AND kind = ? AND idx = 0`,
+			`DELETE FROM item_value WHERE item_id = ? AND kind = 'art:removed' AND value = ?`,
+		} {
+			if _, err := tx.Exec(q, itemID, kind); err != nil {
+				return err
+			}
+		}
+	}
+	if _, err := tx.Exec(`
 		INSERT INTO image (item_id, kind, idx, path, tag) VALUES (?,?,?,?,?)
 		ON CONFLICT(item_id, kind, idx) DO UPDATE SET path = excluded.path, tag = excluded.tag`,
-		itemID, kind, 0, file, tag)
-	return err
+		itemID, kind, 0, file, picture.Tag); err != nil {
+		return err
+	}
+	return tx.Commit()
 }

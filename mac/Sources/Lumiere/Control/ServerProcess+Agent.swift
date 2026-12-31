@@ -63,16 +63,18 @@ extension ServerProcess {
         Task { await ServerAgent.terminate() }
     }
 
-    func agentStopAndWait() async {
+    /// False when the job is still there after ten seconds.
+    func agentStopAndWait() async -> Bool {
         userStopped = true
         probe?.cancel()
         probe = nil
         state = .stopped
         await ServerAgent.terminate()
         for _ in 0..<100 {
-            guard let job = await ServerAgent.job(), job.running else { return }
+            guard let job = await ServerAgent.job(), job.running else { return true }
             try? await Task.sleep(for: .milliseconds(100))
         }
+        return false
     }
 
     func agentRestart() async {
@@ -85,15 +87,22 @@ extension ServerProcess {
     }
 
     /// Brings the menu's picture in line with what is really happening, each
-    /// beat: whether it answers, whether it refused, what launchd says.
-    func sync() async {
-        guard mode == .agent else { return }
-        if state == .starting, probe != nil { return } // a start is being watched
+    /// beat: whether it answers, whether it refused, what launchd says. Returns
+    /// whether it answered, so the watchdog need not ask the same again.
+    @discardableResult
+    func sync() async -> Bool {
+        guard mode == .agent else { return state == .running ? await isLive() : false }
+        if state == .starting, probe != nil { return false } // a start is being watched
         if await isLive() {
             libraryMissing = false
             if state != .running { state = .running }
-            return
+            return true
         }
+        await explainSilence()
+        return false
+    }
+
+    private func explainSilence() async {
         if let why = ServerFiles.refusal() {
             libraryMissing = true
             state = .failed(why)

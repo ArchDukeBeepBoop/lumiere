@@ -4,6 +4,9 @@ import android.media.MediaCodecInfo.CodecProfileLevel
 import android.media.MediaCodecList
 import app.lumiere.android.api.Item
 import app.lumiere.android.api.MediaStream
+import app.lumiere.android.api.Server
+import app.lumiere.android.api.tryTo
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * What this device can decode, asked before playing rather than found out as a black screen. Sound it can't decode is
@@ -47,6 +50,17 @@ object Compatibility {
         }
         return if (fits) null else "This device can't decode $width × $height ${if (deep) "10-bit " else ""}$name video. It plays on the Mac."
     }
+
+    /** The video formats this device has nothing to decode with. */
+    val undecodable: List<String> by lazy { listOf("hevc", "h264", "av1", "vp9", "vp8", "mpeg2video", "mpeg4", "vc1").filter { videoProblem(MediaStream(0, "Video", null, null, it, false, false)) != null } }
+
+    /** None of its sound can be decoded here, so the Mac has to convert it as it plays. */
+    fun soundNeedsMac(item: Item, able: (String?) -> Boolean = ::canDecodeAudio): Boolean =
+        item.streams.filter { it.type == "Audio" }.let { all -> all.isNotEmpty() && all.none { able(it.codec) } }
+
+    /** Whether [audio] is to be converted. Of a [saved] copy only while the Mac answers: silent is better than not at all. */
+    suspend fun converts(item: Item, audio: MediaStream, saved: Boolean, mac: Server, able: (String?) -> Boolean = ::canDecodeAudio): Boolean =
+        if (!saved) !able(audio.codec) else soundNeedsMac(item, able) && withTimeoutOrNull(2_000) { tryTo { mac.publicInfo() }.isSuccess } == true
 
     /** The audio that will play: the show's own, Japanese in an [anime] library, else the file's default, else its first. */
     fun chooseAudio(item: Item, anime: Boolean, remembered: String?): MediaStream? {

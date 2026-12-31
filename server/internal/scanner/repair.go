@@ -15,8 +15,7 @@ import (
 // openings, and a Dr Stone with no artwork beside the real Dr. STONE.
 //
 // Idempotent and safe to run at every startup: each step only touches rows that
-// still have the problem.
-// Repair returns how many rows it changed into something new — a film that
+// still have the problem. It returns how many rows it changed into something new — a film that
 // became an episode of a show that did not exist a moment ago — so the caller
 // can send the metadata pass after them even on a scan that added no files.
 func Repair(db *sql.DB, log *slog.Logger) (int, error) {
@@ -96,6 +95,12 @@ func repair(db *sql.DB, log *slog.Logger) (int, error) {
 	} else if healed > 0 {
 		log.Info("repair: healed season links", "episodes", healed)
 	}
+	// Every episode under a show, and every season listed once. See lostshows.go.
+	if settled, err := settleSeasons(db, log); err != nil {
+		return 0, err
+	} else {
+		folded += settled
+	}
 	// Two rows for one file — the import's twin of a file the scanner found
 	// first. Folded into the scanner's row. See store.MergeTwins.
 	if merged, err := (&store.Store{DB: db}).MergeTwins(); err != nil {
@@ -158,77 +163,7 @@ func repair(db *sql.DB, log *slog.Logger) (int, error) {
 		log.Info("repair: filed stray collections into the Collections library", "count", homed)
 		folded += homed
 	}
-	return folded, restoreAddedDates(db, log)
-}
-
-// mergeDuplicateSeries folds a scanner-made show into the one it belongs to.
-//
-// Matched on the folder, which is the identity the scanner should have used in
-// the first place: two series rows whose episodes live under the same directory
-// are one show. The posterless copy loses.
-func mergeDuplicateSeries(db *sql.DB, log *slog.Logger) error {
-	rows, err := db.Query(`
-		SELECT dupe.id, keep.id, keep.name
-		FROM item dupe
-		JOIN item keep ON keep.type = 'Series' AND keep.id <> dupe.id
-		WHERE dupe.type = 'Series'
-		  -- The duplicate is the one with no artwork; the imported row has it.
-		  AND NOT EXISTS (SELECT 1 FROM image g WHERE g.item_id = dupe.id)
-		  AND EXISTS (SELECT 1 FROM image g WHERE g.item_id = keep.id)
-		  -- Same show: their episodes sit under one directory — that folder
-		  -- itself, so "Rurouni Kenshin" does not claim "Rurouni Kenshin (2023)",
-		  -- whose path it merely begins.
-		  AND EXISTS (
-			SELECT 1 FROM item a JOIN item b
-			  ON substr(a.path, 1, length(keep.path) + 1) = keep.path || '/'
-			WHERE a.series_id = dupe.id AND b.id = keep.id
-			  AND keep.path IS NOT NULL AND keep.path <> ''
-		  )`)
-	if err != nil {
-		return err
-	}
-	defer rows.Close()
-
-	type merge struct{ from, to, name string }
-	var merges []merge
-	for rows.Next() {
-		var m merge
-		if err := rows.Scan(&m.from, &m.to, &m.name); err != nil {
-			return err
-		}
-		merges = append(merges, m)
-	}
-	if err := rows.Err(); err != nil {
-		return err
-	}
-
-	for _, m := range merges {
-		tx, err := db.Begin()
-		if err != nil {
-			return err
-		}
-		// The episodes move first, then the seasons, then the empty shell goes.
-		if _, err := tx.Exec(
-			`UPDATE item SET series_id = ? WHERE series_id = ?`, m.to, m.from); err != nil {
-			tx.Rollback()
-			return err
-		}
-		if _, err := tx.Exec(
-			`UPDATE item SET parent_id = ? WHERE parent_id = ? AND type = 'Season'`,
-			m.to, m.from); err != nil {
-			tx.Rollback()
-			return err
-		}
-		if _, err := tx.Exec(`DELETE FROM item WHERE id = ?`, m.from); err != nil {
-			tx.Rollback()
-			return err
-		}
-		if err := tx.Commit(); err != nil {
-			return err
-		}
-		log.Info("repair: merged duplicate series", "into", m.name)
-	}
-	return nil
+	return folded, datedByFirstEpisode(db, log)
 }
 
 // reclassifyExtras marks the supplements the first scan filed as episodes.
@@ -285,14 +220,3 @@ func reclassifyExtras(db *sql.DB, log *slog.Logger) error {
 	log.Info("repair: reclassified supplements", "rows", len(changes))
 	return tx.Commit()
 }
-
-// restoreAddedDates puts back the timestamp the file actually has.
-//
-// The scan stamped its own clock on everything it added, which put a decade of
-// never-catalogued extras at the top of every Latest shelf. Only rows whose
-// date is inside the window that scan ran in are touched, so nothing Jellyfin
-// dated is disturbed.
-// scanEpoch is the moment the scanner first ran here. Nothing legitimately
-// dated after it came from Jellyfin, so anything later with a path on disk is a
-// row this scanner wrote and can be re-dated from the file.
-const scanEpoch = "2026-09-09T02:00:00Z"

@@ -59,7 +59,10 @@ func (h EditHandler) Edit(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var exists int
-	if err := h.Store.DB.QueryRow(`SELECT count(*) FROM item WHERE id = ?`, itemID).Scan(&exists); err != nil || exists == 0 {
+	if err := h.Store.DB.QueryRow(`SELECT count(*) FROM item WHERE id = ?`, itemID).Scan(&exists); unread(w, h.Log, err) {
+		return
+	}
+	if exists == 0 {
 		writeJSON(w, http.StatusNotFound, errorBody{"no such item"})
 		return
 	}
@@ -94,8 +97,14 @@ func (h EditHandler) Edit(w http.ResponseWriter, r *http.Request) {
 	// A collection renamed by hand keeps its name: Scan, Identify and the
 	// nightly passes name collections from the movie database, and would
 	// otherwise put the old name back.
-	if body.Name != nil && h.Store.IsContainer(itemID) {
-		h.Store.SetItemValue(itemID, "lock:name", "1")
+	if body.Name != nil {
+		held, err := h.Store.IsContainer(itemID)
+		if err == nil && held {
+			err = h.Store.SetItemValue(itemID, "lock:name", "1")
+		}
+		if unread(w, h.Log, err) {
+			return
+		}
 	}
 	w.WriteHeader(http.StatusNoContent)
 }

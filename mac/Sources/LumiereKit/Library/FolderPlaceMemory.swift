@@ -1,7 +1,7 @@
 import Foundation
 
-/// Where the folder view was: the folder open in each library, and how far
-/// down each folder was scrolled.
+/// Where the reader was: how far down each page was scrolled, how much of it
+/// was loaded, and the folder open in each library.
 ///
 /// Leaving the folder view — to the player, a detail page, another section —
 /// put it back at the top of the library, so a file twenty folders and three
@@ -38,6 +38,25 @@ public struct FolderPlaceMemory: Sendable {
 
     public mutating func remember(offset: Double, for key: String) {
         if offsets.updateValue(max(0, offset), forKey: key) == nil { order.append(key) }
-        if order.count > Self.limit { offsets[order.removeFirst()] = nil }
+        if order.count > Self.limit {
+            let oldest = order.removeFirst()
+            offsets[oldest] = nil
+            counts[oldest] = nil
+        }
+    }
+
+    /// How many rows a paged list had, so it is read back as long as it was.
+    private var counts: [String: Int] = [:]
+    public static let countLimit = 3000
+
+    public func count(_ key: String) -> Int { min(counts[key] ?? 0, Self.countLimit) }
+
+    public mutating func remember(count: Int, for key: String) { counts[key] = count }
+
+    /// For a list put in a new order: its old place means nothing.
+    public mutating func forget(_ key: String) {
+        offsets[key] = nil
+        counts[key] = nil
+        order.removeAll { $0 == key }
     }
 }

@@ -44,7 +44,7 @@ func smartRoomFixture(t *testing.T) (CollectionSuggestHandler, *store.Store) {
 			open, "m", openFolder, int64(12*60*10_000_000))
 		exec(`INSERT INTO item_value (item_id, kind, value) VALUES (?, 'studio', 'Loud Studio')`, open)
 	}
-	s.SetMeta(metaPrivateLibraries, roomView)
+	s.SetMeta(store.MetaPrivateLibraries, roomView)
 	return CollectionSuggestHandler{Store: s, DataDir: dir, Log: slog.New(slog.NewTextHandler(io.Discard, nil))}, s
 }
 

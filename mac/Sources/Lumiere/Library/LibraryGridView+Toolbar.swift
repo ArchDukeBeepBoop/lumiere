@@ -52,10 +52,10 @@ extension LibraryGridView {
         // Flat, the page's own ground: the glass panel read as a box laid over
         // the library, and the Director did not want it (2026-12-20).
         .background(Theme.Palette.canvas)
-        .onChange(of: filter) { Task { await reload() } }
+        .onChange(of: filter) { startOver() }
         .onChange(of: SortState(sort: sort, descending: descending)) {
             LibrarySortMemory.write(libraryId, sort: sort, descending: descending)
-            Task { await reload() }
+            startOver()
         }
     }
 

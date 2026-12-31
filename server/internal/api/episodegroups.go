@@ -31,7 +31,10 @@ func (h *MetadataHandler) EpisodeGroups(w http.ResponseWriter, r *http.Request) 
 	// only a handful — the sheet shows every order a show has, rarely more
 	// than five.
 	seriesID := store.NormalizeID(r.PathValue("seriesId"))
-	local := enricher.LocalSeasonSizes(seriesID)
+	local, err := enricher.LocalSeasonSizes(seriesID)
+	if unread(w, h.Log, err) {
+		return
+	}
 	fits := map[string]float64{}
 	for i, g := range groups {
 		if i >= 8 {
@@ -41,9 +44,13 @@ func (h *MetadataHandler) EpisodeGroups(w http.ResponseWriter, r *http.Request) 
 			fits[g.ID] = metadata.Fit(local, sizes)
 		}
 	}
+	selected, err := enricher.EpisodeGroup(seriesID)
+	if unread(w, h.Log, err) {
+		return
+	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"Groups":   groups,
-		"Selected": enricher.EpisodeGroup(seriesID),
+		"Selected": selected,
 		"Fits":     fits,
 	})
 }
@@ -80,9 +87,10 @@ func (h *MetadataHandler) groupContext(w http.ResponseWriter, r *http.Request) (
 		writeJSON(w, http.StatusBadRequest, errorBody{"no TMDB key set on the server"})
 		return nil, "", false
 	}
-	var tmdbID string
-	h.Store.DB.QueryRow(`SELECT value FROM item_value WHERE item_id = ? AND kind = 'provider:Tmdb'`,
-		store.NormalizeID(r.PathValue("seriesId"))).Scan(&tmdbID)
+	tmdbID, err := h.Store.ProviderID(store.NormalizeID(r.PathValue("seriesId")), "Tmdb")
+	if unread(w, h.Log, err) {
+		return nil, "", false
+	}
 	if tmdbID == "" {
 		writeJSON(w, http.StatusNotFound, errorBody{"this show is not matched to TMDB"})
 		return nil, "", false
@@ -101,8 +109,9 @@ func (h *MetadataHandler) Frames(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusAccepted)
 		return
 	}
-	background.Go("episode orders", func() {
+	background.Go("frames", func() {
 		defer framesRunning.Store(false)
+		defer background.Working("Taking pictures from videos")()
 		taken, err := media.Frames(h.Store.DB, media.FindFFmpeg(), h.ImageDir, 500, h.Log)
 		if err != nil {
 			h.Log.Error("frames: on-demand pass failed", "error", err)

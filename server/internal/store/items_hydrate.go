@@ -30,6 +30,9 @@ func (s *Store) hydrate(items []Item) error {
 	if err := s.hydrateUnplayed(byID, in, args); err != nil {
 		return err
 	}
+	if err := s.hydrateEpisodeFigures(byID); err != nil {
+		return err
+	}
 	if err := s.hydrateCounts(byID, in, args); err != nil {
 		return err
 	}

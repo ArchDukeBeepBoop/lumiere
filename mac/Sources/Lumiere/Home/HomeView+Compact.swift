@@ -72,6 +72,7 @@ struct CompactHomeView: View {
             .padding(.vertical, Theme.Space.xl)
         }
         .polishedScrolling()
+        .keepsPlace("home:compact")
     }
 
     private var header: some View {
@@ -149,6 +150,7 @@ struct CompactResumeRow: View {
                 }
             }
             Spacer(minLength: 0)
+            IncompleteMark(item: entry.item, style: .inRow)
         }
         .padding(Theme.Space.md)
         .background(isHovering ? Theme.Palette.surfaceRaised : Theme.Palette.surface)

@@ -12,7 +12,7 @@ import LumiereKit
 final class PinnedCollectionRows {
     static let shared = PinnedCollectionRows()
 
-    struct Row: Identifiable {
+    struct Row: Identifiable, Equatable {
         let id: String
         let name: String
         let entries: [LibraryEntry]
@@ -44,21 +44,19 @@ final class PinnedCollectionRows {
     /// Reads each pinned collection's titles, in the collection's own order.
     func load(repository: LibraryRepository) async {
         let asked = room
-        var built: [Row] = []
-        for pin in Self.pinned {
-            // A failed read keeps that row as it was rather than dropping it.
-            guard let all = try? await repository.collectionItems(collectionId: pin.id) else {
-                if let kept = rows.first(where: { $0.id == pin.id }) { built.append(kept) }
-                continue
-            }
+        let pins = Self.pinned
+        let answers: [[LibraryEntry]?] = await pins.map(\.id).sideBySide { id in
+            guard let all = try? await repository.collectionItems(collectionId: id) else { return nil }
             // Pins made before each room kept its own can name the other's.
-            let entries = await repository.visible(all)
-            if !entries.isEmpty {
-                built.append(Row(id: pin.id, name: pin.name, entries: Array(entries.prefix(40))))
-            }
+            return Array(await repository.visible(all).prefix(40))
         }
         guard asked == room else { return }
-        rows = built
+        let built: [Row] = zip(pins, answers).compactMap { pin, entries in
+            // A failed read keeps that row as it was rather than dropping it.
+            guard let entries else { return rows.first { $0.id == pin.id } }
+            return entries.isEmpty ? nil : Row(id: pin.id, name: pin.name, entries: entries)
+        }
+        if built != rows { rows = built }
     }
 
     func clearForRoomChange() {

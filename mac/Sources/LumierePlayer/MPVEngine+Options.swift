@@ -66,7 +66,7 @@ extension MPVEngine {
             for pair in extra.split(separator: ",") {
                 let parts = pair.split(separator: "=", maxSplits: 1).map(String.init)
                 guard parts.count == 2 else { continue }
-                Diagnostics.log("[mpv] option override \(parts[0])=\(parts[1])")
+                Diagnostics.log("[mpv] option override \(parts[0])")
                 setOption(parts[0], parts[1])
             }
         }

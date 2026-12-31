@@ -24,14 +24,23 @@ extension DetailModel {
     /// affect — and doing it on every write would make the page flicker for a
     /// change to one row.
     func refreshFromCache() async {
-        entry = try? await repository.entry(id: itemId)
+        // A failed read keeps the page: an empty one is torn down to a spinner.
+        do {
+            let fresh = try await repository.entry(id: itemId)
+            // No row: a title this Mac has not synced. What the server gave stays.
+            if let fresh, fresh != entry { entry = fresh }
+        } catch {
+            // Leaving the page ends the read, and a page that is gone needs no other.
+            if Task.isCancelled { return }
+            Diagnostics.log("[detail] kept the page: \(error.localizedDescription)")
+        }
         if isSeries {
             // From the cache only. This runs on every watch-state write under
             // the show, and a server round trip each time is what made a
             // season of ticks crawl.
             if let seasonId = selectedSeasonId,
                let cached = try? await repository.episodes(seriesId: itemId, seasonId: seasonId),
-               cached != episodes {
+               seasonId == selectedSeasonId, cached != episodes {
                 episodes = cached
             }
             // And the season posters. A season's unwatched corner is drawn
@@ -47,7 +56,7 @@ extension DetailModel {
     /// Re-reads the seasons already on screen, keeping the selection.
     func refreshSeasonsFromCache() async {
         guard let fresh = try? await repository.seasons(seriesId: itemId),
-              fresh.map(\.id) == seasons.map(\.id)
+              fresh != seasons, fresh.map(\.id) == seasons.map(\.id)
         else { return }
         seasons = fresh
     }
@@ -55,9 +64,7 @@ extension DetailModel {
     /// Redraws the page whenever watch state under it changes in the cache,
     /// whoever wrote it — this page, the player, a sync, another window.
     func observeWatchState() async {
-        var isFirst = true
         for await _ in await repository.watchStateChanges(under: itemId) {
-            if isFirst { isFirst = false; continue }
             // regression: behind a playing episode this re-read the page every
             // ten seconds, once per resume position the feed wrote. It waits
             // for the player to close, then redraws once.

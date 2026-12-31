@@ -12,7 +12,8 @@ WORK="$(mktemp -d)"
 PORT=18198
 BASE="http://127.0.0.1:$PORT"
 H='X-Emby-Authorization: MediaBrowser Client="e2e", Device="e2e", DeviceId="e2e", Version="1"'
-trap 'kill $PID 2>/dev/null || true; rm -rf "$WORK"' EXIT
+PID=
+trap '[ -z "$PID" ] || kill $PID 2>/dev/null || true; rm -rf "$WORK"' EXIT
 
 fail() { echo "    ✗ $*" >&2; exit 1; }
 
@@ -31,7 +32,7 @@ done
 PID=$!
 for _ in $(seq 1 50); do curl -sf "$BASE/System/Info/Public" >/dev/null && break; sleep 0.2; done
 
-curl -s "$BASE/Lumiere/Setup" | grep -q '"NeedsAccount":true' || fail "a new server does not ask for its first account"
+curl -s "$BASE/Lumiere/Setup" | grep '"NeedsAccount":true' > /dev/null || fail "a new server does not ask for its first account"
 TOKEN="$(curl -s -H "$H" -X POST "$BASE/Lumiere/Setup/Account" -d '{"Username":"e2e","Password":"e2e-password"}' \
 	| python3 -c 'import sys,json; print(json.load(sys.stdin)["AccessToken"])')" || fail "first account"
 A="X-Emby-Token: $TOKEN"
@@ -41,7 +42,7 @@ code=$(curl -s -o /dev/null -w '%{http_code}' -H "$H" -X POST "$BASE/Lumiere/Set
 curl -sf -H "$A" -X POST "$BASE/Lumiere/Libraries" \
 	-d "{\"Name\":\"Films\",\"CollectionType\":\"movies\",\"Paths\":[\"$WORK/media/Films\"]}" >/dev/null || fail "create library"
 for _ in $(seq 1 100); do
-	curl -s -H "$A" "$BASE/Library/Refresh/Status" | grep -q '"Running":false' && break; sleep 0.3
+	curl -s -H "$A" "$BASE/Library/Refresh/Status" | grep '"Running":false' > /dev/null && break; sleep 0.3
 done
 COUNT=$(curl -s -H "$A" "$BASE/Items?Recursive=true&IncludeItemTypes=Movie" | python3 -c 'import sys,json; print(json.load(sys.stdin)["TotalRecordCount"])')
 [ "$COUNT" = 2 ] || fail "the scan found $COUNT films, not 2"

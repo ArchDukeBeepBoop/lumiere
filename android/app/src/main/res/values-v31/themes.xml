@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- From Android 12 the system draws the launch screen: the icon cut to a circle, unless told what to draw. -->
+<resources>
+    <style name="Theme.Lumiere" parent="Theme.Lumiere.Plain">
+        <item name="android:windowSplashScreenBackground">@color/canvas</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/splash_icon</item>
+    </style>
+</resources>

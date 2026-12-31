@@ -16,58 +16,59 @@ func (s *Store) duplicateCollections() (HealthIssue, error) {
 	// and the report runs after every sync.
 	type box struct {
 		id, name, key string
+		private       bool
 		members       map[string]bool
 	}
-	rows, err := s.DB.Query(`SELECT id, name FROM item i WHERE type = 'BoxSet'
-		AND NOT EXISTS (SELECT 1 FROM health_dismissed x WHERE x.kind = 'DuplicateCollections' AND x.key = i.id)`)
+	rooms, err := s.LibraryRooms()
 	if err != nil {
 		return issue, err
 	}
+	rows, err := s.DB.Query(`SELECT id, name, COALESCE(library_id, '') FROM item WHERE type = 'BoxSet'`)
+	if err != nil {
+		return issue, err
+	}
+	defer rows.Close()
+	// Compared in its own room only: the other room's names are not given.
 	var boxes []*box
 	byID := map[string]*box{}
 	for rows.Next() {
 		b := &box{members: map[string]bool{}}
-		if err := rows.Scan(&b.id, &b.name); err != nil {
-			rows.Close()
+		var folder string
+		if err := rows.Scan(&b.id, &b.name, &folder); err != nil {
 			return issue, err
 		}
 		b.key = strings.ToLower(strings.TrimSpace(strings.ReplaceAll(b.name, "Collection", "")))
+		b.private = rooms.In(folder, true)
 		boxes = append(boxes, b)
 		byID[b.id] = b
 	}
-	rows.Close()
-	// Every collection is a candidate "other", dismissed or not.
-	others := append([]*box(nil), boxes...)
-	if rows, err = s.DB.Query(`SELECT id, name FROM item WHERE type = 'BoxSet'`); err == nil {
-		for rows.Next() {
-			var id, name string
-			rows.Scan(&id, &name)
-			if byID[id] == nil {
-				b := &box{id: id, name: name, members: map[string]bool{},
-					key: strings.ToLower(strings.TrimSpace(strings.ReplaceAll(name, "Collection", "")))}
-				byID[id] = b
-				others = append(others, b)
-			}
-		}
-		rows.Close()
+	if err := rows.Err(); err != nil {
+		return issue, err
 	}
+	rows.Close()
 	links, err := s.DB.Query(`SELECT l.parent_id, l.child_id FROM link l JOIN item b ON b.id = l.parent_id AND b.type = 'BoxSet'`)
 	if err != nil {
 		return issue, err
 	}
+	defer links.Close()
 	for links.Next() {
 		var parent, child string
-		links.Scan(&parent, &child)
+		if err := links.Scan(&parent, &child); err != nil {
+			return issue, err
+		}
 		if b := byID[parent]; b != nil {
 			b.members[child] = true
 		}
+	}
+	if err := links.Err(); err != nil {
+		return issue, err
 	}
 	links.Close()
 	sort.Slice(boxes, func(i, j int) bool { return boxes[i].name < boxes[j].name })
 	for _, item := range boxes {
 		var parts []HealthPart
-		for _, d := range others {
-			if d.id == item.id {
+		for _, d := range boxes {
+			if d.id == item.id || d.private != item.private {
 				continue
 			}
 			sameName := d.key == item.key && item.id > d.id
@@ -87,28 +88,7 @@ func (s *Store) duplicateCollections() (HealthIssue, error) {
 		if len(parts) == 0 {
 			continue
 		}
-		issue.Count++
-		if len(issue.Samples) < healthSamples {
-			issue.Samples = append(issue.Samples, HealthSample{ID: item.id, Name: item.name, Parts: parts})
-		}
+		issue.Samples = append(issue.Samples, HealthSample{ID: item.id, Name: item.name, Parts: parts})
 	}
 	return issue, nil
-}
-
-// dismissedKeys is the keys dismissed for one kind of health issue, read
-// once for a check rather than looked up for every row it reads.
-func (s *Store) dismissedKeys(kind string) map[string]bool {
-	out := map[string]bool{}
-	rows, err := s.DB.Query(`SELECT key FROM health_dismissed WHERE kind = ?`, kind)
-	if err != nil {
-		return out
-	}
-	defer rows.Close()
-	for rows.Next() {
-		var key string
-		if rows.Scan(&key) == nil {
-			out[key] = true
-		}
-	}
-	return out
 }

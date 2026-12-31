@@ -34,26 +34,30 @@ func (h CollectionSuggestHandler) ImportPlaylist(w http.ResponseWriter, r *http.
 	if body.Name == "" {
 		body.Name = "Imported Playlist"
 	}
-	inRoom := r.URL.Query().Get("Room") == "private"
-	private := map[string]bool{}
-	for _, f := range h.privateFolders() {
-		private[f] = true
+	wanted := inRoom(r)
+	rooms, err := h.Store.LibraryRooms()
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, errorBody{"could not read the libraries"})
+		return
 	}
 	var members []string
 	seen := map[string]bool{}
 	notInLibrary, otherRoom := 0, 0
 	roomFolder := ""
 	for _, candidates := range body.Entries {
-		id, library := h.itemAtPath(candidates)
+		id, library, err := h.itemAtPath(candidates)
+		if unread(w, h.Log, err) {
+			return
+		}
 		switch {
 		case id == "":
 			notInLibrary++
-		case private[library] != inRoom:
+		case !rooms.In(library, wanted):
 			otherRoom++
 		case !seen[id]:
 			seen[id] = true
 			members = append(members, id)
-			if roomFolder == "" && inRoom {
+			if roomFolder == "" && wanted {
 				roomFolder = library
 			}
 		}
@@ -64,43 +68,39 @@ func (h CollectionSuggestHandler) ImportPlaylist(w http.ResponseWriter, r *http.
 		writeJSON(w, http.StatusUnprocessableEntity, result)
 		return
 	}
-	id, err := h.Store.CreateContainer("Playlist", body.Name, members)
-	if err == nil && inRoom {
-		_, err = h.Store.DB.Exec(`UPDATE item SET parent_id = ?, library_id = ? WHERE id = ?`, roomFolder, roomFolder, id)
-		h.Store.SetItemValue(id, "room:private", "1")
-	}
+	id, err := h.Store.CreateIn("Playlist", body.Name, roomFolder, members)
 	if err != nil {
 		h.Log.Error("playlist import failed", "error", err)
 		writeJSON(w, http.StatusInternalServerError, errorBody{"could not save the playlist"})
 		return
 	}
-	h.Log.Info("playlist imported", "added", len(members), "not in library", notInLibrary, "other room", otherRoom, "room", inRoom)
+	h.Log.Info("playlist imported", "added", len(members), "not in library", notInLibrary, "other room", otherRoom, "room", wanted)
 	result["Id"] = id
 	writeJSON(w, http.StatusOK, result)
 }
 
 // itemAtPath is the playable title whose file is at one of these paths, and
 // the library it is filed in; "" when none is.
-func (h CollectionSuggestHandler) itemAtPath(candidates []string) (id, library string) {
+func (h CollectionSuggestHandler) itemAtPath(candidates []string) (id, library string, err error) {
 	for _, path := range candidates {
 		if path == "" {
 			continue
 		}
-		err := h.Store.DB.QueryRow(`SELECT id, COALESCE(library_id, '') FROM item
+		err = h.Store.DB.QueryRow(`SELECT id, COALESCE(library_id, '') FROM item
 			WHERE path = ? AND type IN ('Movie', 'Episode', 'Video', 'Audio') AND extra_type IS NULL
 			LIMIT 1`, path).Scan(&id, &library)
-		if err == nil {
-			return id, library
+		if err == nil || !notThere(err) {
+			return id, library, err
 		}
 	}
-	return "", ""
+	return "", "", nil
 }
 
 // RoomPlaylists is GET /Lumiere/Playlists?Room=private: the room's own
 // playlists, which live in its libraries rather than in Playlists.
 func (h CollectionSuggestHandler) RoomPlaylists(w http.ResponseWriter, r *http.Request) {
 	items := []jellyfin.BaseItem{}
-	if r.URL.Query().Get("Room") != "private" {
+	if !inRoom(r) {
 		writeJSON(w, http.StatusOK, jellyfin.ItemsResponse{Items: items})
 		return
 	}
@@ -115,10 +115,14 @@ func (h CollectionSuggestHandler) RoomPlaylists(w http.ResponseWriter, r *http.R
 	for rows.Next() {
 		var it jellyfin.BaseItem
 		var count int
-		if rows.Scan(&it.Id, &it.Name, &count) == nil {
-			it.Type, it.IsFolder, it.ChildCount = "Playlist", true, &count
-			items = append(items, it)
+		if unread(w, h.Log, rows.Scan(&it.Id, &it.Name, &count)) {
+			return
 		}
+		it.Type, it.IsFolder, it.ChildCount = "Playlist", true, &count
+		items = append(items, it)
+	}
+	if unread(w, h.Log, rows.Err()) {
+		return
 	}
 	writeJSON(w, http.StatusOK, jellyfin.ItemsResponse{Items: items, TotalRecordCount: len(items)})
 }

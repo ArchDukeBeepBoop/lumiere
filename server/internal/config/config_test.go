@@ -25,3 +25,19 @@ func TestPreferencesComeFromTheWitnessFolderAndStartFreshIsUsedOnce(t *testing.T
 		t.Error("Start Fresh was honoured twice")
 	}
 }
+
+// regression: settings that could not be read said "the pictures go in the data folder", and
+// the server began to move them there.
+func TestRegressionUnreadableSettingsDoNotMoveThePictures(t *testing.T) {
+	for text, want := range map[string]bool{"": true, "{": true, `{}`: false, `{"cache":"/Volumes/Drive/Cache"}`: false} {
+		prefs := t.TempDir()
+		if text != "" {
+			os.WriteFile(filepath.Join(prefs, settingsFile), []byte(text), 0o600)
+		}
+		c := Config{Witness: filepath.Join(prefs, "witness.json")}
+		applyPreferences(&c)
+		if c.CacheUnknown != want {
+			t.Errorf("%q: not known %v, want %v", text, c.CacheUnknown, want)
+		}
+	}
+}

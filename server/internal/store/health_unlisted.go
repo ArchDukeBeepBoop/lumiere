@@ -33,6 +33,9 @@ func (s *Store) unplacedFiles() (HealthIssue, error) {
 			names[id] = name
 		}
 	}
+	if err := libs.Err(); err != nil {
+		return issue, err
+	}
 	libs.Close()
 	for id, library := range names {
 		rows, err := s.DB.Query(`
@@ -48,12 +51,12 @@ func (s *Store) unplacedFiles() (HealthIssue, error) {
 				rows.Close()
 				return issue, err
 			}
-			issue.Count++
-			if len(issue.Samples) < healthSamples {
-				issue.Samples = append(issue.Samples, HealthSample{
-					ID: itemID, Name: fmt.Sprintf("%s — not under any show", library), Path: path,
-				})
-			}
+			issue.Samples = append(issue.Samples, HealthSample{
+				ID: itemID, Name: fmt.Sprintf("%s — not under any show", library), Path: path,
+			})
+		}
+		if err := rows.Err(); err != nil {
+			return issue, err
 		}
 		rows.Close()
 	}

@@ -48,12 +48,12 @@ extension PlayerModel {
         self.engine = engine
         attachCallbacks(to: engine)
 
+        let request = PlaybackRequest(url: file, startAt: resumeAt)
+        opened = request
         do {
-            try await engine.load(
-                PlaybackRequest(url: file, startAt: resumeAt)
-            )
+            try await engine.load(request)
         } catch {
-            state = .failed(ConnectionState.message(for: error))
+            fail(ConnectionState.message(for: error))
             return
         }
 

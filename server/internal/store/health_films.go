@@ -1,9 +1,9 @@
 package store
 
 import (
+	"cmp"
 	"fmt"
-	"path/filepath"
-	"strings"
+	"sort"
 )
 
 // duplicateFilms: the same film twice in one library — a second copy, an
@@ -21,83 +21,32 @@ func (s *Store) duplicateFilms() (HealthIssue, error) {
 	if err != nil || len(ids) == 0 {
 		return issue, err
 	}
-	in := strings.Repeat("?,", len(ids))
-	args := make([]any, len(ids))
-	for i, id := range ids {
-		args[i] = id
-	}
-	rows, err := s.DB.Query(`
-		SELECT m.id, m.name, COALESCE(m.production_year, 0), COALESCE(m.library_id, ''),
-		       COALESCE(m.path, ''), COALESCE(m.size, 0),
-		       COALESCE((SELECT v.height FROM stream v WHERE v.item_id = m.id AND v.type = 'Video' ORDER BY v.idx LIMIT 1), 0),
-		       COALESCE((SELECT v.codec FROM stream v WHERE v.item_id = m.id AND v.type = 'Video' ORDER BY v.idx LIMIT 1), ''),
-		       COALESCE((SELECT v.video_range_type FROM stream v WHERE v.item_id = m.id AND v.type = 'Video' ORDER BY v.idx LIMIT 1), ''),
-		       (SELECT count(*) FROM stream a WHERE a.item_id = m.id AND a.type = 'Audio'),
-		       (SELECT count(*) FROM stream t WHERE t.item_id = m.id AND t.type = 'Subtitle')
-		FROM item m WHERE m.id IN (`+in[:len(in)-1]+`)
-		ORDER BY m.name, m.production_year, m.library_id, m.size DESC`, args...)
+	copies, err := s.copyDetails(ids)
 	if err != nil {
 		return issue, err
 	}
-	defer rows.Close()
+	sort.Slice(ids, func(i, j int) bool {
+		a, b := copies[ids[i]], copies[ids[j]]
+		return cmp.Or(cmp.Compare(a.name, b.name), cmp.Compare(a.year, b.year),
+			cmp.Compare(a.library, b.library), cmp.Compare(b.Size, a.Size), cmp.Compare(ids[i], ids[j])) < 0
+	})
 	index := map[string]int{}
-	for rows.Next() {
-		var id, name, library, path, codec, rng string
-		var year, height, audio, subs int
-		var size int64
-		if err := rows.Scan(&id, &name, &year, &library, &path, &size, &height, &codec, &rng, &audio, &subs); err != nil {
-			return issue, err
-		}
-		key := fmt.Sprintf("%s|%d|%s", name, year, library)
+	for _, id := range ids {
+		c := copies[id]
+		key := fmt.Sprintf("%s|%d|%s", c.name, c.year, c.library)
 		at, ok := index[key]
 		if !ok {
-			issue.Count++
-			if len(issue.Samples) >= healthSamples {
-				continue
+			label := c.name
+			if c.year > 0 {
+				label = fmt.Sprintf("%s (%d)", c.name, c.year)
 			}
-			label := name
-			if year > 0 {
-				label = fmt.Sprintf("%s (%d)", name, year)
-			}
-			issue.Samples = append(issue.Samples, HealthSample{ID: id, Name: label, Path: filepath.Dir(path)})
+			issue.Samples = append(issue.Samples, HealthSample{ID: id, Name: label, Path: c.Folder})
 			at = len(issue.Samples) - 1
 			index[key] = at
 		}
-		issue.Samples[at].Parts = append(issue.Samples[at].Parts,
-			HealthPart{ID: id, Name: describeCopy(path, size, height, codec, rng, audio, subs)})
+		issue.Samples[at].Parts = append(issue.Samples[at].Parts, c.part(id))
 	}
-	return issue, rows.Err()
-}
-
-// describeCopy is "2160p HEVC HDR10 · 18.2 GB · 3 audio · 12 subtitles — file.mkv".
-func describeCopy(path string, size int64, height int, codec, rng string, audio, subs int) string {
-	out := ""
-	if height > 0 {
-		out = fmt.Sprintf("%dp", height)
-	}
-	if codec != "" {
-		out += " " + codecName(codec)
-	}
-	if rng != "" && rng != "SDR" {
-		out += " " + rng
-	}
-	if size > 0 {
-		out += fmt.Sprintf(" · %.1f GB", float64(size)/1e9)
-	}
-	out += fmt.Sprintf(" · %d audio · %d subtitles — %s", audio, subs, filepath.Base(path))
-	return out
-}
-
-func codecName(c string) string {
-	switch c {
-	case "hevc", "h265":
-		return "HEVC"
-	case "h264", "avc":
-		return "H.264"
-	case "av1":
-		return "AV1"
-	}
-	return c
+	return issue, nil
 }
 
 // duplicateFilmIDs: every film sharing its name, year and library with

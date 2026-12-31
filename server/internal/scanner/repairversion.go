@@ -25,7 +25,10 @@ import (
 //	10 videos taken out of shows made from their folder (foldershows.go)
 //	11 episodes given their season's number (dashednumbers.go); titles wearing an
 //	   earlier match's description (store/rematch.go)
-const RepairVersion = 11
+//	12 seasons listed twice or under a wrong number (store/seasonrows.go);
+//	   episodes whose show is gone (lostshows.go)
+//	13 shows and seasons as old as their first episode, not as their folder
+const RepairVersion = 13
 
 const metaRepairVersion = "repair_version"
 

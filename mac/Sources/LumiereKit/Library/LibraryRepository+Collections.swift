@@ -59,14 +59,25 @@ public extension LibraryRepository {
     func createCollection(
         name: String, itemIds: [String] = [], tmdbCollectionId: String? = nil
     ) async throws -> LibraryEntry? {
+        let room = roomLibraryIds
         let id = try await client.createCollection(
-            name: name, itemIds: itemIds, tmdbCollectionId: tmdbCollectionId
+            name: name, itemIds: itemIds, tmdbCollectionId: tmdbCollectionId, inRoom: !room.isEmpty
         )
-        let item = try await client.item(id: id)
-        let boxsetsLibraryId = try await libraries().first { $0.collectionType == "boxsets" }?.id
+        // It is made. A failure to read it back was told as a failure to make it, and
+        // trying again made a second.
+        guard let item = try? await client.item(id: id) else {
+            LibraryChangeFeed.shared.note("collection made", itemId: id)
+            return nil
+        }
+        let known = try await libraries()
+        let said = known.first { $0.id == item.topParentId }?.id
 
         var mutableRecord = ItemRecord(from: item, serverId: serverId, syncedAt: Date())
-        mutableRecord.libraryId = boxsetsLibraryId
+        // One made in the private room is the room's. Kept under Collections, its name was on
+        // the regular Collections page until the next sync.
+        mutableRecord.libraryId = room.isEmpty
+            ? said ?? known.first { $0.collectionType == "boxsets" }?.id
+            : said.flatMap { room.contains($0) ? $0 : nil } ?? room.sorted().first
         let record = mutableRecord
         try await database.writer.write { db in try record.save(db) }
         LibraryChangeFeed.shared.note("collection made", itemId: id)
@@ -84,9 +95,14 @@ public extension LibraryRepository {
     func deleteCollection(id: String, announce: Bool = true) async throws {
         // Kept for Undo: the name and the members are what a collection is.
         let name = (try? await entry(id: id))?.item.name
-        let members = ((try? await collectionItems(collectionId: id)) ?? []).map(\.id)
+        // Members that could not be read are not "none": Undo made it again, empty.
+        let members = (try? await collectionItems(collectionId: id))?.map(\.id)
         try await client.deleteItem(id: id)
-        if let name { await DeletedCollections.shared.keep(.init(name: name, itemIds: members)) }
+        var canUndo = false
+        if let name, let members {
+            await DeletedCollections.shared.keep(.init(name: name, itemIds: members))
+            canUndo = announce
+        }
 
         // Confirmed before the local row goes.
         //
@@ -114,7 +130,7 @@ public extension LibraryRepository {
             try CollectionRankRecord
                 .filter(Column("collectionId") == id).deleteAll(db)
         }
-        LibraryChangeFeed.shared.note(announce ? DeletedCollections.reason : "collection deleted", itemId: id)
+        LibraryChangeFeed.shared.note(canUndo ? DeletedCollections.reason : "collection deleted", itemId: id)
     }
 
     /// Drops a collection the server has already deleted — merged away — from

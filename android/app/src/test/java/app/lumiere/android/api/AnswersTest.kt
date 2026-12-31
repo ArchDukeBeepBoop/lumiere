@@ -20,6 +20,14 @@ class AnswersTest {
         assertEquals("The Mac's answer couldn't be read.", JSONException("Unterminated object").inWords())
     }
 
+    /** regression: a title without a match and a movie database that was away both read "The server answered 409." */
+    @Test fun `regression - the Mac's own reason is what is said`() {
+        assertEquals("This title has no match to refresh from.", refusal(409, "{\"Message\":\"this title has no match to refresh from\"}"))
+        assertEquals("Try again later!", refusal(502, "{\"Message\":\"Try again later!\"}"))
+        listOf("", "<html>", "{}", "{\"Message\":\"\"}").forEach { assertEquals("The server answered 500.", refusal(500, it)) }
+        assertTrue("a sign-in that ended is said as before", refusal(401, "{\"Message\":\"no\"}").contains("signed out"))
+    }
+
     /** regression: a search replaced by a newer one went on to say "nothing found" over it. */
     @Test fun `regression - work that was called off has not failed`() {
         assertThrows(CancellationException::class.java) { tryTo<Unit> { throw CancellationException() } }

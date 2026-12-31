@@ -1,7 +1,6 @@
 package app.lumiere.android.music
 
 import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -19,6 +18,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Radio
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -32,11 +32,12 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.lumiere.android.AppState
 import app.lumiere.android.Screen
+import app.lumiere.android.act
 import app.lumiere.android.api.Item
+import app.lumiere.android.api.MusicStation
 import app.lumiere.android.ui.Follow
 import app.lumiere.android.ui.LButton
 import app.lumiere.android.ui.LocalFormFactor
-import app.lumiere.android.ui.Palette
 import app.lumiere.android.ui.Portrait
 import app.lumiere.android.ui.StartOn
 import app.lumiere.android.ui.TvSpace
@@ -45,6 +46,7 @@ import app.lumiere.android.ui.Unanswered
 import app.lumiere.android.ui.answer
 import app.lumiere.android.ui.counted
 import app.lumiere.android.ui.leftSideways
+import app.lumiere.android.ui.pageGround
 import app.lumiere.android.ui.rememberTvScroll
 
 /** An album on a TV: the cover, title and buttons held on the left, the songs on the right. */
@@ -59,7 +61,7 @@ fun AlbumScreen(state: AppState, id: String) {
     val songs = page.value?.songs.orEmpty()
     val play = remember { FocusRequester() }
     StartOn(play)
-    Row(Modifier.fillMaxSize().background(Palette.ground).padding(horizontal = TvSpace.margin, vertical = 36.dp),
+    Row(Modifier.fillMaxSize().pageGround().padding(horizontal = TvSpace.margin, vertical = 36.dp),
         horizontalArrangement = Arrangement.spacedBy(44.dp)) {
         Column(Modifier.width(260.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             AlbumArt(server.imageUrl(id, "Primary", album?.primaryTag, 520), Modifier.size(260.dp), 10.dp, open = true)
@@ -70,6 +72,7 @@ fun AlbumScreen(state: AppState, id: String) {
                     Icon(Icons.Default.PlayArrow, null, Modifier.size(18.dp)); Text("Play")
                 }
                 LButton(primary = false, onClick = { state.listen(songs.shuffled()) }) { Text("Shuffle") }
+                album?.libraryId?.let { library -> LButton(primary = false, onClick = { state.act { state.tune(library, MusicStation.Like(id), album.name) } }) { Text("Radio") } }
             }
         }
         page.problem?.let { Unanswered(it, again = page::again) }
@@ -99,7 +102,7 @@ fun ArtistScreen(state: AppState, artist: Item, libraryId: String, ids: List<Str
         TrackRow(song, server, showArt = true) { state.listen(list, i) }
     }
     CompositionLocalProvider(LocalBringIntoViewSpec provides rememberTvScroll(Follow.Reach)) {
-        LazyColumn(Modifier.fillMaxSize().background(Palette.ground), contentPadding = PaddingValues(bottom = 96.dp)) {
+        LazyColumn(Modifier.fillMaxSize().pageGround(), contentPadding = PaddingValues(bottom = 96.dp)) {
             item {
                 Row(Modifier.padding(start = TvSpace.margin, end = TvSpace.margin, top = 36.dp, bottom = 20.dp),
                     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(20.dp)) {
@@ -110,6 +113,7 @@ fun ArtistScreen(state: AppState, artist: Item, libraryId: String, ids: List<Str
                             songs.takeIf { it.isNotEmpty() }?.let { counted(it.size, "song") }).joinToString(" · "), style = TvType.meta)
                     }
                     LButton(onClick = { state.listen(songs.shuffled()) }, modifier = Modifier.focusRequester(shuffle)) { Text("Shuffle") }
+                    LButton(primary = false, onClick = { state.act { state.tune(libraryId, MusicStation.Like(artist.id), artist.name) } }) { Text("Radio") }
                 }
             }
             page.problem?.let { item { Unanswered(it, again = page::again) } }

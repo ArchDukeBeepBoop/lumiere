@@ -393,3 +393,11 @@ CREATE TABLE IF NOT EXISTS standing (
 -- The source's own rating, so it is weighed by the source's own audience.
 -- Empty until read, 0 where the source has too few votes to give one.
 ALTER TABLE standing ADD COLUMN score REAL;
+-- What a video's file lacks: 'empty', 'holes' or 'cut'. See media.Missing. In the item's own
+-- row, so that a change of it reaches the apps.
+ALTER TABLE item ADD COLUMN missing TEXT;
+-- Which version of its file that was read from.
+CREATE TABLE IF NOT EXISTS file_check (
+    item_id     TEXT PRIMARY KEY NOT NULL,
+    fingerprint TEXT NOT NULL
+);

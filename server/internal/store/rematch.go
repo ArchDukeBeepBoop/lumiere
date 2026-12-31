@@ -19,6 +19,9 @@ const (
 	// MatchChecked: the text may be another title's. It goes only if TMDB's
 	// description of this one is plainly about something else.
 	MatchChecked = "check"
+	// MatchAgain: the same match, asked for again by hand. What it is silent
+	// about stays.
+	MatchAgain = "again"
 )
 
 const metaMatchRefreshSeeded = "match_refresh_seeded"

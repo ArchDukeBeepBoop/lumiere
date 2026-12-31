@@ -113,13 +113,7 @@ func (h *ArtistPhotos) run() {
 
 // take fetches one picture and gives it to the artist.
 func (h *ArtistPhotos) take(id, file string) error {
-	var body []byte
-	err := errNoPicture
-	for _, p := range commonsPaths(file) {
-		if body, err = h.fetch(p); err == nil || !errors.Is(err, errNoPicture) {
-			break
-		}
-	}
+	body, err := h.picture(file)
 	if err != nil {
 		return err
 	}
@@ -136,6 +130,17 @@ func (h *ArtistPhotos) take(id, file string) error {
 		os.Remove(at)
 	}
 	return err
+}
+
+// picture is a file of Commons, at the first of its addresses that has it.
+func (h *ArtistPhotos) picture(file string) (body []byte, err error) {
+	err = errNoPicture
+	for _, p := range commonsPaths(file) {
+		if body, err = h.fetch(p); err == nil || !errors.Is(err, errNoPicture) {
+			break
+		}
+	}
+	return body, err
 }
 
 func (h *ArtistPhotos) fetch(p string) ([]byte, error) {

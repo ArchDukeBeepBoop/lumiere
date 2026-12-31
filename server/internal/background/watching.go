@@ -53,10 +53,14 @@ func IsWatching() bool {
 	return false
 }
 
-// WaitWhileWatching holds until nothing plays. False if the server is
-// shutting down first.
+// WaitWhileWatching holds until nothing plays and nothing is paused. False if the
+// server is shutting down first.
 func WaitWhileWatching() bool {
-	for IsWatching() {
+	return waitWhile(func() bool { return IsWatching() || Paused() })
+}
+
+func waitWhile(held func() bool) bool {
+	for held() {
 		t := time.NewTimer(WatchingRecheck)
 		select {
 		case <-t.C:

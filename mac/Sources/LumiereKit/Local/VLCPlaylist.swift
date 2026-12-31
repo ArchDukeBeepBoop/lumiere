@@ -68,12 +68,14 @@ public enum VLCPlaylist {
     static func file(_ raw: String, base: URL) -> URL? {
         let line = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         if line.isEmpty { return nil }
-        if line.hasPrefix("/") { return URL(fileURLWithPath: line) }
+        if line.hasPrefix("/") { return URL(fileURLWithPath: line, isDirectory: false) }
         if let url = URL(string: line), let scheme = url.scheme {
             return scheme == "file" ? url : nil
         }
-        if line.hasPrefix("~") { return URL(fileURLWithPath: (line as NSString).expandingTildeInPath) }
-        return URL(fileURLWithPath: line, relativeTo: base).absoluteURL
+        if line.hasPrefix("~") {
+            return URL(fileURLWithPath: (line as NSString).expandingTildeInPath, isDirectory: false)
+        }
+        return URL(fileURLWithPath: line, isDirectory: false, relativeTo: base).absoluteURL
     }
 
     private static func text(_ data: Data) -> String {

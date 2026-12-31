@@ -31,7 +31,7 @@ extension PlayerModel {
            let path = local.localPath {
             Diagnostics.log("[playback] \(itemId) playing the local copy")
             return PlaybackRequest(
-                url: URL(fileURLWithPath: path),
+                url: URL(fileURLWithPath: path, isDirectory: false),
                 startAt: resumeAt,
                 toneMapDolbyVision: decision.toneMapDolbyVision
             )
@@ -39,9 +39,9 @@ extension PlayerModel {
 
         if client.session.serverId == DemoFixtures.serverId,
            let path = source.path,
-           FileManager.default.fileExists(atPath: path) {
+           await DiskQueue.exists(path) {
             return PlaybackRequest(
-                url: URL(fileURLWithPath: path),
+                url: URL(fileURLWithPath: path, isDirectory: false),
                 startAt: resumeAt,
                 toneMapDolbyVision: decision.toneMapDolbyVision
             )

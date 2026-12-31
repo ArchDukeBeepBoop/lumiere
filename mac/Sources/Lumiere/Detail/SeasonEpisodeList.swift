@@ -15,6 +15,7 @@ struct SeasonEpisodeList: View {
     /// episode as often as on a show, and the header above only ever edits the
     /// series — so the strip needs its own way in.
     var onEditEpisode: ((String) -> Void)?
+    var app: AppModel?
     /// Opens the artwork picker on a *season*, which is the only way one ever gets
     /// its own backdrop: no season in a real library arrives with one, so the
     /// per-season header art depends entirely on this being reachable.

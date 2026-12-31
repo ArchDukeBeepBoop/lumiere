@@ -6,8 +6,7 @@ import LumiereKit
 func registerFlipMemoryTests(_ t: TestRunner) {
     t.suite("Flip memory") { t in
         t.test("a show keeps its flip; another show is untouched") {
-            let defaults = UserDefaults(suiteName: "lumiere.tests.flip")!
-            defaults.removePersistentDomain(forName: "lumiere.tests.flip")
+            let defaults = scratchDefaults()
             FlipMemory.remember(horizontal: true, vertical: false, for: "show", in: defaults)
             let kept = FlipMemory.flip(for: "show", in: defaults)
             t.expect(kept.horizontal && !kept.vertical)
@@ -16,8 +15,7 @@ func registerFlipMemoryTests(_ t: TestRunner) {
         }
 
         t.test("unflipping forgets rather than storing a zero") {
-            let defaults = UserDefaults(suiteName: "lumiere.tests.flip2")!
-            defaults.removePersistentDomain(forName: "lumiere.tests.flip2")
+            let defaults = scratchDefaults()
             FlipMemory.remember(horizontal: true, vertical: true, for: "show", in: defaults)
             FlipMemory.remember(horizontal: false, vertical: false, for: "show", in: defaults)
             t.expect(defaults.dictionary(forKey: FlipMemory.storageKey)?["show"] == nil)

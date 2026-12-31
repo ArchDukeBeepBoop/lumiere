@@ -38,7 +38,7 @@ struct PlayerSidebarSubtitles: View {
                         footnote: "Pick a folder of subtitles once; each episode gets its own, matched by number.") {
                 PlayerActionRow(icon: "captions.bubble", title: "Add Subtitles to This Season…") {
                     Task {
-                        let files = model.chooseSubtitleFiles()
+                        let files = await model.chooseSubtitleFiles()
                         guard !files.isEmpty else { return }
                         batch = (await model.subtitleScope(), files)
                     }

@@ -152,24 +152,28 @@ func (e *Enricher) Enrich(ctx context.Context, item Pending) (bool, error) {
 	if err := e.apply(item, details); err != nil {
 		return false, err
 	}
-	if details.PosterPath != "" && store.PosterWins(
-		e.Store.CurrentPosterSource(item.ID), store.SourceTMDB, e.Store.PosterPreference()) {
+	if err := e.Store.SetItemValue(item.ID, "provider:none", ""); err != nil {
+		return false, err
+	}
+	prefer, err := e.Store.PosterPreference()
+	if err == nil && details.PosterPath != "" && store.PosterWins(
+		e.Store.CurrentPosterSource(item.ID), store.SourceTMDB, prefer) {
 		// Best-effort, and after the text: a title named without its poster is
 		// a success with a gap, and failing the whole thing would undo the
 		// naming that already worked.
 		if err := e.fetchImage(item.ID, "Primary", "w780"+details.PosterPath); err != nil {
-			e.Log.Info("metadata: poster not fetched", "item", item.Name, "reason", err)
+			e.Log.Info("metadata: poster not fetched", "item", item.ID, "reason", err)
 		}
 	}
 	if details.BackdropPath != "" {
 		if err := e.fetchImage(item.ID, "Backdrop", "w1280"+details.BackdropPath); err != nil {
-			e.Log.Info("metadata: backdrop not fetched", "item", item.Name, "reason", err)
+			e.Log.Info("metadata: backdrop not fetched", "item", item.ID, "reason", err)
 		}
 	}
 	// And the people, from the same match. Best-effort like the pictures.
 	item.TmdbID = details.ID
 	if _, err := e.Credit(ctx, item, isSeries); err != nil {
-		e.Log.Info("metadata: credits not fetched", "item", item.Name, "reason", err)
+		e.Log.Info("metadata: credits not fetched", "item", item.ID, "reason", err)
 	}
 	return true, nil
 }
@@ -190,6 +194,25 @@ func (e *Enricher) search(ctx context.Context, series bool, item Pending) ([]Can
 // have: the synopsis, the year, the rating, the genres, and the id that says
 // which title this is.
 func (e *Enricher) apply(item Pending, details Details) error {
+	overview := details.Overview
+	if e.Store.IsLocked(item.ID, "Overview") {
+		overview = "" // emptied by hand, and to stay so
+	}
+	// A list someone has made shorter is not a gap either.
+	lists := map[string][]string{}
+	for field, list := range map[string]struct {
+		kind   string
+		values []string
+	}{"Genres": {"genre", details.Genres}, "Studios": {"studio", details.Studios}} {
+		had, err := e.Store.ItemValues(item.ID, list.kind)
+		if err != nil {
+			return err
+		}
+		if len(had) == 0 && !e.Store.IsLocked(item.ID, field) {
+			lists[list.kind] = list.values
+		}
+	}
+
 	tx, err := e.Store.DB.Begin()
 	if err != nil {
 		return err
@@ -202,24 +225,19 @@ func (e *Enricher) apply(item Pending, details Details) error {
 			production_year = COALESCE(production_year, ?),
 			community_rating = COALESCE(community_rating, ?)
 		WHERE id = ?`,
-		nullString(details.Overview), nullYear(details.Year),
+		nullString(overview), nullYear(details.Year),
 		nullRating(details.Rating), item.ID,
 	); err != nil {
 		return err
 	}
 
-	for _, genre := range details.Genres {
-		if _, err := tx.Exec(`
-			INSERT INTO item_value (item_id, kind, value) VALUES (?, 'genre', ?)
-			ON CONFLICT DO NOTHING`, item.ID, genre); err != nil {
-			return err
-		}
-	}
-	for _, studio := range details.Studios {
-		if _, err := tx.Exec(`
-			INSERT INTO item_value (item_id, kind, value) VALUES (?, 'studio', ?)
-			ON CONFLICT DO NOTHING`, item.ID, studio); err != nil {
-			return err
+	for kind, values := range lists {
+		for _, value := range values {
+			if _, err := tx.Exec(`
+				INSERT INTO item_value (item_id, kind, value) VALUES (?, ?, ?)
+				ON CONFLICT DO NOTHING`, item.ID, kind, value); err != nil {
+				return err
+			}
 		}
 	}
 	if err := writeCountries(tx, item.ID, details.Countries); err != nil {
@@ -248,10 +266,7 @@ func (e *Enricher) apply(item Pending, details Details) error {
 // `PendingItems` skips it. Without this, every pass spends its whole budget
 // re-asking about the same unmatchable folders and never reaches the rest.
 func (e *Enricher) markMissed(itemID string) error {
-	_, err := e.Store.DB.Exec(`
-		INSERT INTO item_value (item_id, kind, value) VALUES (?, 'provider:none', ?)
-		ON CONFLICT DO NOTHING`, itemID, time.Now().UTC().Format(time.RFC3339))
-	return err
+	return e.Store.SetItemValue(itemID, "provider:none", time.Now().UTC().Format(time.RFC3339))
 }
 
 func nullString(value string) any {

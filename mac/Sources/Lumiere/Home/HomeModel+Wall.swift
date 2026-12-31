@@ -10,30 +10,35 @@ import LumiereKit
 extension HomeModel {
 
     func loadWall(reset: Bool) async {
-        // Before the reset, not after it. The guard used to sit below, so a reset
-        // arriving while a page was in flight emptied the wall and then returned at
-        // the guard without fetching anything — a blank poster wall that stayed
-        // blank until some unrelated action reloaded it.
-        guard !isLoadingMore else { return }
+        // A page asked for twice is read once. A reset takes over from a page still on its
+        // way, whose answer is for the wall as it was: after a room change, the other room's.
+        guard reset || !isLoadingMore else { return }
+        wallPass += 1
+        let pass = wallPass
         isLoadingMore = true
-        defer { isLoadingMore = false }
+        defer { if pass == wallPass { isLoadingMore = false } }
 
-        if reset {
-            wallOffset = 0
-            wallEntries = []
-            wallTotal = (try? await repository.count(types: [.movie, .series])) ?? 0
-        }
-
-        let page = (try? await repository.entries(
+        // A reset reads as far as the wall already goes and swaps it in place.
+        // Emptied first, the wall blinked and went back to its top after every
+        // change. No answer keeps what is there.
+        guard let page = try? await repository.entries(
             types: [.movie, .series],
             sort: .dateAdded,
             descending: true,
-            limit: wallPageSize,
-            offset: wallOffset
-        )) ?? []
+            limit: reset ? max(wallPageSize, wallEntries.count) : wallPageSize,
+            offset: reset ? 0 : wallOffset
+        ) else { return }
+        let total = reset ? try? await repository.count(types: [.movie, .series]) : nil
+        guard pass == wallPass else { return }
 
-        wallEntries.append(contentsOf: page)
-        wallOffset += page.count
+        if reset {
+            if let total { show(\.wallTotal, total) }
+            show(\.wallEntries, page)
+            wallOffset = page.count
+        } else {
+            wallEntries.append(contentsOf: page)
+            wallOffset += page.count
+        }
     }
 
     /// Called when the last few tiles appear. Paging on appearance rather than on

@@ -71,13 +71,8 @@ private struct EntryActionSheets: ViewModifier {
                         onDone: { changed in
                             state.identifyEntry = nil
                             guard changed else { return }
-                            // The server scrapes asynchronously, so a pause before
-                            // re-reading is the difference between seeing the new
-                            // title and thinking nothing happened.
                             Task {
-                                await app.refreshMetadata(
-                                    itemId: targetId, replaceEverything: false
-                                )
+                                await app.reread(targetId, after: "after Identify")
                                 await context.refreshRow(entry.item.id)
                             }
                         }
@@ -127,7 +122,7 @@ private struct EntryActionSheets: ViewModifier {
                     state.artworkPickerItem = nil
                     if changed {
                         Task {
-                            await app.refreshMetadata(itemId: itemId, replaceEverything: false)
+                            await app.reread(itemId, after: "after a picture was chosen")
                             await context.refreshRow(itemId)
                         }
                     }

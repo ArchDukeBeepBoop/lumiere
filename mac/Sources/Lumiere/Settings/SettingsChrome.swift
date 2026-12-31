@@ -21,67 +21,28 @@ struct SettingsCard<Content: View, Accessory: View>: View {
     @ViewBuilder var accessory: Accessory
     @ViewBuilder var content: Content
 
-    @Environment(\.settingsHighlight) private var highlighted
-    @Environment(\.settingsOpenCard) private var openCard
-    @State private var isPage = false
+    @Environment(\.settingsPageTitle) private var pageTitle
 
-    /// A section, not a box.
-    ///
-    /// Every card had a fill, a border and a radius, so Settings was cards
-    /// inside a scroll view inside a window — "everything is a card", which the
-    /// design review names as the plainest breach of the language: Apple TV uses
-    /// almost none, it uses space and one line of type. So each group is now its
-    /// heading, a hairline above it, and its rows on the canvas itself. A search
-    /// result still marks its section, with a wash instead of a ring.
-    /// On its pane: the section, or its row when it is long. On a page: the
-    /// section alone, or nothing when another section has the page. See
-    /// `SettingsPages`.
+    /// A section, not a box: a hairline, its heading, and its rows on the page itself.
     var body: some View {
-        if let open = openCard.wrappedValue {
-            if open == title { section }
-        } else if isPage || SettingsPages.isPage(title) {
-            SettingsPageRow(title: title, icon: icon, subtitle: subtitle) {
-                openCard.wrappedValue = title
-            }
-        } else {
-            section
-                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
-                    SettingsPages.heights[title] = height
-                    if height > SettingsPages.pageThreshold { isPage = true }
-                }
-        }
-    }
-
-    private var section: some View {
         VStack(alignment: .leading, spacing: Theme.Space.sm) {
             Rectangle()
                 .fill(Theme.Palette.border)
                 .frame(height: 1)
                 .opacity(0.7)
-            header
+            // Alone on its page, the page has said its name.
+            if pageTitle != title {
+                header
+            } else if Accessory.self != EmptyView.self {
+                HStack { Spacer(minLength: 0); accessory }
+            }
             VStack(alignment: .leading, spacing: Theme.Space.md) {
                 content
             }
-            .padding(.leading, icon == nil ? 0 : 22 + Theme.Space.sm)
+            .padding(.leading, icon == nil || pageTitle == title ? 0 : 22 + Theme.Space.sm)
         }
-        .padding(.vertical, Theme.Space.sm)
-        .padding(.horizontal, Theme.Space.sm)
-        .background(
-            isHighlighted ? Theme.Palette.accent.opacity(0.08) : .clear,
-            in: RoundedRectangle(cornerRadius: Theme.Radius.card)
-        )
-        // The section's own title is its scroll anchor, so a search result can
-        // put the setting it named on screen instead of dropping you at the top
-        // of a long pane to hunt for it by eye.
-        .id(title)
-        .animation(Theme.Motion.hover, value: isHighlighted)
+        .padding(Theme.Space.sm)
     }
-
-    /// True while a search result has just pointed here.
-    ///
-    /// Scrolling alone is not enough on a long pane: the card arrives somewhere
-    /// in the middle of the window with nothing marking it as the answer.
-    private var isHighlighted: Bool { highlighted == title }
 
     private var header: some View {
         HStack(spacing: Theme.Space.sm) {
@@ -184,6 +145,30 @@ struct SettingsRow<Control: View>: View {
     }
 }
 
+extension View {
+    /// A button that reads as a link, in Lumiere's own colour rather than the Mac's blue.
+    func settingsLink() -> some View {
+        buttonStyle(.plain).font(Theme.Font.caption).foregroundStyle(Theme.Palette.accent)
+    }
+}
+
+/// The way back to the page this one was opened from.
+struct SettingsBackLink: View {
+    let title: String
+    let back: () -> Void
+
+    init(_ title: String, back: @escaping () -> Void) { (self.title, self.back) = (title, back) }
+
+    var body: some View {
+        Button(action: back) {
+            Label(title, systemImage: "chevron.left")
+                .font(Theme.Font.body.weight(.medium))
+                .foregroundStyle(Theme.Palette.accent)
+        }
+        .buttonStyle(.plain)
+    }
+}
+
 /// A short line of explanation between rows.
 struct SettingsNote: View {
     let text: String
@@ -238,22 +223,5 @@ struct SettingsExplanation: View {
     static func split(_ text: String) -> (String, String) {
         guard text.count > 110, let end = text.range(of: ". ") else { return (text, "") }
         return (String(text[..<end.lowerBound]) + ".", String(text[end.upperBound...]))
-    }
-}
-
-
-/// Which card a Settings search result just pointed at, if any.
-///
-/// In the environment because the cards are built across four files and none of
-/// them takes a parameter for it; a card should not have to be rewired to be
-/// findable.
-private struct SettingsHighlightKey: EnvironmentKey {
-    static let defaultValue: String? = nil
-}
-
-extension EnvironmentValues {
-    var settingsHighlight: String? {
-        get { self[SettingsHighlightKey.self] }
-        set { self[SettingsHighlightKey.self] = newValue }
     }
 }

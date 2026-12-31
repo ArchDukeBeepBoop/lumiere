@@ -57,7 +57,11 @@ extension AppModel {
                 // Stop at the first transport failure rather than grinding through
                 // the rest: the server is away again and every remaining row would
                 // fail the same way, each one waiting out its own timeout.
-                if ConnectionState.isUnreachable(error) { break }
+                if ConnectionState.mayNotHaveArrived(error) { break }
+                // A title that is gone has no place to keep.
+                if ConnectionState.isRefusedForGood(error) {
+                    try? await repository.clearPendingPlayback(itemId: record.itemId, sentTicks: record.positionTicks)
+                }
             }
         }
         Diagnostics.log("[outbox] reported \(sent) of \(pending.count)")
@@ -65,9 +69,8 @@ extension AppModel {
     }
 
     /// Watched ticks and favourites made while the server was away, oldest
-    /// first. A row the server refuses outright is dropped — the next sync
-    /// then shows the server's answer — and a transport failure stops the
-    /// flush with the rest kept for next time.
+    /// first. A row the server will never take is dropped, and the next sync then shows
+    /// the server's answer. A 401 or a 503 can pass, so those rows are kept.
     private func flushWrites(repository: LibraryRepository, client: JellyfinClient) async {
         let writes = await repository.pendingWrites()
         guard !writes.isEmpty else { return }
@@ -80,9 +83,9 @@ extension AppModel {
                 }
                 await repository.clearPendingWrite(write)
             } catch {
-                if ConnectionState.isUnreachable(error) { break }
+                if ConnectionState.mayNotHaveArrived(error) { break }
                 Diagnostics.log("[outbox] \(write.itemId) refused: \(error)")
-                await repository.clearPendingWrite(write)
+                if ConnectionState.isRefusedForGood(error) { await repository.clearPendingWrite(write) }
             }
         }
     }

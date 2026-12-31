@@ -73,14 +73,18 @@ func (h AuthHandler) CreateAccount(w http.ResponseWriter, r *http.Request) {
 	h.signIn(w, r, store.Account{ID: id, Username: req.Username, PasswordHash: hash})
 }
 
-// ChangePassword is POST /Lumiere/Account/Password {"Current", "New"}.
+// ChangePassword is POST /Lumiere/Account/Password {"Current", "New", "SignOutOthers"}. It
+// answers how many other devices it signed out; without the last, they all stay in.
 func (h AuthHandler) ChangePassword(w http.ResponseWriter, r *http.Request) {
 	sess, ok := SessionFrom(r.Context())
 	if !ok {
 		unauthorized(w)
 		return
 	}
-	var req struct{ Current, New string }
+	var req struct {
+		Current, New  string
+		SignOutOthers bool
+	}
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 8<<10)).Decode(&req); err != nil || len(req.New) < minPasswordLength {
 		writeJSON(w, http.StatusBadRequest, errorBody{"a new password of at least 8 characters"})
 		return
@@ -97,14 +101,17 @@ func (h AuthHandler) ChangePassword(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	hash, err := hashPassword(req.New)
+	out := 0
 	if err == nil {
-		err = h.Store.SetPasswordHash(account.ID, hash)
+		out, err = h.Store.ChangePassword(account.ID, hash, sess.Token, req.SignOutOthers)
 	}
 	if err != nil {
+		h.Log.Error("password not changed", "error", err)
 		writeJSON(w, http.StatusInternalServerError, errorBody{"could not save"})
 		return
 	}
-	w.WriteHeader(http.StatusNoContent)
+	h.Log.Info("password changed", "signed out", out)
+	writeJSON(w, http.StatusOK, map[string]int{"SignedOut": out})
 }
 
 func fromLoopback(r *http.Request) bool {

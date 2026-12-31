@@ -30,7 +30,7 @@ var episodePatterns = []*regexp.Regexp{
 // Kept apart from episodePatterns on purpose. Those two are strict because a
 // wrong number is worse than none; these are looser, and are only safe where
 // the caller already knows the file sits inside a show's folder — a bare
-// "Episode 1" at the root of a library is nothing, but under `Hoshi no Uta/`
+// "Episode 1" at the root of a library is nothing, but under `Quiet Harbor/`
 // it is exactly what it says. Jellyfin reads all of these, which is how the
 // same folder layout arrived from it as episodes and from this scanner as two
 // films both called by the folder's name.

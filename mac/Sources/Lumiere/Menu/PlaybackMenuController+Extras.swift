@@ -141,7 +141,7 @@ extension PlaybackMenuController {
             return forward ? menuState.hasNextEpisode : menuState.hasPreviousEpisode
         case .screenshot, .copyFrame:
             // Nothing leaves the window while the private room is open.
-            if RoomChrome.isOpen && Preference.roomBlocksCapture.value { return false }
+            if PlayerModel.capturesAreOff { return false }
             return menuState.supportsVideoAdjustments
         case .toggleFlip, .nudgeAudioDelay, .abLoop, .setAudioDevice:
             return menuState.supportsVideoAdjustments

@@ -80,7 +80,7 @@ class Server(val baseUrl: String, private val deviceId: String, var token: Strin
         return call(Request.Builder().url(url(path, query)).post(content).build())
     }
 
-    suspend fun delete(path: String): String = call(Request.Builder().url(url(path)).delete().build())
+    suspend fun delete(path: String, query: Map<String, String?> = emptyMap()): String = call(Request.Builder().url(url(path, query)).delete().build())
 
     suspend fun postText(path: String, text: String): String =
         call(Request.Builder().url(url(path)).post(text.toRequestBody("text/plain".toMediaType())).build())
@@ -102,11 +102,7 @@ class Server(val baseUrl: String, private val deviceId: String, var token: Strin
         }
 
     private fun <T> answer(call: Call, read: (ResponseBody) -> T): T = call.execute().use { response ->
-        if (!response.isSuccessful) throw ServerError(when (response.code) {
-            401 -> "Wrong user name or password, or signed out."
-            403 -> "The server refused this device. Is it on the same home network?"
-            else -> "The server answered ${response.code}."
-        }, response.code)
+        if (!response.isSuccessful) throw ServerError(refusal(response.code, response.peekBody(4096).string()), response.code)
         read(response.body!!)
     }
 
@@ -151,7 +147,8 @@ class Server(val baseUrl: String, private val deviceId: String, var token: Strin
 
     suspend fun children(userId: String, parentId: String) = items("Items", mapOf("userId" to userId, "ParentId" to parentId, "SortBy" to "SortName", "Fields" to FIELDS))
 
-    suspend fun segments(itemId: String): List<Segment> = parseSegments(get("MediaSegments/$itemId"))
+    suspend fun segments(itemId: String): List<Segment> = parseSegments(segmentsJson(itemId))
+    suspend fun segmentsJson(itemId: String): String = get("MediaSegments/$itemId")
 
     suspend fun setPlayed(itemId: String, played: Boolean) {
         val request = Request.Builder().url(url("UserPlayedItems/$itemId"))

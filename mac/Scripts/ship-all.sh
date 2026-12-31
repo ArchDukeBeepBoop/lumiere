@@ -37,7 +37,7 @@ echo "==> End to end on a new server"; "$HERE/mac/Scripts/e2e-server.sh" > /tmp/
 if [ -f "$DB" ]; then
     echo "==> Trial on a copy of the library"
     (cd "$HERE/server" && LUMIERE_TRIAL_DB="$DB" go test ./internal/trial -count=1 -v 2>&1 \
-        | grep -E "→|FAIL|trial_test.go" ; exit "${PIPESTATUS[0]}")
+        | grep -E "→|FAIL|_test.go" ; exit "${PIPESTATUS[0]}")
 fi
 
 # Both apps built now, with the server still up. Building used to happen after
@@ -51,8 +51,9 @@ echo "==> Building Lumiere and the server (the server keeps running)"
 # Never over something being watched. A busy Lumiere is playing, syncing or
 # prefetching; quitting it for an install once stopped a film mid-scene.
 if [ "$FORCE" = 0 ] && PID=$(pgrep -x Lumiere); then
-    # Music takes next to no processor, so sound is asked about on its own.
-    if pmset -g assertions | grep -E "Created for PID: $PID\.|pid $PID\(" > /dev/null; then
+    # Music takes next to no processor, so sound is asked about on its own. The hold on the
+    # media disk is not playback: it is there whenever the window is open (DiskKeeper).
+    if pmset -g assertions | grep -v "Lumiere keeps the media disk ready" | grep -E "Created for PID: $PID\.|pid $PID\(" > /dev/null; then
         echo "==> Holding: Lumiere is playing something."
         echo "    Everything is checked; run again when it has stopped, or with --force."
         exit 2
@@ -63,6 +64,14 @@ if [ "$FORCE" = 0 ] && PID=$(pgrep -x Lumiere); then
         echo "    Everything is checked; run again when it is idle, or with --force."
         exit 2
     fi
+fi
+
+# Nor over a phone, a TV or a headset: the server they watch from stops for the swap.
+NOW="$HOME/Library/Preferences/com.lumiere.server.now.json"
+if [ "$FORCE" = 0 ] && pgrep -x lumiered > /dev/null && [ -f "$NOW" ] && ! grep '"Watching":\[\]' "$NOW" > /dev/null; then
+    echo "==> Holding: a device is watching."
+    echo "    Everything is checked; run again when it has stopped, or with --force."
+    exit 2
 fi
 
 # The screenshot checks, when asked for. They open the app on the demo

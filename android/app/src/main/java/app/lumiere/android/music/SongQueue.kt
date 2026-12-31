@@ -44,6 +44,13 @@ class SongQueue private constructor(private val entries: List<Entry>, val at: In
 
     fun without(ids: Set<String>): SongQueue = entries.indices.reversed().filter { entries[it].song.id in ids }.fold(this) { q, i -> q.remove(i) }
 
+    /** [songs] after everything else, shuffled or not. Those already in it stay where they are. */
+    fun append(songs: List<Item>): SongQueue {
+        val held = entries.map { it.song.id }.toSet()
+        val last = entries.maxOfOrNull { it.place } ?: return SongQueue(songs)
+        return SongQueue(entries + songs.filter { it.id !in held }.mapIndexed { i, s -> Entry(s, last + 1 + i) }, at, isShuffled)
+    }
+
     /** [song] after the one that is on, and there still once a shuffle ends. */
     fun next(song: Item): SongQueue {
         val on = entries.getOrNull(at)?.place ?: return SongQueue(listOf(song))

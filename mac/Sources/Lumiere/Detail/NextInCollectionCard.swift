@@ -25,6 +25,7 @@ struct NextInCollectionCard: View {
                     pipeline: pipeline
                 )
                 .frame(width: posterWidth, height: posterWidth / Theme.Art.posterAspect)
+                .incompleteMark(next.item)
                 .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.badge, style: .continuous))
 
                 VStack(alignment: .leading, spacing: Theme.Space.xxs) {

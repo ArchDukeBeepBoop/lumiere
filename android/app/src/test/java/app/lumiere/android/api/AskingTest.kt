@@ -48,6 +48,25 @@ class AskingTest {
         assertTrue(runBlocking { mac.server.needsFirstAccount() })
     }
 
+    /** regression: a playlist or collection made in the private room was kept outside it. */
+    @Test fun `regression - a new list says whose room it is made in`() = FakeMac().use { mac ->
+        runBlocking {
+            mac.server.newPlaylist("Later", listOf("a"), "me", private = true)
+            mac.server.newCollection("Kept", listOf("a"), private = true)
+            mac.server.newPlaylist("Later", listOf("a"), "me", private = false)
+            mac.server.newCollection("Kept", listOf("a"), private = false)
+        }
+        assertEquals(listOf(true, true, false, false), mac.asked.map { it.contains("Room=private") })
+    }
+
+    /** regression: "New details arrive in a moment" was said of a refresh the Mac had refused. */
+    @Test fun `regression - a refused refresh is a failure, in the Mac's words`() =
+        FakeMac { FakeMac.refused(409, "this title has no match") }.use { mac ->
+            val said = runBlocking { tryTo { mac.server.refreshMetadata("film", true) } }.exceptionOrNull()
+            assertEquals("This title has no match.", said?.inWords())
+            assertTrue(mac.asked.single().contains("replaceAllMetadata=true"))
+        }
+
     /** regression: a name typed in search was looked for in the private libraries too, and shown. */
     @Test fun `regression - people are asked for by the room's own libraries`() = FakeMac { """{"Items":[]}""" }.use { mac ->
         runBlocking {

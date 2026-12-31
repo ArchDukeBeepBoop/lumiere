@@ -4,10 +4,11 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
-	"image"
 	_ "image/gif"
 	"image/jpeg"
 	"image/png"
+	"io/fs"
+	"lumiere-server/internal/safefs"
 
 	// Registered for their side effect: image.Decode learns the format.
 	// WebP is what most posters downloaded from the web are now, and an
@@ -137,13 +138,10 @@ func outputFormat(path string) format {
 }
 
 func (c *ImageCache) render(path string, maxWidth, quality int, out format) ([]byte, error) {
-	f, err := os.Open(path)
-	if err != nil {
+	src, err := safefs.Picture(path)
+	if errors.Is(err, fs.ErrNotExist) || errors.Is(err, fs.ErrPermission) {
 		return nil, err
 	}
-	defer f.Close()
-
-	src, _, err := image.Decode(f)
 	if err != nil {
 		return nil, fmt.Errorf("%w: %v", errUnsupported, err)
 	}

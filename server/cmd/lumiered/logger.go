@@ -4,6 +4,7 @@ import (
 	"log/slog"
 	"os"
 
+	"lumiere-server/internal/api"
 	"lumiere-server/internal/logfile"
 	"lumiere-server/internal/logsafe"
 	"lumiere-server/internal/store"
@@ -18,7 +19,4 @@ func newLogger(dataDir string) *slog.Logger {
 
 // hidePrivatePaths tells the log which folders are private, once the library
 // is open. The app changing the set updates it again (`PrivateHandler`).
-func hidePrivatePaths(db *store.Store) {
-	logsafe.SetPrivateRoots(db.PrivateRoots())
-	logsafe.SetPrivateNames(db.PrivateLibraryNames())
-}
+func hidePrivatePaths(db *store.Store) { api.HidePrivate(db) }

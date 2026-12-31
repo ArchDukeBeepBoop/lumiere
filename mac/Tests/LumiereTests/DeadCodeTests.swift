@@ -36,8 +36,8 @@ func registerDeadCodeTests(_ t: TestRunner) {
                 }
             }
             // Called by AppKit or SwiftUI, never by name here.
-            let byTheSystem: Set<String> = ["applicationDockMenu", "applicationWillTerminate",
-                                             "placeSubviews"]  // SwiftUI Layout
+            let byTheSystem: Set<String> = ["applicationDockMenu", "applicationWillTerminate", "applicationWillFinishLaunching",
+                                             "placeSubviews", "makeBody"]  // SwiftUI Layout, and its styles
             let unused = declared.filter { !byTheSystem.contains($0.0) && counts[Substring($0.0), default: 0] < 2 }
             t.expect(unused.isEmpty, "declared and never used: \(unused.map { "\($0.0) (\($0.1))" })")
         }

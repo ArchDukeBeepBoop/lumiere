@@ -4,23 +4,49 @@ import GRDB
 public extension Preference {
     /// Keep the library's hard disk turning while Lumiere is in use.
     static let keepsDiskAwake = Key("keepsDiskAwake", default: true)
+    /// And while another app is in front of its window.
+    static let keepsDiskAwakeBehind = Key("keepsDiskAwakeBehind", default: true)
 }
 
 /// Keeping a hard disk from falling asleep between choosing a film and playing it.
 ///
-/// macOS stops a disk after ten idle minutes, and a large one takes up to half a
-/// minute to turn again. Browsing never touches it, as the library and the
-/// artwork are elsewhere, so nearly every film began with that wait (2026-12-25).
+/// macOS stops a disk after ten idle minutes. Browsing never touches it, as the
+/// library and the artwork are elsewhere, so nearly every film began with that
+/// wait (2026-12-25). The media drive here does not come back by itself: macOS
+/// waits 45 seconds and resets its USB connection, 25 times in 29 hours. So it is
+/// kept from stopping, rather than woken in time.
 public enum DiskAwake {
-    /// Well inside macOS's ten minutes, and the shorter timers of some enclosures.
-    public static let interval: Duration = .seconds(240)
+    /// How often to look whether the disk is wanted: soon after someone is back.
+    public static let beat: Duration = .seconds(20)
+    /// Between reads. Well inside macOS's ten minutes, and the shorter timers of
+    /// some enclosures, which macOS's own hold does not reach.
+    public static let interval: TimeInterval = 240
     /// With nobody at the Mac this long, the disk may rest.
     public static let idleLimit: TimeInterval = 20 * 60
 
-    /// Only while someone is using Lumiere, or something is open in the player:
-    /// a paused film sleeps the disk too.
-    public static func isWanted(enabled: Bool, isActive: Bool, isPlaying: Bool, idle: TimeInterval) -> Bool {
-        enabled && (isPlaying || (isActive && idle < idleLimit))
+    /// While someone is at the Mac with Lumiere in front, or open `behind`
+    /// another app; and while anything is open in the player, as a paused film
+    /// sleeps the disk too.
+    public static func isWanted(
+        enabled: Bool, behind: Bool, isActive: Bool, hasWindow: Bool, isPlaying: Bool, idle: TimeInterval
+    ) -> Bool {
+        enabled && (isPlaying || (idle < idleLimit && (isActive || (behind && hasWindow))))
+    }
+
+    /// When to read: at once when the disk is wanted again, then every
+    /// `interval`. Going back and forth between apps is not worth a read each time.
+    public struct Rhythm: Sendable {
+        private var wasWanted = false
+        private var last = Date.distantPast
+
+        public init() {}
+
+        public mutating func reads(wanted: Bool, now: Date) -> Bool {
+            defer { wasWanted = wanted }
+            guard wanted, now.timeIntervalSince(last) >= (wasWanted ? interval : 60) else { return false }
+            last = now
+            return true
+        }
     }
 
     /// One file for each external volume, out of `paths` in the order given.
@@ -32,18 +58,13 @@ public enum DiskAwake {
         }
     }
 
-    /// Its own queue: a waking disk holds a thread for as long as it takes.
-    private static let queue = DispatchQueue(label: "lumiere.disk-awake", qos: .userInitiated)
-
     /// Reads a little of each file past every cache, so the disk itself has to
     /// answer. The seconds it took.
     public static func touch(_ paths: [String]) async -> TimeInterval {
-        await withCheckedContinuation { done in
-            queue.async {
-                let began = Date()
-                for path in paths { read(path) }
-                done.resume(returning: Date().timeIntervalSince(began))
-            }
+        await DiskQueue.read {
+            let began = Date()
+            for path in paths { read(path) }
+            return Date().timeIntervalSince(began)
         }
     }
 
@@ -62,13 +83,9 @@ public enum DiskAwake {
 }
 
 public extension DiskPlayback {
-    private static let queue = DispatchQueue(label: "lumiere.disk-playback", qos: .userInitiated)
-
     /// `fileURL`, asked off the main thread: a sleeping disk answers in its own time.
     static func file(path: String?, directPlay: Bool, enabled: Bool) async -> URL? {
-        await withCheckedContinuation { done in
-            queue.async { done.resume(returning: fileURL(path: path, directPlay: directPlay, enabled: enabled)) }
-        }
+        await DiskQueue.read { fileURL(path: path, directPlay: directPlay, enabled: enabled) }
     }
 }
 

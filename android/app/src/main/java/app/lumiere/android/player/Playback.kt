@@ -9,6 +9,7 @@ import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DefaultDataSource
+import androidx.media3.datasource.HttpDataSource
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.DefaultRenderersFactory
@@ -148,10 +149,18 @@ internal object Playback {
     fun explain(e: PlaybackException): String = when (e.errorCode) {
         PlaybackException.ERROR_CODE_DECODER_INIT_FAILED, PlaybackException.ERROR_CODE_DECODING_FORMAT_UNSUPPORTED,
         PlaybackException.ERROR_CODE_DECODING_FORMAT_EXCEEDS_CAPABILITIES -> "This device can't decode the file's video or audio. It plays on the Mac."
-        PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS -> "The Mac refused the file. Try signing out and in again."
+        PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS -> refused((e.cause as? HttpDataSource.InvalidResponseCodeException)?.responseCode)
         PlaybackException.ERROR_CODE_IO_FILE_NOT_FOUND -> "The file is no longer where it was."
         else -> if (connectionLost(e.errorCode)) "Lost the connection to the Mac. Check that it is awake and on the same Wi-Fi."
             else "This file couldn't be played (${e.errorCodeName.removePrefix("ERROR_CODE_").lowercase().replace('_', ' ')})."
+    }
+
+    /** Why the Mac would not send the file, as its server answers: see `Stream` there. */
+    fun refused(status: Int?): String = when (status) {
+        404 -> "The file is no longer where it was."
+        422 -> "This file is empty, because its download never finished. It has to be downloaded again."
+        503 -> "The disk with this file can't be read right now. Check that it's connected to the Mac, then try again."
+        else -> "The Mac refused the file. Try signing out and in again."
     }
 
     /** Readies [next] ahead of time: its details, and the start of its file read from the Mac's disk. */

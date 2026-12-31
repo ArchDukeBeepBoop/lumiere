@@ -1,7 +1,9 @@
 package api
 
 import (
+	"log/slog"
 	"sync"
+	"time"
 
 	"lumiere-server/internal/store"
 )
@@ -13,6 +15,19 @@ import (
 var libraryViews struct {
 	sync.RWMutex
 	byFolder map[string]string
+}
+
+// WaitForLibraryViews is LoadLibraryViews until it succeeds, before anything is answered:
+// without it the apps can't tell which titles are private.
+func WaitForLibraryViews(s *store.Store, log *slog.Logger) {
+	for wait := time.Second; ; wait = min(2*wait, 30*time.Second) {
+		err := LoadLibraryViews(s)
+		if err == nil {
+			return
+		}
+		log.Error("which library each title is in could not be read; trying again", "error", err)
+		time.Sleep(wait)
+	}
 }
 
 // LoadLibraryViews reads which library each folder is in. When it can't, what

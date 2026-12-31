@@ -9,14 +9,7 @@ func registerSavedSearchTests(_ t: TestRunner) {
     func source(_ path: String) -> String {
         (try? String(contentsOf: root.appendingPathComponent(path), encoding: .utf8)) ?? ""
     }
-    func fresh() -> UserDefaults {
-        // One fixed name, emptied each time: a fresh name per test left a
-        // preferences file behind for every run.
-        let name = "lumiere.tests.saved"
-        let d = UserDefaults(suiteName: name)!
-        d.removePersistentDomain(forName: name)
-        return d
-    }
+    func fresh() -> UserDefaults { scratchDefaults() }
     let now = Date(timeIntervalSince1970: 2_000_000_000)
 
     t.suite("Search results can be kept") { t in

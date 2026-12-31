@@ -5,12 +5,10 @@ import (
 	"strings"
 )
 
-// PrivateRoots are the folders on disk behind the libraries the app marks
-// private, for keeping them out of the log. See `logsafe`.
 // PrivateLibraryNames is what the private libraries are called: each folder's
 // name and last path part, and the library's own name, for the log to hide —
 // "scanned library=<name>" named a private library after every scan.
-func (s *Store) PrivateLibraryNames() []string {
+func (s *Store) PrivateLibraryNames() ([]string, error) {
 	var names []string
 	seen := map[string]bool{}
 	add := func(n string) {
@@ -19,57 +17,60 @@ func (s *Store) PrivateLibraryNames() []string {
 			names = append(names, n)
 		}
 	}
-	for _, p := range s.PrivateRoots() {
+	roots, err := s.PrivateRoots()
+	if err != nil {
+		return nil, err
+	}
+	for _, p := range roots {
 		add(filepath.Base(strings.TrimRight(p, "/")))
 	}
-	views := s.privateViews()
-	if len(views) == 0 {
-		return names
+	found, err := s.ofPrivateLibraries("name", "id IN (%s) OR id IN (SELECT folder_id FROM library_folder WHERE view_id IN (%s))", 2)
+	for _, n := range found {
+		add(n)
 	}
-	in := "?" + strings.Repeat(",?", len(views)-1)
-	rows, err := s.DB.Query(`SELECT name FROM item WHERE name IS NOT NULL AND (id IN (`+in+`) OR id IN
-		(SELECT folder_id FROM library_folder WHERE view_id IN (`+in+`)))`, append(views, views...)...)
-	if err != nil {
-		return names
-	}
-	defer rows.Close()
-	for rows.Next() {
-		var n string
-		if rows.Scan(&n) == nil {
-			add(n)
-		}
-	}
-	return names
+	return names, err
 }
 
-func (s *Store) privateViews() []any {
-	raw, _ := s.Meta("private_libraries")
+// PrivateRoots are the folders on disk behind the libraries the app marks
+// private, for keeping them out of the log. See `logsafe`.
+func (s *Store) PrivateRoots() ([]string, error) {
+	return s.ofPrivateLibraries("path", "id IN (SELECT folder_id FROM library_folder WHERE view_id IN (%s))", 1)
+}
+
+// ofPrivateLibraries reads one column of the rows a rule picks, `lists` being how many times
+// the rule names the private libraries.
+func (s *Store) ofPrivateLibraries(column, rule string, lists int) ([]string, error) {
+	raw, err := s.Meta(MetaPrivateLibraries)
+	if err != nil {
+		return nil, err
+	}
 	var views []any
 	for _, v := range strings.Split(raw, ",") {
 		if v = strings.TrimSpace(v); v != "" {
 			views = append(views, v)
 		}
 	}
-	return views
-}
-
-func (s *Store) PrivateRoots() []string {
-	views := s.privateViews()
 	if len(views) == 0 {
-		return nil
+		return nil, nil
 	}
-	rows, err := s.DB.Query(`SELECT path FROM item WHERE path IS NOT NULL AND id IN
-		(SELECT folder_id FROM library_folder WHERE view_id IN (?`+strings.Repeat(",?", len(views)-1)+`))`, views...)
+	in := "?" + strings.Repeat(",?", len(views)-1)
+	var args []any
+	for range lists {
+		args = append(args, views...)
+	}
+	rows, err := s.DB.Query("SELECT "+column+" FROM item WHERE COALESCE("+column+", '') <> '' AND ("+
+		strings.ReplaceAll(rule, "%s", in)+")", args...)
 	if err != nil {
-		return nil
+		return nil, err
 	}
 	defer rows.Close()
 	var out []string
 	for rows.Next() {
-		var p string
-		if rows.Scan(&p) == nil && p != "" {
-			out = append(out, p)
+		var v string
+		if err := rows.Scan(&v); err != nil {
+			return nil, err
 		}
+		out = append(out, v)
 	}
-	return out
+	return out, rows.Err()
 }

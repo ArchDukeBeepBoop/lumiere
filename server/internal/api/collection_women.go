@@ -46,18 +46,17 @@ func WomenShelves(credits map[int][]anilist.Credit, matched map[int][]string, al
 }
 
 // womenCreators runs inside the AniList pass, on its client and its lock.
-func (h CollectionSuggestHandler) womenCreators(ctx context.Context, client *anilist.Client, wd *wikidata.Client) (made, changed int) {
-	rooms := h.Store.LibraryRooms(h.privateViews())
+func (h CollectionSuggestHandler) womenCreators(ctx context.Context, client *anilist.Client, wd *wikidata.Client,
+	rooms store.LibraryRooms, matched map[int][]string) (made, changed int) {
 	if !h.Store.WomenCreatorsOn() {
 		for _, room := range []string{"library", "room"} {
-			if id := h.Store.CollectionWithValue(womenMarker, room); id != "" {
+			if id, err := h.Store.CollectionWithValue(womenMarker, room); err == nil && id != "" {
 				h.Store.DeleteContainer(id)
 				changed++
 			}
 		}
 		return 0, changed
 	}
-	matched := h.Store.MatchedShowsAndFilms()
 	var todo []int
 	for id := range matched {
 		if _, asked := h.Store.AniListCredits(id); !asked {
@@ -83,13 +82,19 @@ func (h CollectionSuggestHandler) womenCreators(ctx context.Context, client *ani
 			credits[id] = c
 		}
 	}
-	shelves := WomenShelves(credits, matched, h.alsoWomen(ctx, wd, credits))
+	also, err := h.alsoWomen(ctx, wd, credits)
+	if err != nil {
+		h.Log.Error("women creators: the list of authors could not be read", "error", err)
+		return
+	}
+	shelves := WomenShelves(credits, matched, also)
 	for _, private := range []bool{false, true} {
 		var inRoom []store.Shelf
 		for _, s := range shelves {
 			var ids []string
 			for _, id := range s.Ids {
-				if lib := h.Store.ItemLibrary(id); !rooms.Excluded[lib] && rooms.Private[lib] == private {
+				lib := h.Store.ItemLibrary(id)
+				if in, known := rooms.Room(lib); known && in == private && !rooms.Excluded[lib] {
 					ids = append(ids, id)
 				}
 			}
@@ -113,7 +118,10 @@ func (h CollectionSuggestHandler) keepWomen(private bool, shelves []store.Shelf)
 	for _, s := range shelves {
 		members = append(members, s.Ids...)
 	}
-	existing := h.Store.CollectionWithValue(womenMarker, room)
+	existing, err := h.Store.CollectionWithValue(womenMarker, room)
+	if err != nil {
+		return 0, 0
+	}
 	if len(members) == 0 {
 		if existing != "" {
 			h.Store.DeleteContainer(existing)
@@ -122,8 +130,11 @@ func (h CollectionSuggestHandler) keepWomen(private bool, shelves []store.Shelf)
 		return 0, 0
 	}
 	if existing != "" {
-		a, r := h.Store.SyncLinks(existing, members)
-		h.Store.SetLinkOrder(existing, members)
+		a, r, err := h.Store.SyncLinks(existing, members)
+		if err != nil {
+			return 0, 0
+		}
+		h.Store.OrderLinks(existing, members)
 		h.Store.SetShelves(existing, shelves)
 		if a+r > 0 {
 			h.franchisePoster(existing)
@@ -142,7 +153,7 @@ func (h CollectionSuggestHandler) keepWomen(private bool, shelves []store.Shelf)
 	}
 	h.Store.SetItemValue(id, womenMarker, room)
 	h.Store.DB.Exec(`UPDATE item SET overview = ? WHERE id = ?`, womenCollectionOverview, id)
-	h.Store.SetLinkOrder(id, members)
+	h.Store.OrderLinks(id, members)
 	h.Store.SetShelves(id, shelves)
 	h.franchisePoster(id)
 	return 1, 0
@@ -153,9 +164,13 @@ func (h CollectionSuggestHandler) keepWomen(private bool, shelves []store.Shelf)
 // leaves its rows to the app — and whether its own order is a ranking.
 func (h CollectionSuggestHandler) CollectionShelves(w http.ResponseWriter, r *http.Request) {
 	id := store.NormalizeID(r.PathValue("id"))
-	shelves := h.Store.Shelves(id)
-	if shelves == nil {
-		shelves = []store.Shelf{}
+	shelves, err := h.Store.Shelves(id)
+	if unread(w, h.Log, err) {
+		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"Shelves": shelves, "Ranked": store.RankedTheme(h.Store.ItemValue(id, "theme"))})
+	theme, err := h.Store.ItemValue(id, "theme")
+	if unread(w, h.Log, err) {
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"Shelves": shelves, "Ranked": store.RankedTheme(theme)})
 }

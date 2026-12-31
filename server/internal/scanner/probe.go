@@ -1,10 +1,9 @@
 package scanner
 
 import (
-	"context"
 	"encoding/json"
-	"os/exec"
 	"strconv"
+	"strings"
 	"time"
 
 	"lumiere-server/internal/tools"
@@ -34,24 +33,35 @@ type ProbeChapter struct {
 // it correctly; it cannot say how long anything is until one is present.
 func FindFFprobe() string { return tools.Find("ffprobe") }
 
-// ProbeFile reads one file's technical details.
-//
-// Bounded on purpose. A probe reads the container's header, which is fast, but
-// a file on a disconnected network mount can block for as long as the OS lets
-// it — and a scan of forty thousand files must not be able to stop on one of
-// them.
+// ProbeFile reads one file's technical details. See runProbe for its errors.
 func ProbeFile(tool, path string) (Probe, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
-	defer cancel()
-
-	command := exec.CommandContext(ctx, tool,
-		"-v", "quiet", "-print_format", "json",
-		"-show_format", "-show_streams", "-show_chapters", path)
-	output, err := command.Output()
+	output, err := runProbe(tool, path, "-show_format", "-show_streams", "-show_chapters")
 	if err != nil {
 		return Probe{}, err
 	}
-	return parseProbe(output)
+	probe, err := parseProbe(output)
+	if err == nil && probe.DurationSeconds <= 0 && probe.VideoCodec != "" {
+		probe.DurationSeconds, err = measuredLength(tool, path)
+	}
+	return probe, err
+}
+
+// measuredLength is where the last picture of a file is, for one that does not state its
+// length: a download that was cut off, or one written as it was streamed. It reads the whole
+// file. Without a length there is no resuming, no percentage and no "watched".
+func measuredLength(tool, path string) (float64, error) {
+	out, err := runProbeFor(3*time.Minute, tool, path, "-print_format", "csv=p=0",
+		"-select_streams", "v:0", "-show_entries", "packet=pts_time")
+	if err != nil {
+		return 0, err
+	}
+	last := 0.0
+	for _, line := range strings.Fields(string(out)) {
+		if at, err := strconv.ParseFloat(strings.Trim(line, ","), 64); err == nil && at > last {
+			last = at
+		}
+	}
+	return last, nil
 }
 
 // parseProbe is separate so the shape of ffprobe's answer can be tested against

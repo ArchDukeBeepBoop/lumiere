@@ -107,20 +107,3 @@ func registerHeadingTitleTests(_ t: TestRunner) {
         }
     }
 }
-
-/// The Reset badge on a changed settings section.
-@MainActor
-func registerSettingsResetBadgeTests(_ t: TestRunner) {
-    t.suite("Settings Reset badge") { t in
-        t.test("regression: the Reset badge sits clear of a collapsed section's chevron") {
-            // At an 8-point inset "Reset" overlapped the chevron on Playback › Seeking,
-            // whose chevron takes the row's last 24 points. Read from the source.
-            let file = URL(fileURLWithPath: #filePath)
-                .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-                .appendingPathComponent("Sources/Lumiere/Settings/SettingsReset.swift")
-            let source = (try? String(contentsOf: file, encoding: .utf8)) ?? ""
-            t.expect(source.contains(".padding(.trailing, Theme.Space.xxl)"),
-                     "the Reset badge's trailing inset no longer clears the chevron")
-        }
-    }
-}

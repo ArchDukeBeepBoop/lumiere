@@ -24,3 +24,6 @@ internal class OwnVideo(asked: Screen.Player) {
         }
     }
 }
+
+/** Not an episode of a show: a home video, or another loose file. */
+internal val Film.isClip: Boolean get() = isOwn || item?.let { it.isEpisode && it.seriesId != null } != true

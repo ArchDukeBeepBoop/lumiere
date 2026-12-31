@@ -200,7 +200,6 @@ struct ArtworkPickerSheet: View {
     ///   on the next line, nilling the presenting binding, so the explanation was
     ///   written to a view that was already being torn down. A 403 looked exactly
     ///   like success and the old poster returned on the next refresh.
-    @discardableResult
     private func lockIfRequested() async -> Bool {
         guard keepsArtwork else { return true }
         do {
@@ -251,28 +250,22 @@ struct ArtworkPickerSheet: View {
         panel.prompt = "Choose"
         guard panel.runModal() == .OK, let url = panel.url else { return }
 
-        guard let mimeType = UTType(filenameExtension: url.pathExtension)?.preferredMIMEType else {
-            errorMessage = "Couldn't tell what kind of image file that was."
-            return
-        }
-        guard let data = try? Data(contentsOf: url) else {
-            errorMessage = "Couldn't read that file."
-            return
-        }
-
         applying = url.path
         Task {
             defer { applying = nil }
+            guard let picture = try? await DiskQueue.read({ UploadPicture.prepared(try Data(contentsOf: url)) }) else {
+                errorMessage = "Couldn't read a picture from that file."
+                return
+            }
             do {
                 try await client.uploadImage(
-                    itemId: itemId, type: imageType.rawValue, data: data, mimeType: mimeType
+                    itemId: itemId, type: imageType.rawValue, data: picture.data, mimeType: picture.mimeType
                 )
                 // An uploaded image is the one kind the server cannot get back. It
                 // is frozen unless you have turned that off, and the toggle below
                 // is set to match so the state is visible rather than implied.
                 if locksUploadedArtwork { keepsArtwork = true }
-                await lockIfRequested()
-                onDone(true)
+                if await lockIfRequested() { onDone(true) }
             } catch {
                 errorMessage = ConnectionState.message(for: error)
             }

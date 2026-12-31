@@ -14,15 +14,36 @@ func registerDiskPlaybackTests(_ t: TestRunner) async {
     // regression: the disk was asleep at nearly every start, up to half a minute away (2026-12-25).
     await t.suite("The library's disk is awake before a film is chosen") { t in
         t.test("only while Lumiere is in use, or something is open in the player") {
-            func wanted(_ enabled: Bool = true, active: Bool = true, playing: Bool = false, idle: TimeInterval = 5) -> Bool {
-                DiskAwake.isWanted(enabled: enabled, isActive: active, isPlaying: playing, idle: idle)
+            func wanted(_ enabled: Bool = true, behind: Bool = true, active: Bool = true, window: Bool = true,
+                        playing: Bool = false, idle: TimeInterval = 5) -> Bool {
+                DiskAwake.isWanted(enabled: enabled, behind: behind, isActive: active, hasWindow: window,
+                                   isPlaying: playing, idle: idle)
             }
             t.expect(wanted())
-            t.expect(!wanted(active: false), "another app in front lets it rest")
+            // regression: a film opened from behind a browser took 41 s to start (2026-12-27).
+            t.expect(wanted(active: false), "another app in front does not put it to sleep")
+            t.expect(!wanted(behind: false, active: false), "unless Settings says so")
+            t.expect(!wanted(active: false, window: false), "the menu bar icon alone lets it rest")
             t.expect(!wanted(idle: 3600), "nobody at the Mac lets it rest")
+            t.expect(!wanted(active: false, idle: 3600), "nor behind another app")
             t.expect(wanted(active: false, playing: true, idle: 3600), "a paused film keeps it")
             t.expect(!wanted(false, playing: true), "the setting turns it off")
-            t.expect(DiskAwake.interval < .seconds(600), "inside macOS's ten minutes")
+            t.expect(DiskAwake.interval < 600, "inside macOS's ten minutes")
+        }
+        t.test("read at once when someone is back, then every few minutes, not at every change of app") {
+            var rhythm = DiskAwake.Rhythm()
+            let start = Date(timeIntervalSince1970: 1_000_000)
+            func reads(_ wanted: Bool, after seconds: TimeInterval) -> Bool {
+                rhythm.reads(wanted: wanted, now: start.addingTimeInterval(seconds))
+            }
+            t.expect(reads(true, after: 0), "at launch")
+            t.expect(!reads(true, after: 20))
+            t.expect(!reads(true, after: 239))
+            t.expect(reads(true, after: 240))
+            t.expect(!reads(false, after: 250), "left")
+            t.expect(!reads(true, after: 260), "back within the minute")
+            t.expect(!reads(false, after: 270))
+            t.expect(reads(true, after: 5000), "back after a while: at once")
         }
         t.test("one file for each external disk, and none on this Mac's own") {
             t.expectEqual(DiskAwake.onePerVolume(["/Volumes/A/1", "/Users/x/2", "/Volumes/A/3", "/Volumes/B/4"]),
@@ -36,8 +57,11 @@ func registerDiskPlaybackTests(_ t: TestRunner) async {
         t.test("it starts with the app, and the player never asks the disk on the main thread") {
             t.expect(source("Sources/Lumiere/AppModel+Launch.swift").contains("DiskKeeper.shared.start(self)"))
             t.expect(!source("Sources/Lumiere/Player/PlayerModel+StreamURL.swift").contains("DiskPlayback.fileURL("))
-            t.expect(Preference.keepsDiskAwake.defaultValue)
-            t.expect(source("Sources/Lumiere/Settings/SettingsView+Playback.swift").contains("DiskAwakeToggle()"))
+            t.expect(Preference.keepsDiskAwake.defaultValue && Preference.keepsDiskAwakeBehind.defaultValue)
+            let keeper = source("Sources/Lumiere/DiskKeeper.swift")
+            t.expect(keeper.contains("kIOPMAssertPreventDiskIdle") && keeper.contains("IOPMAssertionRelease(id)"),
+                     "macOS's timer is held, and let go")
+            t.expect(SettingsBook.setting(Preference.keepsDiskAwake.name) != nil)
         }
     }
 

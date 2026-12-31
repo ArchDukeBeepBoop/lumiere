@@ -37,6 +37,8 @@ final class PlayerModel {
     /// one engine, mpv's own NSView for the other. Exactly one is ever non-nil.
     var avEngine: AVPlayerEngine?
     var mpvEngine: MPVEngine?
+    /// What was last handed to an engine, to ask why it would not open. See `fail`.
+    @ObservationIgnored var opened: PlaybackRequest?
 
     // MARK: - Control state
     //
@@ -168,6 +170,8 @@ final class PlayerModel {
     /// The episodes either side of this one, for the prev/next controls.
     var previousEpisode: LibraryEntry?
     var nextEpisode: LibraryEntry?
+    /// It came from a library of folders, so what is next is only the next file.
+    var isClip = false
     /// Bumped each time a file plays to its end; the view carries on from it
     /// when "Play the next episode automatically" is on.
     var endedCount = 0

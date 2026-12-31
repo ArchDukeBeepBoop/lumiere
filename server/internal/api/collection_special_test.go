@@ -34,7 +34,7 @@ func TestTheOpeningsCollectionRanksByPopularityRoomByRoom(t *testing.T) {
 		1: {Popularity: 900, Format: "TV"}, 2: {Popularity: 100, Format: "ONA"},
 		3: {Popularity: 5000, Format: "MOVIE"}, 4: {Popularity: 9999, Format: "TV"}}, time.Now())
 	theme := themeBySlug(store.DefaultThemes, "top-openings")
-	rooms := s.LibraryRooms([]string{"vPriv"})
+	rooms := roomsOf(t, s)
 	got, _ := roomMembers(s, theme, false, rooms)
 	if len(got) != 2 || got[0] != "a" || got[1] != "b" {
 		t.Fatalf("main room openings: %v", got)
@@ -86,7 +86,7 @@ func TestBingeAndWinterCollections(t *testing.T) {
 	add("good", 12)
 	add("long", 200)
 	add("meh", 12)
-	rooms := s.LibraryRooms([]string{"vPriv"})
+	rooms := roomsOf(t, s)
 	got, _ := roomMembers(s, themeBySlug(store.DefaultThemes, "bingeable"), false, rooms)
 	if len(got) != 1 || got[0] != "good" {
 		t.Fatalf("binge-worthy: %v", got)

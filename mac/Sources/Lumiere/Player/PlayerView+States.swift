@@ -1,29 +1,13 @@
 import SwiftUI
 import LumiereKit
 
-/// What the player draws when it is not playing: preparing, engine missing, failed.
+/// What the player draws when it cannot play: engine missing, failed. See
+/// `PreparingPanel` for the wait before the first frame.
 ///
 /// Split out of PlayerView.swift to stay under the project's 300-line rule.
 extension PlayerView {
 
     // MARK: - States
-
-    // Widened by the split: Swift's `private` is file-scoped, so moving these out
-    // of PlayerView.swift to stay under the line limit opens them by one level.
-    var preparing: some View {
-        VStack(spacing: Theme.Space.lg) {
-            ProgressView().controlSize(.large)
-            Text("Preparing…")
-                .font(Theme.Font.playerSubtitle)
-                .foregroundStyle(Theme.Palette.onPlayerChromeSecondary)
-        }
-        .padding(.horizontal, Theme.Space.xxxl)
-        .padding(.vertical, Theme.Space.xxl)
-        // The same plate the transport sits on. A bare spinner on black is the
-        // one screen that looked like nothing had loaded at all rather than like
-        // the app was working.
-        .playerSurface(cornerRadius: Theme.Radius.playerGlass)
-    }
 
     func engineMissing(_ decision: PlaybackDecision) -> some View {
         messagePanel(

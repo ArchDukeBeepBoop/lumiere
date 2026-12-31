@@ -6,7 +6,7 @@ public extension ItemRecord {
     ///
     /// Jellyfin collapses a directory holding a single video into a Movie item, so
     /// the directory itself is never reported — and on the `3D` library that left a
-    /// file whose path sits inside `Clips/Northwind` with no folder to appear
+    /// file whose path sits inside `Clips/Paper Lanterns` with no folder to appear
     /// in. Standing one in keeps the browser showing the folders on disk, which is
     /// the entire point of the mode.
     ///

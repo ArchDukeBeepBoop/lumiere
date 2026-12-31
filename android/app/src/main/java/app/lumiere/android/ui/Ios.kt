@@ -44,7 +44,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
@@ -53,6 +52,7 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -63,6 +63,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.lumiere.android.Prefs
 
 // The phone's own controls: large titles, capsule buttons, rows that sink a little under a finger, and grouped lists.
 
@@ -125,9 +126,9 @@ fun IosCircle(icon: ImageVector, label: String, onClick: () -> Unit, modifier: M
 
 /** A row's title, with a chevron when it opens the whole row. */
 @Composable
-fun IosSectionHeader(title: String, onMore: (() -> Unit)? = null) {
+fun IosSectionHeader(title: String, onMore: (() -> Unit)? = null, margin: Dp = LocalFormFactor.current.gutter) {
     Row(Modifier.fillMaxWidth().then(if (onMore != null) Modifier.clickable(remember { MutableInteractionSource() }, null, onClick = onMore) else Modifier)
-        .padding(horizontal = LocalFormFactor.current.gutter), verticalAlignment = Alignment.CenterVertically) {
+        .padding(horizontal = margin), verticalAlignment = Alignment.CenterVertically) {
         Text(title, style = IosType.title, color = Palette.textPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f, fill = false))
         if (onMore != null) Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, "See all", tint = Palette.textSecondary, modifier = Modifier.size(26.dp))
@@ -176,8 +177,8 @@ fun barShown(list: LazyListState, picture: Dp): State<Float> {
     } }
 }
 
-/** One row of a grouped list: a coloured tile, a name, a value, a chevron. */
-class IosRow(val title: String, val icon: ImageVector, val tile: Color, val value: String? = null, val onClick: () -> Unit)
+/** One row of a grouped list: a mark, a name, a line under it, a value, a chevron. */
+class IosRow(val title: String, val icon: ImageVector, val value: String? = null, val note: String? = null, val onClick: () -> Unit)
 
 /** Rows in one rounded group, with hairlines between them. */
 @Composable
@@ -186,26 +187,17 @@ fun IosGroup(rows: List<IosRow>, modifier: Modifier = Modifier) {
         rows.forEachIndexed { i, r ->
             Row(Modifier.fillMaxWidth().clickable(onClick = r.onClick).padding(horizontal = 14.dp, vertical = 11.dp),
                 verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(30.dp).clip(RoundedCornerShape(7.dp)).background(r.tile), contentAlignment = Alignment.Center) {
-                    Icon(r.icon, null, tint = Color.White, modifier = Modifier.size(19.dp))
+                Icon(r.icon, null, tint = Palette.textPrimary, modifier = Modifier.size(28.dp))
+                Spacer(Modifier.width(14.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(r.title, style = IosType.body, color = Palette.textPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    r.note?.let { Text(it, style = IosType.footnote, color = Palette.textSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis) }
                 }
-                Spacer(Modifier.width(12.dp))
-                Text(r.title, style = IosType.body, color = Palette.textPrimary, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                r.value?.let { Text(it, style = IosType.body, color = Palette.textSecondary, maxLines = 1) }
+                r.value?.let { Text(it, Modifier.padding(start = 10.dp), style = IosType.footnote, color = Palette.textSecondary, maxLines = 1) }
                 Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = Palette.textMuted, modifier = Modifier.size(22.dp))
             }
             if (i < rows.lastIndex) HorizontalDivider(Modifier.padding(start = 56.dp), 0.5.dp, Palette.border)
         }
-    }
-}
-
-/** The account's initial in a circle, which opens Settings. */
-@Composable
-fun IosAvatar(name: String, onClick: () -> Unit) {
-    Box(Modifier.size(34.dp).clip(CircleShape)
-        .background(Brush.linearGradient(listOf(Tint.grey, Tint.slate)))
-        .iosClick(onClick), contentAlignment = Alignment.Center) {
-        Text(name.trim().firstOrNull()?.uppercase() ?: "•", style = IosType.headline, color = Color.White)
     }
 }
 
@@ -214,9 +206,9 @@ fun IosChip(selected: Boolean, label: String, onClick: () -> Unit) = LChip(selec
 
 /** Where a search is typed, with a cross that clears it. [idle] stands in the cross's place while nothing is typed. */
 @Composable
-fun IosSearchField(value: String, onChange: (String) -> Unit, placeholder: String, idle: @Composable () -> Unit = {}) {
+fun IosSearchField(value: String, onChange: (String) -> Unit, placeholder: String, margin: Dp = 16.dp, idle: @Composable () -> Unit = {}) {
     val focus = LocalFocusManager.current
-    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp).height(40.dp).clip(RoundedCornerShape(10.dp)).background(Palette.surface)
+    Row(Modifier.fillMaxWidth().padding(horizontal = margin, vertical = 4.dp).height(40.dp).clip(RoundedCornerShape(10.dp)).background(Palette.surface)
         .padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         Icon(Icons.Default.Search, null, Modifier.size(20.dp), Palette.textSecondary)
         Box(Modifier.weight(1f).padding(start = 6.dp)) {
@@ -238,11 +230,12 @@ fun IosCollapsedTitle(list: LazyListState, title: String) {
     if (shown > 0f) IosTopBar(shown, title, underStatusBar = false)
 }
 
-/** How many posters go across: three, or more on a phone on its side. */
+/** How many posters go across: as chosen, or more on a phone on its side. */
 @Composable
 fun phoneColumns(): Int {
     val w = LocalConfiguration.current.screenWidthDp
-    return if (w < 600) 3 else (w / 150).coerceAtLeast(4)
+    val chosen = Prefs.of(LocalContext.current).phonePosters
+    return if (w < 600) chosen else (w / 150).coerceAtLeast(4) + chosen - 3
 }
 
 /** The height of a picture as wide as the page: [ratio] of the width, but never more than most of a wide window. */

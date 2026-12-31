@@ -1,7 +1,6 @@
 package api
 
 import (
-	"context"
 	"encoding/json"
 	"io"
 	"log/slog"
@@ -57,7 +56,7 @@ func TestWomenCreatorsCollectionRoomByRoomKeptInStepAndOff(t *testing.T) {
 	for _, l := range [][2]string{{"vMain", "fMain"}, {"vPriv", "fPriv"}} {
 		s.DB.Exec(`INSERT INTO library_folder (view_id, folder_id) VALUES (?, ?)`, l[0], l[1])
 	}
-	s.SetMeta(metaPrivateLibraries, "vPriv")
+	s.SetMeta(store.MetaPrivateLibraries, "vPriv")
 	title := func(id, typ, lib, anilistID string) {
 		s.DB.Exec(`INSERT INTO item (id, type, name, is_folder, library_id) VALUES (?, ?, ?, 0, ?)`, id, typ, id, lib)
 		s.SetItemValue(id, "provider:AniList", anilistID)
@@ -91,18 +90,18 @@ func TestWomenCreatorsCollectionRoomByRoomKeptInStepAndOff(t *testing.T) {
 	client.Endpoint, client.Pace = srv.URL, time.Millisecond
 	h := CollectionSuggestHandler{Store: s, DataDir: t.TempDir(), Log: slog.New(slog.NewTextHandler(io.Discard, nil))}
 
-	made, _ := h.womenCreators(context.Background(), client, noWikidata(t))
-	main := s.CollectionWithValue(womenMarker, "library")
-	room := s.CollectionWithValue(womenMarker, "room")
+	made, _ := keepWomenIn(t, h, client, noWikidata(t))
+	main := marked(t, s, womenMarker, "library")
+	room := marked(t, s, womenMarker, "room")
 	if made != 2 || main == "" || room == "" || main == room {
 		t.Fatalf("made %d, main %q, room %q", made, main, room)
 	}
-	shelves := s.Shelves(main)
+	shelves := shelvesOf(t, s, main)
 	if len(shelves) != 2 || shelves[0].Name != "Rumiko Takahashi" || len(shelves[0].Ids) != 2 ||
 		shelves[1].Name != "Hiromu Arakawa" || shelves[1].Ids[0] != "fma" {
 		t.Fatalf("main shelves %+v", shelves)
 	}
-	if rs := s.Shelves(room); len(rs) != 1 || len(rs[0].Ids) != 1 || rs[0].Ids[0] != "private" {
+	if rs := shelvesOf(t, s, room); len(rs) != 1 || len(rs[0].Ids) != 1 || rs[0].Ids[0] != "private" {
 		t.Fatalf("the room's title stays in the room: %+v", rs)
 	}
 	var inMain int
@@ -114,7 +113,7 @@ func TestWomenCreatorsCollectionRoomByRoomKeptInStepAndOff(t *testing.T) {
 	// Asked once: a second pass reads the cache.
 	before := asked
 	title("maison", "Series", "fMain", "11")
-	h.womenCreators(context.Background(), client, noWikidata(t))
+	keepWomenIn(t, h, client, noWikidata(t))
 	if asked != before {
 		t.Fatalf("credits asked again")
 	}
@@ -136,8 +135,8 @@ func TestWomenCreatorsCollectionRoomByRoomKeptInStepAndOff(t *testing.T) {
 
 	// Switched off: both gone.
 	s.SetMeta(store.MetaWomenCreators, "off")
-	h.womenCreators(context.Background(), client, noWikidata(t))
-	if s.CollectionWithValue(womenMarker, "library") != "" || s.CollectionWithValue(womenMarker, "room") != "" {
+	keepWomenIn(t, h, client, noWikidata(t))
+	if marked(t, s, womenMarker, "library") != "" || marked(t, s, womenMarker, "room") != "" {
 		t.Fatal("still there when switched off")
 	}
 }
@@ -154,7 +153,7 @@ func TestWomenCreatorsFailedReadAsksAgain(t *testing.T) {
 	client := anilist.NewClient()
 	client.Endpoint, client.Pace = srv.URL, time.Millisecond
 	h := CollectionSuggestHandler{Store: s, DataDir: t.TempDir(), Log: slog.New(slog.NewTextHandler(io.Discard, nil))}
-	h.womenCreators(context.Background(), client, noWikidata(t))
+	keepWomenIn(t, h, client, noWikidata(t))
 	if _, asked := s.AniListCredits(10); asked {
 		t.Fatal("a failed read was cached as no credits")
 	}
@@ -201,9 +200,9 @@ func TestUngenderedWomenComeFromWikidataAndTheList(t *testing.T) {
 	wd := wikidata.NewClient()
 	wd.Endpoint = srv.URL
 	h := CollectionSuggestHandler{Store: s, DataDir: t.TempDir(), Log: slog.New(slog.NewTextHandler(io.Discard, nil))}
-	h.womenCreators(context.Background(), anilist.NewClient(), wd)
+	keepWomenIn(t, h, anilist.NewClient(), wd)
 	var names []string
-	for _, sh := range s.Shelves(s.CollectionWithValue(womenMarker, "library")) {
+	for _, sh := range shelvesOf(t, s, marked(t, s, womenMarker, "library")) {
 		names = append(names, sh.Name)
 	}
 	if strings.Join(names, ",") != "CLAMP,Linked Woman" {
@@ -215,8 +214,8 @@ func TestUngenderedWomenComeFromWikidataAndTheList(t *testing.T) {
 
 	// The list emptied by hand: CLAMP goes.
 	s.SetWomenStaff(nil)
-	h.womenCreators(context.Background(), anilist.NewClient(), wd)
-	if rows := s.Shelves(s.CollectionWithValue(womenMarker, "library")); len(rows) != 1 {
+	keepWomenIn(t, h, anilist.NewClient(), wd)
+	if rows := shelvesOf(t, s, marked(t, s, womenMarker, "library")); len(rows) != 1 {
 		t.Fatalf("rows %+v", rows)
 	}
 }
@@ -234,7 +233,7 @@ func TestWikidataFailureAsksAgain(t *testing.T) {
 	wd := wikidata.NewClient()
 	wd.Endpoint = srv.URL
 	h := CollectionSuggestHandler{Store: s, DataDir: t.TempDir(), Log: slog.New(slog.NewTextHandler(io.Discard, nil))}
-	h.womenCreators(context.Background(), anilist.NewClient(), wd)
+	keepWomenIn(t, h, anilist.NewClient(), wd)
 	if _, asked := s.WikidataGender(5); asked {
 		t.Fatal("a failed query was remembered as an answer")
 	}

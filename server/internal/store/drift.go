@@ -43,7 +43,10 @@ func (s *Store) CheckDrift() (string, error) {
 	if err != nil {
 		return "", err
 	}
-	previous, _ := s.Meta(metaDriftCounts)
+	previous, err := s.Meta(metaDriftCounts)
+	if err != nil {
+		return "", err // the counts to compare with, and the last warning, stay
+	}
 	warning := ""
 	if previous != "" {
 		var was driftCounts
@@ -77,11 +80,11 @@ func DriftWarning(was, now driftCounts) string {
 	return ""
 }
 
-func (s *Store) driftIssue() HealthIssue {
+func (s *Store) driftIssue() (HealthIssue, error) {
 	issue := HealthIssue{Kind: "LibraryShrank", Samples: []HealthSample{}}
-	if warning, _ := s.Meta(metaDriftWarning); warning != "" {
-		issue.Count = 1
+	warning, err := s.Meta(metaDriftWarning)
+	if warning != "" {
 		issue.Samples = append(issue.Samples, HealthSample{ID: "drift", Name: warning})
 	}
-	return issue
+	return issue, err
 }

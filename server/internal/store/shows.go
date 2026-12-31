@@ -71,7 +71,12 @@ func (s *Store) NextUp(seriesID string, limit int) ([]Item, error) {
 	// The home screen asks on every rebuild; the answer changes only when
 	// watch state or the episode list does. See nextUpCache.
 	fingerprint := s.nextUpFingerprint()
-	key := fmt.Sprintf("%p|%s|%d|%s", s.DB, seriesID, limit, fingerprint)
+	// A new name, number or picture shows only in the change feed.
+	change, err := s.LatestChange()
+	if err != nil {
+		fingerprint = ""
+	}
+	key := fmt.Sprintf("%p|%s|%d|%s|%d", s.DB, seriesID, limit, fingerprint, change)
 	if fingerprint != "" {
 		if items, ok := nextUpCache.get(key); ok {
 			return items, nil

@@ -66,21 +66,24 @@ func Fit(local, group map[int]int) float64 {
 }
 
 // LocalSeasonSizes counts the episodes of a series per season number.
-func (e *Enricher) LocalSeasonSizes(seriesID string) map[int]int {
+func (e *Enricher) LocalSeasonSizes(seriesID string) (map[int]int, error) {
 	rows, err := e.Store.DB.Query(`
 		SELECT COALESCE(parent_index_number, -1), count(*) FROM item
 		WHERE series_id = ? AND type = 'Episode' AND extra_type IS NULL
 		GROUP BY 1`, seriesID)
 	if err != nil {
-		return nil
+		return nil, err
 	}
 	defer rows.Close()
 	sizes := map[int]int{}
 	for rows.Next() {
 		var season, n int
-		if rows.Scan(&season, &n) == nil && season >= 0 {
+		if err := rows.Scan(&season, &n); err != nil {
+			return nil, err
+		}
+		if season >= 0 {
 			sizes[season] = n
 		}
 	}
-	return sizes
+	return sizes, rows.Err()
 }

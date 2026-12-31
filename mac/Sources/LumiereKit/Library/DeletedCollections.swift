@@ -30,7 +30,13 @@ extension LibraryRepository {
     /// Makes the last deleted collection again. Returns its name, or nil.
     public func restoreDeletedCollection() async throws -> String? {
         guard let snap = await DeletedCollections.shared.take() else { return nil }
-        _ = try await createCollection(name: snap.name, itemIds: snap.itemIds)
+        do {
+            _ = try await createCollection(name: snap.name, itemIds: snap.itemIds)
+        } catch {
+            // Still the last one deleted, so it can be tried again.
+            await DeletedCollections.shared.keep(snap)
+            throw error
+        }
         return snap.name
     }
 }

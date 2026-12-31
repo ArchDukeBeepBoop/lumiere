@@ -24,9 +24,11 @@ func standingsServer(t *testing.T, failTrends bool) *anilist.Client {
 			fmt.Fprint(w, `{"data":{"Page":{"mediaTrends":[{"mediaId":1,"trending":40,"popularity":900}]}}}`)
 			return
 		}
+		// Not the 1st of this month: on the 31st that is no longer within 30 days.
+		began := time.Now().AddDate(0, 0, -10)
 		fmt.Fprintf(w, `{"data":{"Page":{"media":[{"id":1,"popularity":1000,"format":"TV","status":"FINISHED","countryOfOrigin":"JP","averageScore":84},
-			{"id":2,"popularity":300,"format":"TV","status":"RELEASING","countryOfOrigin":"JP","averageScore":70,"startDate":{"year":%d,"month":%d,"day":1}}]}}}`,
-			time.Now().Year(), int(time.Now().Month()))
+			{"id":2,"popularity":300,"format":"TV","status":"RELEASING","countryOfOrigin":"JP","averageScore":70,"startDate":{"year":%d,"month":%d,"day":%d}}]}}}`,
+			began.Year(), int(began.Month()), began.Day())
 	}))
 	t.Cleanup(srv.Close)
 	return &anilist.Client{HTTP: srv.Client(), Endpoint: srv.URL}
@@ -70,8 +72,17 @@ func TestStandingsRead(t *testing.T) {
 	if first.Code != 200 || !strings.Contains(first.Body.String(), `"s":"airing"`) {
 		t.Fatalf("%d %s", first.Code, first.Body)
 	}
-	if again := ask(first.Header().Get("ETag")); again.Code != http.StatusNotModified || again.Body.Len() != 0 {
-		t.Errorf("sent again to a client that has it: %d", again.Code)
+	tag := first.Header().Get("ETag")
+	// regression: the apps sent it back without its quotes and were never recognised.
+	for _, held := range []string{tag, strings.Trim(tag, `"`), "W/" + tag, `"other", ` + tag} {
+		if again := ask(held); again.Code != http.StatusNotModified || again.Body.Len() != 0 {
+			t.Errorf("sent again to a client that has %s: %d", held, again.Code)
+		}
+	}
+	for _, other := range []string{"", `""`, `"other"`} {
+		if again := ask(other); again.Code != http.StatusOK {
+			t.Errorf("told a client holding %q it was up to date: %d", other, again.Code)
+		}
 	}
 }
 

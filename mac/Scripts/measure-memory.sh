@@ -28,7 +28,13 @@ if [ ! -x "$APP" ]; then
 	exit 1
 fi
 
-pkill -9 -f "Lumiere.app/Contents/MacOS/Lumiere" 2>/dev/null || true
+# Only the copy this script starts. The installed one may be playing, or half way through
+# a sync, and its lines in the shared log would be read as this run's.
+pkill -9 -f "$ROOT/build/Lumiere.app/Contents/MacOS/Lumiere" 2>/dev/null || true
+if pgrep -f "/Applications/Lumiere.app/Contents/MacOS/Lumiere" > /dev/null; then
+	echo "Lumiere is open. Quit it first, then measure." >&2
+	exit 1
+fi
 rm -f "${TMPDIR}lumiere-demo.db"* 2>/dev/null || true
 sleep 1
 
@@ -125,9 +131,9 @@ CATEGORIES=$(footprint "$APP_PID" 2>/dev/null | grep -E "CG raster|IOSurface|CG 
 PLAYED_OK=1
 if [ "$MODE" = "playback" ] || [ "$MODE" = "playback-long" ]; then
 	RUN_LOG=$(tail -n +"$LOG_FROM" "$LOG" 2>/dev/null || true)
-	if ! echo "$RUN_LOG" | grep -q "first frame drawn"; then
+	if ! echo "$RUN_LOG" | grep "first frame drawn" > /dev/null; then
 		PLAYED_OK=0; WHY="no frame was ever drawn"
-	elif echo "$RUN_LOG" | grep -q "\[mpv\] shutdown"; then
+	elif echo "$RUN_LOG" | grep "\[mpv\] shutdown" > /dev/null; then
 		PLAYED_OK=0; WHY="playback stopped before sampling ended"
 	fi
 fi

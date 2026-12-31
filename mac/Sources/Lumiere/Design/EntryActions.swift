@@ -67,10 +67,20 @@ struct EntryActionExtras {
     var allowsMetadata = true
     /// Folder view: the page a file opens straight past, and moving it.
     var showDetails: ((LibraryEntry) -> Void)?
-    var moveTo: ((LibraryEntry) -> Void)?
+    var moveTo: ((LibraryEntry) -> Void)?, quickMove: QuickMove?
+    /// Off where the page is that folder already.
+    var showsFolder = true
 }
 
 extension EntryActionState {
+
+    /// An episode's or a season's place in its show. The folder view has its own command for it.
+    private func seriesPage(of entry: LibraryEntry) -> (() -> Void)? {
+        guard [.episode, .season].contains(entry.item.itemType), let show = entry.item.seriesId else { return nil }
+        // An episode opens its show with that episode chosen; a season has no such way in.
+        let page = entry.item.itemType == .episode ? entry.id : show
+        return { NotificationCenter.default.post(name: .openDetail, object: page) }
+    }
 
     func actions(
         for entry: LibraryEntry,
@@ -172,10 +182,11 @@ extension EntryActionState {
                 ? extras.deleteCollection.map { delete in { delete(entry) } }
                 : nil,
             removeDownload: extras.removeDownload.map { remove in { await remove(id) } },
+            keepReady: entry.item.itemType == .series ? { await app.keepReady(entry, $0) } : nil,
             removeFromLibrary: !Preference.allowsRemoval.value ? nil : {
                 guard !offline else { return app.refuseOffline("Removing") }
                 if await context.repository.removeFromLibrary(itemId: id) {
-                    app.report("\(entry.item.name) removed. Restore it from Settings › Library.")
+                    app.report("\(entry.item.name) removed. Restore it from Settings › Upkeep.")
                     await app.contentDidChange("after removal")
                 } else {
                     app.report("The server would not remove \(entry.item.name).")
@@ -193,9 +204,12 @@ extension EntryActionState {
                     app.report(ConnectionState.message(for: error))
                 }
             },
-            showDetails: extras.showDetails.map { show in { show(entry) } },
-            showDetailsLabel: entry.item.itemType == .episode ? "Show Episode Details" : "Show Details",
-            moveTo: extras.moveTo.map { move in { move(entry) } }
+            showDetails: extras.showDetails.map { show in { show(entry) } } ?? seriesPage(of: entry),
+            showDetailsLabel: extras.showDetails == nil ? "Show in Series Page"
+                : entry.item.itemType == .episode ? "Show Episode Details" : "Show Details",
+            moveTo: extras.moveTo.map { move in { move(entry) } }, quickMove: extras.quickMove,
+            showInFolder: extras.showsFolder ? app.showInFolderView(entry.item) : nil,
+            showInFinder: app.showInFinder([entry.item])
         )
     }
 }

@@ -115,7 +115,7 @@ struct PlayerView: View {
 
                     switch model.state {
                     case .preparing:
-                        preparing
+                        PreparingPanel()
                     case .playing, .paused:
                         chrome(for: model)
                     case .engineNotAvailable(let decision):
@@ -218,7 +218,7 @@ struct PlayerView: View {
             // The resume position is written here. Closing the window must not
             // be a way to lose your place.
             let model = self.model
-            Task { await model?.finish() }
+            PlayerSaves.save { await model?.finish() }
         }
     }
 

@@ -26,6 +26,7 @@ extension AppModel {
             self?.keepMusicQueue()
             MusicNowPlaying.shared.update()
         }
+        music.onTrouble = { [weak self] message in self?.report(message) }
         music.loudnessOf = { [weak self] id in await self?.client?.loudness(itemId: id) }
         music.moreLike = { [weak self] song, ids in
             guard let self, let repository = self.repository, let library = self.musicLibrary else { return [] }
@@ -114,9 +115,11 @@ extension AppModel {
     /// things again. Told by what was queued on the way in: songs are never
     /// synced, so none of them knows its own library.
     func stopRoomMusic() {
-        guard !Set(music.queue.map(\.id)).isSubset(of: music.beforeRoom) else { return }
-        music.clear()
+        if hasRoomMusic { music.clear() }
     }
+
+    /// Whether anything was queued since the way in.
+    var hasRoomMusic: Bool { !Set(music.queue.map(\.id)).isSubset(of: music.beforeRoom) }
 
     // MARK: - The queue between launches
 

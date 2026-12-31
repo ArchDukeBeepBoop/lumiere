@@ -153,7 +153,11 @@ func (c *Client) post(ctx context.Context, query string, vars map[string]any, in
 			if after <= 0 || after > 120 {
 				return ErrLimited
 			}
-			time.Sleep(time.Duration(after+1) * time.Second)
+			select {
+			case <-ctx.Done():
+				return ctx.Err()
+			case <-time.After(time.Duration(after+1) * time.Second):
+			}
 			continue
 		}
 		var envelope struct {
@@ -167,10 +171,28 @@ func (c *Client) post(ctx context.Context, query string, vars map[string]any, in
 		if err != nil {
 			return fmt.Errorf("anilist: %s", resp.Status)
 		}
-		if resp.StatusCode != http.StatusOK && len(envelope.Errors) > 0 {
+		if len(envelope.Errors) > 0 && (resp.StatusCode != http.StatusOK || hollow(envelope.Data)) {
 			return fmt.Errorf("anilist: %s", envelope.Errors[0].Message)
+		}
+		if hollow(envelope.Data) {
+			return fmt.Errorf("anilist: %s, with nothing in it", resp.Status)
 		}
 		return json.Unmarshal(envelope.Data, into)
 	}
 	return ErrLimited
+}
+
+// hollow says whether a part that was asked for came back as null. Read as an empty list, it
+// recorded fifty titles as not on AniList.
+func hollow(data json.RawMessage) bool {
+	var parts map[string]json.RawMessage
+	if json.Unmarshal(data, &parts) != nil || len(parts) == 0 {
+		return true
+	}
+	for _, part := range parts {
+		if string(part) == "null" {
+			return true
+		}
+	}
+	return false
 }

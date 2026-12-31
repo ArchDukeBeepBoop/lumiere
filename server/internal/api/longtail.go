@@ -52,7 +52,7 @@ func (h ItemsHandler) MediaSegments(w http.ResponseWriter, r *http.Request) {
 	segments, err := h.Store.Segments(id, types)
 	if err != nil {
 		h.Log.Error("media segments failed", "error", err, "item", id)
-		http.NotFound(w, r)
+		writeJSON(w, http.StatusInternalServerError, errorBody{"query failed"})
 		return
 	}
 	// The file's own chapter names fill in whatever kinds the analysis did
@@ -118,7 +118,7 @@ func (h ItemsHandler) Latest(w http.ResponseWriter, r *http.Request) {
 		folders, err := h.Store.LibraryFolders(parent)
 		if err != nil {
 			h.Log.Error("latest library lookup failed", "error", err)
-			writeJSON(w, http.StatusOK, []jellyfin.BaseItem{})
+			writeJSON(w, http.StatusInternalServerError, errorBody{"query failed"})
 			return
 		}
 		libraries = folders
@@ -129,7 +129,7 @@ func (h ItemsHandler) Latest(w http.ResponseWriter, r *http.Request) {
 	items, err := h.Store.Latest(libraries, atoiOr(get("Limit"), 20))
 	if err != nil {
 		h.Log.Error("latest failed", "error", err)
-		writeJSON(w, http.StatusOK, []jellyfin.BaseItem{})
+		writeJSON(w, http.StatusInternalServerError, errorBody{"query failed"})
 		return
 	}
 	writeJSON(w, http.StatusOK, h.wire(items))

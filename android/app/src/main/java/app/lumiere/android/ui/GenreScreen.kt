@@ -38,19 +38,20 @@ private data class GenreQuery(val order: GenreOrder, val unwatched: Boolean = fa
 
 private const val FILMS_AND_SHOWS = "Movie,Series"
 
-/** A genre's films and shows. On a TV its best rated leads the page. */
+/** The films and shows of a genre, or with [isTag] of a tag. On a TV the best rated leads the page. */
 @Composable
-fun GenreScreen(state: AppState, genre: String) {
+fun GenreScreen(state: AppState, name: String, isTag: Boolean) {
+    val (genre, tag) = if (isTag) null to name else name to null
     val server = state.server ?: return
     val userId = state.session?.userId ?: return
     val tv = LocalFormFactor.current.isTv
     var q by kept("query") { mutableStateOf(GenreQuery(if (tv) GenreOrder.Newest else GenreOrder.Rated)) }
     val best = if (!tv) null else answer("best", state.privateLibraries) {
-        state.visible(server.libraryPage(userId, null, 0, 24, GenreOrder.Rated.by, true, genre = genre, types = FILMS_AND_SHOWS)).filter { it.backdropTag != null }
+        state.visible(server.libraryPage(userId, null, 0, 24, GenreOrder.Rated.by, true, genre = genre, tag = tag, types = FILMS_AND_SHOWS)).filter { it.backdropTag != null }
     }.value?.firstOrNull()
-    GridScreen(state, genre, "Nothing in $genre with these choices.", asked = q, header = {
+    GridScreen(state, name, "Nothing in $name with these choices.", asked = q, header = {
         Column {
-            best?.let { Lead(it, genre, server) }
+            best?.let { Lead(it, name, server) }
             Row(Modifier.padding(vertical = 10.dp).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 GenreOrder.entries.forEach { order -> LChip(q.order == order, { q = q.copy(order = order) }, { Text(order.label) }) }
                 LChip(q.unwatched, { q = q.copy(unwatched = !q.unwatched) }, { Text("Unwatched") })
@@ -59,7 +60,7 @@ fun GenreScreen(state: AppState, genre: String) {
         }
     }) { start, count ->
         server.libraryPage(userId, null, start, count, q.order.by, q.order.descending, genre = genre, unwatched = q.unwatched,
-            favourites = q.starred, types = FILMS_AND_SHOWS)
+            favourites = q.starred, tag = tag, types = FILMS_AND_SHOWS)
     }
 }
 

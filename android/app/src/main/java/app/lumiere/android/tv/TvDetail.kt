@@ -51,6 +51,7 @@ import app.lumiere.android.ui.StartOn
 import app.lumiere.android.ui.SteeredList
 import app.lumiere.android.ui.SteeredPage
 import app.lumiere.android.ui.StripOverlay
+import app.lumiere.android.ui.Tags
 import app.lumiere.android.ui.TitlePage
 import app.lumiere.android.ui.TvPill
 import app.lumiere.android.ui.TvSpace
@@ -61,6 +62,8 @@ import app.lumiere.android.ui.entered
 import app.lumiere.android.ui.imageFor
 import app.lumiere.android.ui.kept
 import app.lumiere.android.ui.now
+import app.lumiere.android.ui.pageGround
+import app.lumiere.android.ui.tagsOf
 import app.lumiere.android.ui.titlePage
 import app.lumiere.android.ui.wayIn
 import coil.compose.AsyncImage
@@ -88,7 +91,7 @@ fun TvDetailScreen(state: AppState, id: String, season: String? = null) {
     var section by kept("section") { mutableStateOf("") }
     StartOn(play, after = 150)
 
-    BoxWithConstraints(Modifier.fillMaxSize().background(Palette.ground)) {
+    BoxWithConstraints(Modifier.fillMaxSize().pageGround()) {
         val tall = maxHeight
         Picture(state, server, item)
         val sections = sectionsOf(state, server, page, item)
@@ -140,6 +143,7 @@ private fun sectionsOf(state: AppState, server: Server, page: TitlePage, item: I
     if (item.people.isNotEmpty()) put("Cast & Crew") { Cast(item.people, server) { state.push(Screen.Person(it.id, it.name)) } }
     if (page.extras.isNotEmpty()) put("Extras") { TitleRow(null, page.extras, server, CardShape.Wide) { state.push(Screen.Player(it.id, 0.0)) } }
     if (page.similar.isNotEmpty()) put("More Like This") { TitleRow(null, page.similar, server) { state.push(Screen.Detail(it.id)) } }
+    if (tagsOf(item).isNotEmpty()) put("Tags") { Tags(state, item, Modifier.padding(horizontal = TvSpace.margin, vertical = 12.dp)) }
     put("Information") { Information(item, page.streams) }
 }
 
@@ -161,7 +165,7 @@ private fun NotHere(state: AppState, page: TitlePage) {
     val problem = page.problem
     val back = remember { FocusRequester() }
     if (problem != null) StartOn(back, page.gone)
-    Box(Modifier.fillMaxSize().background(Palette.ground), Alignment.CenterStart) {
+    Box(Modifier.fillMaxSize().pageGround(), Alignment.CenterStart) {
         when {
             problem == null -> Unit
             !page.gone -> Unanswered(problem, again = page::again)

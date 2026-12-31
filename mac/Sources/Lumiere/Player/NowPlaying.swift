@@ -25,10 +25,14 @@ final class NowPlaying {
     var inRoom = false {
         didSet { if inRoom != oldValue { update(); MusicNowPlaying.shared.update() } }
     }
+    /// Whether the film itself is a private library's, wherever it was started: from
+    /// Finder with the room closed, or still open as the room closes. Yes until known.
+    private var filmIsPrivate = true
     /// A film has the media keys; music leaves them alone until it closes.
     var hasFilm: Bool { model != nil }
+    var isRunning: Bool { model?.state == .playing }
     var masked: Bool {
-        RoomLook.masksNowPlaying(inRoom: inRoom, enabled: Preference.roomMasksNowPlaying.value)
+        RoomLook.masksNowPlaying(inRoom: inRoom || (hasFilm && filmIsPrivate), enabled: Preference.roomMasksNowPlaying.value)
     }
 
     /// Takes the media keys for this film.
@@ -38,14 +42,23 @@ final class NowPlaying {
         onNext = next
         onPrevious = previous
         if targets.isEmpty { register() }
-        if artworkFor != model.itemId, let pipeline {
-            artworkFor = model.itemId
+        let id = model.itemId
+        filmIsPrivate = true
+        Task { [weak self] in
+            let isPrivate = await model.repository.isPrivateTitle(id)
+            guard let self, self.model?.itemId == id else { return }
+            filmIsPrivate = isPrivate
+            update()
+        }
+        if artworkFor != id, let pipeline {
+            artworkFor = id
             artwork = nil
             ArtworkAccent.clear()
             let request = ImageRequest(serverURL: serverURL, itemId: model.itemId, kind: .primary,
                                        tag: nil, displayWidth: 300, aspectRatio: 16 / 9)
             Task { [weak self] in
-                guard let image = await pipeline.image(for: request) else { return }
+                // A slow picture must not land on the film that followed.
+                guard let image = await pipeline.image(for: request), self?.artworkFor == id else { return }
                 self?.artwork = Self.artwork(image.cgImage)
                 ArtworkAccent.adopt(image.cgImage)
                 self?.update()
@@ -110,6 +123,7 @@ final class NowPlaying {
         onPrevious = nil
         artwork = nil
         artworkFor = nil
+        filmIsPrivate = true
         ArtworkAccent.clear()
         MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
         MPNowPlayingInfoCenter.default().playbackState = .stopped

@@ -37,14 +37,14 @@ func registerSchedule(authed *http.ServeMux, db *store.Store, cfg config.Config,
 	watcher := &scanner.Watcher{
 		Roots: func() ([]scanner.Root, error) { return scanner.RootsFrom(db) },
 		Log:   log,
-		OnChange: func() bool {
+		OnChange: func(changed []scanner.Root) bool {
 			if db.RecentlyPlaying(3 * time.Minute) {
 				return false
 			}
 			if refresh.Scanning() {
 				return false
 			}
-			if err := refresh.StartScan(); err != nil {
+			if err := refresh.ScanChanged(changed); err != nil {
 				log.Info("watched scan: skipped", "reason", err)
 				return false
 			}
@@ -52,9 +52,7 @@ func registerSchedule(authed *http.ServeMux, db *store.Store, cfg config.Config,
 		},
 	}
 	watcher.Start()
-	if err := api.LoadLibraryViews(db); err != nil {
-		log.Error("which library each title is in could not be read; private ones may show", "error", err)
-	}
+	api.WaitForLibraryViews(db, log)
 	api.Blocked = func(ip string) bool {
 		for _, b := range db.Settings().BlockedAddresses {
 			if b == ip {
@@ -65,7 +63,7 @@ func registerSchedule(authed *http.ServeMux, db *store.Store, cfg config.Config,
 	}
 
 	// Lyrics from the .lrc beside each track. See api.LyricsHandler.
-	lyrics := api.LyricsHandler{Store: db}
+	lyrics := api.LyricsHandler{Store: db, Log: log}
 	authed.HandleFunc("GET /Audio/{id}/Lyrics", lyrics.Get)
 	authed.HandleFunc("POST /Audio/{id}/Lyrics", lyrics.Post)
 	convert := api.ConvertHandler{Store: db, Log: log}
@@ -76,10 +74,25 @@ func registerSchedule(authed *http.ServeMux, db *store.Store, cfg config.Config,
 	authed.HandleFunc("GET /Lumiere/Android/lumiere.apk", android.Package)
 	authed.HandleFunc("GET /Lumiere/Android/{channel}/Latest", android.Latest)
 	authed.HandleFunc("GET /Lumiere/Android/{channel}/lumiere.apk", android.Package)
+	registerSettings(authed, db, keeper, log)
+}
+
+// registerSettings serves what is chosen in the apps: the preferences they share, and the
+// server's own settings. One that can't be read is an error, never the defaults: the apps
+// would take those over, and save them back.
+func registerSettings(authed *http.ServeMux, db *store.Store, keeper *schedule.Keeper, log *slog.Logger) {
+	unread := func(w http.ResponseWriter, err error) {
+		log.Error("settings: could not be read", "error", err)
+		http.Error(w, "the settings could not be read", http.StatusInternalServerError)
+	}
 	// Preferences a person carries between their devices — playback, subtitles,
 	// Home — kept as the app sends them; device-specific ones never come here.
 	authed.HandleFunc("GET /Lumiere/ClientSettings", func(w http.ResponseWriter, r *http.Request) {
-		raw, _ := db.Meta("client_settings")
+		raw, err := db.Meta("client_settings")
+		if err != nil {
+			unread(w, err)
+			return
+		}
 		if raw == "" {
 			raw = "{}"
 		}
@@ -103,12 +116,16 @@ func registerSchedule(authed *http.ServeMux, db *store.Store, cfg config.Config,
 		writeJSON(w, keeper.Status())
 	})
 	authed.HandleFunc("POST /Lumiere/Server", func(w http.ResponseWriter, r *http.Request) {
-		v := db.Settings()
+		v, err := db.ReadSettings()
+		if err != nil {
+			unread(w, err)
+			return
+		}
+		before := v.ListensOnNetwork
 		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10)).Decode(&v); err != nil {
 			http.Error(w, "expected the settings as JSON", http.StatusBadRequest)
 			return
 		}
-		before := db.Settings().ListensOnNetwork
 		if _, err := db.SetSettings(v); err != nil {
 			http.Error(w, "could not save", http.StatusInternalServerError)
 			return
@@ -133,4 +150,5 @@ func startNetwork(handler http.Handler, cfg config.Config, db *store.Store, iden
 	fmt.Sscan(port, &n.Port)
 	api.NetworkOnChange = n.Apply
 	n.Apply(db.Settings().ListensOnNetwork)
+	n.Follow()
 }

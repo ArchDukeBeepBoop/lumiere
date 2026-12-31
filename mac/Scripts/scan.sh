@@ -101,6 +101,15 @@ scan_installed() {
 	[ -s "$HOME/Library/Caches/com.lumiere.client/Cache.db" ] && [ "$(sqlite3 -readonly "$HOME/Library/Caches/com.lumiere.client/Cache.db" 'select count(*) from cfurl_cache_response' 2>/dev/null || echo 0)" -gt 0 ] \
 		&& bad "macOS's web cache holds what the app fetched" || ok "nothing in macOS's web cache"
 
+	echo "==> Private names outside the private room"
+	# How many and where, never which. The server looks by itself once a day too.
+	local names; names="$("$app/Contents/Resources/lumiered" -find-private-names 2>/dev/null)"
+	case $? in
+		0) ok "none in logs, settings, crash reports or caches" ;;
+		1) bad "found:"; echo "$names" | sed 's/^/        /' ;;
+		*) note "could not look everywhere, so nothing is known${names:+: $names}" ;;
+	esac
+
 	echo "==> The running server"
 	if ! curl -sf -m 5 "$base/System/Info/Public" > /dev/null; then note "not running; not asked"; else
 		answer() { curl -s -m 10 -o /dev/null -w '%{http_code}' "$@"; }
@@ -115,6 +124,14 @@ scan_installed() {
 		lsof -nP -a -c lumiered -iTCP -sTCP:LISTEN 2>/dev/null | awk 'NR > 1 { print $9 }' | grep -vE '^(127\.|10\.|192\.168\.|172\.(1[6-9]|2[0-9]|3[01])\.|\[::1\])' | grep . > /dev/null \
 			&& bad "listens beyond the home network" || ok "listens on this Mac and the home network only"
 	fi
+
+	echo "==> Its pictures"
+	local missing; missing="$("$ROOT/Scripts/lib/missing-pictures.sh" 2>/dev/null)"
+	case "$missing" in
+		0) ok "every picture on record is there" ;;
+		"") note "the picture folder could not be read, so nothing is known" ;;
+		*) note "$missing pictures are missing; the server brings them back by itself" ;;
+	esac
 
 	echo "==> Trouble in the last day"
 	local since log; since="$(date -v-24H +%Y-%m-%dT%H:%M:%S)"; log="$support/LumiereServer/logs/lumiered.log"

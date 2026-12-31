@@ -97,7 +97,7 @@ public enum SubtitleLinks {
     public static let storageKey = "subtitleLinks"
 
     public static func files(for itemId: String, in defaults: UserDefaults = .standard) -> [URL] {
-        ((defaults.dictionary(forKey: storageKey)?[itemId] as? [String]) ?? []).map { URL(fileURLWithPath: $0) }
+        ((defaults.dictionary(forKey: storageKey)?[itemId] as? [String]) ?? []).map { URL(fileURLWithPath: $0, isDirectory: false) }
     }
 
     public static func link(_ url: URL, to itemId: String, in defaults: UserDefaults = .standard) {

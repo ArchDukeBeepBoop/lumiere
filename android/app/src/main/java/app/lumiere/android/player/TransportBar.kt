@@ -115,7 +115,7 @@ private fun Buttons(transport: Transport) {
     }
 }
 
-/** The bar: white for what has played, grey for what has arrived, a gap where each chapter begins. */
+/** The bar: the lamp's colour for what has played, grey for what has arrived, a gap where each chapter begins. */
 @Composable
 private fun Bar(item: Item?, transport: Transport, shown: Float) {
     val scrubbing = transport.scrubbing != null
@@ -125,7 +125,7 @@ private fun Bar(item: Item?, transport: Transport, shown: Float) {
         fun at(seconds: Float): Dp = if (transport.duration > 0) w * (seconds / transport.duration).coerceIn(0f, 1f) else 0.dp
         Box(Modifier.fillMaxWidth().height(thick).clip(RoundedCornerShape(50)).background(Color.White.copy(alpha = 0.3f))) {
             Box(Modifier.width(at(transport.ready)).fillMaxHeight().background(Color.White.copy(alpha = 0.45f)))
-            Box(Modifier.width(at(shown)).fillMaxHeight().background(Color.White))
+            Box(Modifier.width(at(shown)).fillMaxHeight().background(Palette.accent))
             item?.chapters?.filter { it.startSeconds > 1 }?.forEach { c ->
                 Box(Modifier.offset(x = at(c.startSeconds.toFloat())).width(2.dp).fillMaxHeight().background(Color.Black.copy(alpha = 0.55f)))
             }

@@ -46,7 +46,7 @@ func TestIdentifyClearsTheOldMatchsShowArt(t *testing.T) {
 	if rec.Code != http.StatusNoContent {
 		t.Fatalf("status %d: %s", rec.Code, rec.Body.String())
 	}
-	if got := h.currentSource("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "Backdrop"); got != "" {
+	if got := s.PictureSource("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "Backdrop"); got != "" {
 		t.Fatalf("old backdrop kept: %q", got)
 	}
 	if got := s.CurrentPosterSource("bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"); got != "" {
@@ -69,7 +69,7 @@ func TestIdentifyLeavesAFilmsArtAlone(t *testing.T) {
 	}
 	s.SetImage("dddddddddddddddddddddddddddddddd", "Backdrop", "/c/images/metadata/film-backdrop.jpg", "ff", 0)
 	h.reArtShow(t.Context(), "dddddddddddddddddddddddddddddddd", "")
-	if h.currentSource("dddddddddddddddddddddddddddddddd", "Backdrop") == "" {
+	if s.PictureSource("dddddddddddddddddddddddddddddddd", "Backdrop") == "" {
 		t.Fatal("a film's backdrop was cleared")
 	}
 }

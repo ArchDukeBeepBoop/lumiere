@@ -65,6 +65,14 @@ func (t *Throttle) Failed(r *http.Request, user string) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	now := t.now()
+	// Any name can be tried, and each is kept: the old ones go once there are many.
+	if len(t.fails) >= 1000 {
+		for k, s := range t.fails {
+			if now.Sub(s.last) > strikeWindow {
+				delete(t.fails, k)
+			}
+		}
+	}
 	for _, k := range throttleKeys(r, user) {
 		s := t.fails[k]
 		if s == nil || now.Sub(s.last) > strikeWindow {

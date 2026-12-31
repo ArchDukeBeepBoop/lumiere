@@ -61,11 +61,16 @@ func (s *Store) ensureContainerLibrary(c containerLibrary) (string, error) {
 	if err != sql.ErrNoRows {
 		return "", err
 	}
-	view, _ := s.Meta(c.kind + "_view_id")
+	view, err := s.Meta(c.kind + "_view_id")
+	if err != nil {
+		return "", err
+	}
 	if view == "" {
 		view = stableID("lumiere:view:" + c.kind)
 	}
-	folder, _ = s.Meta(c.kind + "_folder_id")
+	if folder, err = s.Meta(c.kind + "_folder_id"); err != nil {
+		return "", err
+	}
 	if folder == "" {
 		folder = stableID("lumiere:folder:" + c.kind)
 	}

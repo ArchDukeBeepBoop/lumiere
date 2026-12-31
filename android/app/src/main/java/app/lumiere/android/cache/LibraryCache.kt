@@ -8,6 +8,7 @@ import app.lumiere.android.OnePerApp
 import app.lumiere.android.api.Item
 import app.lumiere.android.api.LibraryOrder
 import app.lumiere.android.api.LibraryQuery
+import app.lumiere.android.api.Seen
 import app.lumiere.android.api.isWatched
 import app.lumiere.android.api.parseItem
 import org.json.JSONObject
@@ -90,10 +91,10 @@ class LibraryCache(context: Context) : SQLiteOpenHelper(context, "library-cache.
     fun get(id: String): Item? = readableDatabase.rawQuery("SELECT json FROM item WHERE id = ?", arrayOf(id))
         .use { if (it.moveToFirst()) parseItem(JSONObject(it.getString(0))) else null }
 
-    /** A page of a library's grid, as the Mac would answer [q]; nothing for an order this copy cannot make. */
+    /** A page of a library's grid, as the Mac would answer [q]; nothing for what this copy doesn't know. */
     fun page(libraryId: String, start: Int, count: Int, q: LibraryQuery): List<Item> {
         val (where, args) = conditions(libraryId, q)
-        val order = column(q.sorted) ?: return emptyList()
+        val order = column(q.sorted)?.takeIf { q.simple } ?: return emptyList()
         return rows("SELECT json FROM item WHERE $where ORDER BY $order ${if (q.sorted.descending) "DESC" else "ASC"}, sort_name, id " +
             "LIMIT $count OFFSET $start", *args.toTypedArray())
     }
@@ -129,14 +130,14 @@ class LibraryCache(context: Context) : SQLiteOpenHelper(context, "library-cache.
             LibraryOrder.Added -> "date_created"
             LibraryOrder.Released -> "year"
             LibraryOrder.Watched -> "last_played"
-            LibraryOrder.Rated -> null
+            else -> null
         }
 
         internal fun conditions(libraryId: String, q: LibraryQuery): Pair<String, List<String>> {
             val where = mutableListOf("extra = 0", "type IN ('Movie', 'Series', 'Video', 'BoxSet')", "library_id = ?")
             val args = mutableListOf(libraryId)
             q.genre?.let { where += "genres LIKE ?"; args += "%|$it|%" }
-            if (q.unwatched) where += "played = 0"
+            if (q.seen == Seen.Unwatched) where += "played = 0"
             if (q.starred) where += "favorite = 1"
             q.from?.let { where += "sort_name >= ?"; args += it.lowercase() }
             if (q.named.isNotBlank()) { where += "name LIKE ?"; args += "%${q.named}%" }

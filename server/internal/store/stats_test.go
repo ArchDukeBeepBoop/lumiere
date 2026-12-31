@@ -23,7 +23,11 @@ func TestStatsWeighShowsByEpisodesRoomByRoom(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	rooms := s.LibraryRooms([]string{"vP"})
+	s.SetMeta(MetaPrivateLibraries, "vP")
+	rooms, err := s.LibraryRooms()
+	if err != nil {
+		t.Fatal(err)
+	}
 	main, err := s.StatTitles(false, rooms)
 	if err != nil || len(main) != 1 || main[0].Bytes != 4000 || main[0].Files != 2 || main[0].Library != "Anime" {
 		t.Fatalf("main room: %+v %v", main, err)

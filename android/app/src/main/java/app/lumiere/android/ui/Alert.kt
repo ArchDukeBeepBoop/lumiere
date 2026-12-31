@@ -30,14 +30,15 @@ import kotlinx.coroutines.delay
 /** One answer to a question. */
 class AlertButton(val label: String, val destructive: Boolean = false, val onClick: () -> Unit)
 
-/** Something to be sure of before it is done. */
-class Question(val title: String, val detail: String?, val button: String, val yes: () -> Unit)
+/** Something to be sure of before it is done. [isLoss]: it takes something away, so its button is red. [no]: turned down, by Back too. */
+class Question(val title: String, val detail: String?, val button: String, val isLoss: Boolean = true, val no: () -> Unit = {}, val yes: () -> Unit)
 
 /** Asks it over whatever is on screen. */
 @Composable
 fun Asking(question: Question, done: () -> Unit) {
-    BackHandler(onBack = done)
-    AlertOver(question.title, question.detail, listOf(AlertButton(question.button, destructive = true) { done(); question.yes() }, AlertButton("Cancel", onClick = done)))
+    val no = { done(); question.no() }
+    BackHandler(onBack = no)
+    AlertOver(question.title, question.detail, listOf(AlertButton(question.button, question.isLoss) { done(); question.yes() }, AlertButton("Cancel", onClick = no)))
 }
 
 /** An alert over the whole screen. The last answer is the safe one, where the remote starts. [below]: more to choose from, under the card. */

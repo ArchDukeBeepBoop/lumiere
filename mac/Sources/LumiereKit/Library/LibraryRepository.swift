@@ -37,6 +37,8 @@ public actor LibraryRepository {
     /// Non-empty while in the private room: then *only* these libraries show.
     /// See LibraryRepository+Privacy.swift.
     public var roomLibraryIds: Set<String> = []
+    /// Nobody has said yet which libraries are private. Outside the room nothing is shown.
+    public var privateListIsUnknown = false
     /// The database's own announcement of watch-state changes. See
     /// `announceWatchStateChanges`.
     var watchStateAnnouncer: Task<Void, Never>?

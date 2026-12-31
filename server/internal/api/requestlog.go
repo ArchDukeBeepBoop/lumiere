@@ -31,7 +31,7 @@ func RequestLog(log *slog.Logger, next http.Handler) http.Handler {
 		route := RouteShape(r.URL.Path)
 		routeStats.Add(route, 1)
 		routeMillis.Add(route, took.Milliseconds())
-		// LumiereControl's liveness poll, every five seconds, is not worth a line.
+		// Lumiere's liveness poll, every five seconds, is not worth a line.
 		if (r.URL.Path == "/System/Info/Public" || r.URL.Path == "/health/live") && rec.status < 300 {
 			return
 		}
@@ -83,7 +83,8 @@ func RouteShape(path string) string {
 // open until something changes.
 func longByDesign(route string) bool {
 	return strings.HasSuffix(route, "/stream") || strings.HasSuffix(route, "/universal") ||
-		strings.Contains(route, "/Subtitles/") || route == "/Lumiere/Changes"
+		strings.Contains(route, "/Subtitles/") || route == "/Lumiere/Changes" ||
+		strings.HasPrefix(route, "/Lumiere/Continue")
 }
 
 func newRequestID() string {

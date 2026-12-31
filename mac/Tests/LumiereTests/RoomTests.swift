@@ -92,8 +92,7 @@ func registerRoomPreferenceTests(_ t: TestRunner) async {
             var settings = names(#"(?:Key|IntKey|StringKey)\("([A-Za-z]+)""#,
                                  in: text(root.appendingPathComponent("Sources/LumiereKit/Library/Preferences.swift")))
             t.expect(settings.count > 60, "Preferences.swift moved or changed shape — point this test at it")
-            settings.formUnion(names(#"Entry\(key: "([A-Za-z]+)""#,
-                                     in: text(root.appendingPathComponent("Sources/Lumiere/Settings/SettingsCatalog.swift"))))
+            settings.formUnion(SettingsBook.all.map(\.key))
             settings.insert(PaperTheme.storageKey)
             // And every value a view keeps under a name of its own.
             let views = FileManager.default.enumerator(at: root.appendingPathComponent("Sources/Lumiere"),
@@ -158,7 +157,7 @@ func registerRoomPreferenceTests(_ t: TestRunner) async {
 }
 
 @MainActor
-private func cleanRoomDefaults() {
+func cleanRoomDefaults() {
     RoomPreferences.recoverAtLaunch()
     for key in ["homeLayout", "homeShowsBackdrop", "doubleClickSidesSkip", "roomPreferences.library",
                 "roomPreferences.room", "roomPreferencesActive"] { UserDefaults.standard.removeObject(forKey: key) }

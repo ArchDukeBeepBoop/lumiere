@@ -10,14 +10,14 @@ public enum ServerCompatibility {
 
     /// The server API level this build needs. Bump with `APILevel` in
     /// LumiereServer/internal/api/system.go.
-    public static let requiredLevel = 23
+    public static let requiredLevel = 32
 
     /// A sentence to show, or nil when the server is new enough — or is a
     /// Jellyfin server, which never has these routes and is not "old".
     public static func warning(for info: PublicSystemInfo) -> String? {
         guard let level = info.lumiereApi else { return nil }
         guard level < requiredLevel else { return nil }
-        return "Lumiere Server is older than this app. Update LumiereControl "
+        return "Lumiere Server is older than this app. Update Lumiere on the Mac that runs it "
              + "so library health, episode orders and subtitle fetching work."
     }
 

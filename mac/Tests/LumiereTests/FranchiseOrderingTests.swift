@@ -30,6 +30,14 @@ func registerFranchiseOrderingTests(_ t: TestRunner) {
             t.expectEqual(row, ["early", "s1", "mid", "s2", "late", "undated", "sp"])
         }
 
+        t.test("a long franchise is listed around the title being looked at") {
+            t.expectEqual(FranchiseOrdering.shown(of: 45, around: 20), 17..<24)
+            t.expectEqual(FranchiseOrdering.shown(of: 45, around: 0), 0..<7)
+            t.expectEqual(FranchiseOrdering.shown(of: 45, around: 44), 38..<45)
+            t.expectEqual(FranchiseOrdering.shown(of: 9, around: 8), 0..<9)
+            t.expectEqual(FranchiseOrdering.shown(of: 10, around: nil), 0..<7)
+        }
+
         t.test("no films: the seasons are untouched") {
             let seasons = [try entry("s1", "Season", index: 1), try entry("s2", "Season", index: 2)]
             t.expectEqual(FranchiseOrdering.seasonRow(seasons: seasons, films: []).map(\.id), ["s1", "s2"])

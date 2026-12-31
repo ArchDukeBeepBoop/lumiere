@@ -1,81 +1,15 @@
 package media
 
 import (
-	"context"
 	"database/sql"
-	"fmt"
 	"log/slog"
-	"os"
-	"os/exec"
 	"path/filepath"
-	"time"
 
 	"lumiere-server/internal/tools"
 )
 
 // FindFFmpeg returns the encoder's path, or empty where there is none.
 func FindFFmpeg() string { return tools.Find("ffmpeg") }
-
-// framePosition is how far into a file the frame is taken from.
-//
-// A fifth of the way, matching the app's own "Use Frame from File". Early
-// enough to be past an opening, late enough to be past the studio cards.
-const framePosition = 0.2
-
-// ExtractFrame writes one JPEG from a video.
-//
-// 640 wide, which is more than a tile ever draws and a tenth of what a
-// full-size grab would cost across a library of thousands. Bounded at thirty
-// seconds: a file on a mount that has gone away must not hold the pass.
-//
-// Tried at a fifth of the way in, then at thirty seconds, then at five: a file
-// shorter than its header says — a download cut off part-way, One Piece 222
-// here — has no picture at a fifth of a length it does not have, and one
-// failure there used to mean no picture at all.
-func ExtractFrame(ffmpeg, video string, runtimeSeconds float64, out string) error {
-	tries := []float64{30, 5}
-	if runtimeSeconds > 0 {
-		tries = []float64{runtimeSeconds * framePosition, 30, 5}
-	}
-	var last error
-	for _, at := range tries {
-		os.Remove(out)
-		if last = extractAt(ffmpeg, video, at, out); last == nil {
-			if info, err := os.Stat(out); err == nil && info.Size() > 0 {
-				return nil
-			}
-			last = fmt.Errorf("ffmpeg wrote no picture at %.0fs", at)
-		}
-	}
-	return last
-}
-
-func extractAt(ffmpeg, video string, at float64, out string) error {
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-	defer cancel()
-	if err := os.MkdirAll(filepath.Dir(out), 0o755); err != nil {
-		return err
-	}
-	command := exec.CommandContext(ctx, ffmpeg,
-		"-v", "error", "-y",
-		"-ss", fmt.Sprintf("%.2f", at),
-		"-i", video,
-		"-frames:v", "1",
-		"-vf", "scale=640:-2",
-		// A file whose colour is full-range YUV — some of the older rips
-		// here — made ffmpeg refuse the JPEG encoder outright: "Non
-		// full-range YUV is non-standard, set strict_std_compliance to at
-		// most unofficial to use it." It is saying the picture is fine and
-		// the standard is narrow, and that is its own advice for taking it
-		// anyway. Without this those clips kept a blank tile for good.
-		"-strict", "unofficial",
-		"-q:v", "3",
-		out)
-	if output, err := command.CombinedOutput(); err != nil {
-		return fmt.Errorf("ffmpeg: %w: %s", err, string(output))
-	}
-	return nil
-}
 
 // Frames gives a picture to every file that has none.
 //
@@ -127,10 +61,13 @@ func Frames(db *sql.DB, ffmpeg, imageDir string, limit int, log *slog.Logger) (i
 		}
 		files = append(files, f)
 	}
+	if err := rows.Err(); err != nil {
+		return 0, err
+	}
 	rows.Close()
 
 	// And the ones whose picture is a path that no longer resolves.
-	stale, err := staleArtwork(db, limit)
+	stale, err := staleArtwork(db, imageDir, limit)
 	if err != nil {
 		return 0, err
 	}
@@ -144,6 +81,12 @@ func Frames(db *sql.DB, ffmpeg, imageDir string, limit int, log *slog.Logger) (i
 	}
 	files = append(files, changed...)
 
+	blank, err := blankFrames(db, limit)
+	if err != nil {
+		return 0, err
+	}
+	files = append(files, blank...)
+
 	made := 0
 	for _, f := range files {
 		fingerprint := videoFingerprint(f.path)
@@ -155,7 +98,7 @@ func Frames(db *sql.DB, ffmpeg, imageDir string, limit int, log *slog.Logger) (i
 			// Said once per version of the file, then left alone until it
 			// changes: the same broken download logged thirty-five times.
 			log.Info("frames: could not extract", "path", f.path, "error", err)
-			setFrameValue(db, f.id, "frame:failed", failureMark(fingerprint))
+			noteFailure(db, f.id, fingerprint, err)
 			continue
 		}
 		if err := recordFrame(db, f.id, out, fingerprint); err != nil {

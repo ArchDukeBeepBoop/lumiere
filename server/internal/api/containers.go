@@ -35,7 +35,11 @@ func (h ContainerHandler) Create(kind string) http.HandlerFunc {
 			writeJSON(w, http.StatusBadRequest, errorBody{"a name is required"})
 			return
 		}
-		id, err := h.Store.CreateContainer(kind, name, normalizeAll(splitList(get("Ids"))))
+		library, members, err := h.homeFor(normalizeAll(splitList(get("Ids"))), inRoom(r))
+		if unread(w, h.Log, err) {
+			return
+		}
+		id, err := h.Store.CreateIn(kind, name, library, members)
 		if err != nil {
 			h.Log.Error("container: could not create", "kind", kind, "error", err)
 			writeJSON(w, http.StatusInternalServerError, errorBody{"could not create"})
@@ -47,19 +51,34 @@ func (h ContainerHandler) Create(kind string) http.HandlerFunc {
 		if kind == "BoxSet" {
 			h.refreshPoster(id)
 		}
-		h.Log.Info("container: created", "kind", kind, "name", name, "id", id, "members", len(splitList(get("Ids"))))
+		h.Log.Info("container: created", "kind", kind, "id", id, "members", len(members), "room", library != "")
 		writeJSON(w, http.StatusOK, map[string]string{"Id": id})
 	}
 }
 
+// asked is the collection or playlist a request names; false when that was answered.
+func (h ContainerHandler) asked(w http.ResponseWriter, r *http.Request) (string, bool) {
+	id := store.NormalizeID(r.PathValue("id"))
+	held, err := h.Store.IsContainer(id)
+	if unread(w, h.Log, err) {
+		return "", false
+	}
+	if !held {
+		writeJSON(w, http.StatusNotFound, errorBody{"no such collection or playlist"})
+	}
+	return id, held
+}
+
 // Add is POST /Collections/{id}/Items and POST /Playlists/{id}/Items.
 func (h ContainerHandler) Add(w http.ResponseWriter, r *http.Request) {
-	id := store.NormalizeID(r.PathValue("id"))
-	if id == "" || !h.Store.IsContainer(id) {
-		writeJSON(w, http.StatusNotFound, errorBody{"no such collection or playlist"})
+	id, ok := h.asked(w, r)
+	if !ok {
 		return
 	}
 	ids := normalizeAll(splitList(caseInsensitive(r.URL.Query())("Ids")))
+	if h.refusesPrivate(w, id, ids) {
+		return
+	}
 	if err := h.Store.AddLinks(id, ids); err != nil {
 		h.Log.Error("container: could not add", "id", id, "error", err)
 		writeJSON(w, http.StatusInternalServerError, errorBody{"could not add"})
@@ -74,9 +93,8 @@ func (h ContainerHandler) Add(w http.ResponseWriter, r *http.Request) {
 // collection by `Ids`; an entry id here is the member's own id, since a member
 // appears in a playlist once.
 func (h ContainerHandler) Remove(w http.ResponseWriter, r *http.Request) {
-	id := store.NormalizeID(r.PathValue("id"))
-	if id == "" || !h.Store.IsContainer(id) {
-		writeJSON(w, http.StatusNotFound, errorBody{"no such collection or playlist"})
+	id, ok := h.asked(w, r)
+	if !ok {
 		return
 	}
 	get := caseInsensitive(r.URL.Query())
@@ -121,13 +139,17 @@ func (h ContainerHandler) PlaylistItems(w http.ResponseWriter, r *http.Request) 
 func (h ContainerHandler) DeleteItems(w http.ResponseWriter, r *http.Request) {
 	ids := normalizeAll(splitList(caseInsensitive(r.URL.Query())("ids")))
 	for _, id := range ids {
-		if !h.Store.IsContainer(id) {
+		held, err := h.Store.IsContainer(id)
+		if unread(w, h.Log, err) {
+			return
+		}
+		if !held {
 			writeJSON(w, http.StatusForbidden, errorBody{"only collections and playlists can be deleted"})
 			return
 		}
 	}
 	for _, id := range ids {
-		if err := h.Store.DeleteContainer(id); err != nil {
+		if err := h.Store.DeleteContainer(id); err != nil && !notThere(err) {
 			h.Log.Error("container: could not delete", "id", id, "error", err)
 			writeJSON(w, http.StatusInternalServerError, errorBody{"could not delete"})
 			return

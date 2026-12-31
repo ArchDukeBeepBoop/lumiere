@@ -1,19 +1,15 @@
 package app.lumiere.android.ui
 
 import android.app.Activity
-import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
-import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -26,7 +22,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.LockOpen
@@ -40,8 +35,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -51,7 +46,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.lumiere.android.AppState
 import app.lumiere.android.Flavor
-import app.lumiere.android.Prefs
 import app.lumiere.android.Screen
 import app.lumiere.android.api.Item
 import app.lumiere.android.api.Server
@@ -59,10 +53,10 @@ import app.lumiere.android.playing
 import app.lumiere.android.remote.RemoteClient
 import app.lumiere.android.toggleRoom
 
-private val ROWS = listOf("continue", "nextup", "libraries", "recent", "topfilms", "topseries", "topanime", "genres", "watched")
+private val ROWS = listOf("continue", "nextup", "libraries", "recent", "topfilms", "topseries", "topanime", "collections", "genres", "watched")
 
 /** What the phone makes of Home. In Up Next a title under way plays at once. Any other opens its page. */
-private fun plan(state: AppState) = HomePlan(ROWS, state.settings.phoneUpNextMerged,
+private fun plan(state: AppState) = HomePlan(ROWS, state.settings.phoneUpNextMerged, shelves = state.shelves,
     play = { if (it.positionTicks > 0) playing(it) else Screen.Detail(it.id) }, open = { Screen.Detail(it.id) })
 
 /** Home on a phone: the spotlight under the status bar, and the rows. A bar settles over the top as the page moves, and a pull down asks the Mac again. */
@@ -72,12 +66,13 @@ internal fun PhoneHome(state: AppState, feed: HomeFeed, asked: HomeTitles) {
     val server = state.server ?: return
     val page = homePage(state, asked) { plan(state) }
     val list = rememberLazyListState()
-    val hero = heroHeight(0.84f)
-    Box(Modifier.fillMaxSize().background(Palette.canvas)) {
+    val hero = heroHeight(0.84f) * state.heroShare
+    val sizes = ShelfSizes(tv = false, LocalConfiguration.current.screenWidthDp.dp)
+    Box(Modifier.fillMaxSize()) {
         PullToRefreshBox(feed.asking, feed::again) {
             LazyColumn(state = list, contentPadding = PaddingValues(bottom = 32.dp)) {
                 item("spotlight") { if (page.spotlight.isEmpty()) Spacer(Modifier.height(120.dp)) else Featured(state, server, page.spotlight, hero) }
-                items(page.rows, key = { it.key }) { row -> PhoneRow(row.title, onMore = row.more?.let { { state.push(it) } }) { cards(state, server, row) } }
+                items(page.rows, key = { it.key }) { row -> Shelf(state, server, row, sizes) }
             }
         }
         HomeBar(state, list, hero)
@@ -86,15 +81,30 @@ internal fun PhoneHome(state: AppState, feed: HomeFeed, asked: HomeTitles) {
     }
 }
 
-private fun LazyListScope.cards(state: AppState, server: Server, row: HomeRow) = itemsIndexed(row.cards, key = { _, card -> card.key }) { i, card ->
+/** One of Home's rows. */
+@Composable
+private fun Shelf(state: AppState, server: Server, row: HomeRow, sizes: ShelfSizes) {
+    val more = row.more?.let { { state.push(it) } }
+    val name: @Composable RowScope.() -> Unit = { IosSectionHeader(row.title, more, margin = 0.dp) }
+    if (row.look == HomeRow.Look.Frames) PhoneRow({ RowHeading(row, it, name) }) {
+        // Two deep: twice the videos in the width.
+        items(row.cards.chunked(2), key = { it.first().key }) { pair ->
+            Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                pair.forEach { card -> card.item?.let { ShelfCard(state, server, row, card, it, sizes) { state.push(card.to()) } } }
+            }
+        }
+    } else PhoneRow({ RowHeading(row, it, name) }) { cards(state, server, row, sizes) }
+}
+
+private fun LazyListScope.cards(state: AppState, server: Server, row: HomeRow, sizes: ShelfSizes) = itemsIndexed(row.cards, key = { _, card -> card.key }) { i, card ->
     val open = { state.push(card.to()) }
     val item = card.item
     when {
         item == null -> PictureCard(card.name, card.picture, server, Modifier.width(200.dp), onClick = open)
-        row.look == HomeRow.Look.UpNext -> UpNextCard(item, server, item.id in state.settings.watchlist, open)
         row.look == HomeRow.Look.Ranked -> RankedPoster(item, server, i + 1, open)
         row.look == HomeRow.Look.Poster && card.caption != null -> ItemCard(item, server, CardShape.Poster, line = card.caption, onClick = open)
-        else -> ItemCard(item, server, if (row.look == HomeRow.Look.Poster) CardShape.Poster else CardShape.Wide, onClick = open)
+        row.look == HomeRow.Look.Poster || row.look == HomeRow.Look.Wide -> ItemCard(item, server, if (row.look == HomeRow.Look.Poster) CardShape.Poster else CardShape.Wide, onClick = open)
+        else -> ShelfCard(state, server, row, card, item, sizes, open)
     }
 }
 
@@ -110,45 +120,21 @@ private fun HomeBar(state: AppState, list: LazyListState, hero: Dp) {
             IosCircle(Icons.Default.SettingsRemote, "Remote for the TV", { state.push(Screen.Remote) }, over, 34)
         if (state.privateLibraries.isNotEmpty())
             IosCircle(if (state.roomOpen) Icons.Default.LockOpen else Icons.Default.Lock, if (state.roomOpen) "Leave the private room" else "Private room",
-                { (context as? Activity)?.let(state::toggleRoom) }, over, 34, if (state.roomOpen) Palette.accent else Color.White)
-        IosAvatar(state.session?.userName.orEmpty()) { state.guarded { state.push(Screen.Settings) } }
+                { (context as? Activity)?.let { state.toggleRoom(it) } }, over, 34, if (state.roomOpen) Palette.accent else Color.White)
     })
 }
 
 /** A row under its title. With [onMore] the title opens the whole of it. */
 @Composable
-internal fun PhoneRow(title: String, onMore: (() -> Unit)? = null, content: LazyListScope.() -> Unit) {
+internal fun PhoneRow(title: String, onMore: (() -> Unit)? = null, content: LazyListScope.() -> Unit) =
+    PhoneRow({ Box(it) { IosSectionHeader(title, onMore, margin = 0.dp) } }, content)
+
+@Composable
+internal fun PhoneRow(heading: @Composable (Modifier) -> Unit, content: LazyListScope.() -> Unit) {
     Column(Modifier.padding(top = 18.dp)) {
-        IosSectionHeader(title, onMore)
+        heading(Modifier.padding(horizontal = LocalFormFactor.current.gutter))
         LazyRow(contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), content = content)
     }
-}
-
-/** A still with a slim bar for how far it has got, and under it how it goes on, the title and the episode. */
-@OptIn(ExperimentalFoundationApi::class)
-@Composable
-private fun UpNextCard(item: Item, server: Server, listed: Boolean, onClick: () -> Unit) {
-    val menu = LocalCardMenu.current
-    Column(Modifier.width(272.dp)) {
-        Box(Modifier.fillMaxWidth().aspectRatio(CardShape.Wide.ratio).pressScale().clip(RoundedCornerShape(10.dp))
-            .combinedClickable(remember { MutableInteractionSource() }, null, onLongClick = { menu?.invoke(item) }, onClick = onClick).background(Palette.surface)) {
-            Cover(imageFor(item, server, CardShape.Wide, 640), item.heading, Modifier.matchParentSize(), hidden = Prefs.of(LocalContext.current).hides(item))
-            item.progress?.let {
-                WatchedBar(it, Modifier.align(Alignment.BottomStart).padding(10.dp).fillMaxWidth(0.42f).clip(RoundedCornerShape(50)), Color.White, Color.White.copy(alpha = 0.35f))
-            }
-        }
-        IosCaption(howItGoesOn(item, listed), Modifier.padding(top = 8.dp))
-        Text(item.heading, style = IosType.headline, color = Palette.textPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        item.episodeLine?.let { Text(it, style = IosType.footnote, color = Palette.textSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis) }
-    }
-}
-
-/** [listed]: put into Up Next by hand. */
-internal fun howItGoesOn(item: Item, listed: Boolean): String = when {
-    item.positionTicks > 0 -> listOfNotNull("Resume", item.timeLeft).joinToString(" · ")
-    listed -> "Up Next"
-    item.isEpisode && item.indexNumber != 1 -> "Next Episode"
-    else -> "Start Watching"
 }
 
 /** A poster with its number in a Top 10 beside it. */

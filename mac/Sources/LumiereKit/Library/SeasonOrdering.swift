@@ -90,7 +90,7 @@ public extension Array where Element == LibraryEntry {
             case (_?, nil): return true
             // Unnumbered, or tied: by filename, in natural order. Loose files
             // filed as Specials often all carry the show's name — twenty-seven
-            // called "Bright Mornings" — so the title told them apart in no order at
+            // called "Copper Kite" — so the title told them apart in no order at
             // all; the filenames, numbered by whoever made them, do.
             default:
                 let left = a.item.path.map { ($0 as NSString).lastPathComponent } ?? a.item.name

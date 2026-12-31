@@ -22,7 +22,7 @@ func registerVolumeCurveTests(_ t: TestRunner) {
         }
 
         t.test("regression: music remembers its own level, apart from video's") {
-            let defaults = UserDefaults(suiteName: "lumiere.volume.test.\(UUID().uuidString)")!
+            let defaults = scratchDefaults()
             t.expectEqual(PlayerVolume.remembered(in: defaults, key: PlayerVolume.musicStorageKey),
                           PlayerVolume.defaultLevel)
             PlayerVolume.remember(0.3, in: defaults, key: PlayerVolume.musicStorageKey)

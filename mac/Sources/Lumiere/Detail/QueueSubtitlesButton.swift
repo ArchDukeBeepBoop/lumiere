@@ -32,7 +32,7 @@ struct QueueSubtitlesButton: View {
             Button("Queue \(seasonName)") { Task { await queue(seasonId ?? "") } }
             Button("Queue Every Season") { Task { await queue("") } }
         } message: {
-            Text("Episodes without a \(language) subtitle get one a few a day, synced to the audio. Progress is in Settings › Look › Subtitles.")
+            Text("Episodes without a \(language) subtitle get one a few a day, synced to the audio. Progress is in Settings › Subtitles & Sound › Subtitle Downloads.")
         }
         .alert(result ?? "", isPresented: Binding(get: { result != nil }, set: { if !$0 { result = nil } })) {
             Button("OK") { result = nil }

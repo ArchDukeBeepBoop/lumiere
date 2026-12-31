@@ -26,6 +26,7 @@ type Item struct {
 	TotalBitrate                      int
 	IsFolder                          bool
 	ExtraType, Album, CollectionType  string
+	Missing                           string // What its file lacks. See media.Missing.
 	AlbumArtist                       string
 	Artists                           []string
 
@@ -40,7 +41,7 @@ type Item struct {
 	Backdrops    []string
 
 	// Counts shown on cards, for the containers that have children.
-	ChildCount, RecursiveItemCount *int
+	ChildCount, RecursiveItemCount, Episodes, EpisodesWatched *int
 
 	// The remembered per-item track choices, from user_data.
 	AudioIndex, SubtitleIndex *int
@@ -130,6 +131,9 @@ func (s *Store) ItemByID(id string) (Item, error) {
 	}
 	defer rows.Close()
 	if !rows.Next() {
+		if err := rows.Err(); err != nil {
+			return Item{}, err
+		}
 		return Item{}, ErrNoItem
 	}
 	it, err := scanItem(rows)
@@ -154,8 +158,7 @@ func scanItem(rows *sql.Rows) (Item, error) {
 	var runtimeTicks sql.NullInt64
 	var container, path sql.NullString
 	var isFolder sql.NullBool
-	var extraType, album, collectionType sql.NullString
-	var albumArtist, artists sql.NullString
+	var extraType, album, collectionType, albumArtist, artists, missing sql.NullString
 	var size sql.NullInt64
 	var totalBitrate sql.NullInt64
 
@@ -165,7 +168,7 @@ func scanItem(rows *sql.Rows) (Item, error) {
 		&premiereDate, &dateCreated, &officialRating, &communityRating,
 		&criticRating, &runtimeTicks, &container, &path, &isFolder,
 		&extraType, &album, &albumArtist, &artists,
-		&collectionType, &size, &totalBitrate); err != nil {
+		&collectionType, &size, &totalBitrate, &missing); err != nil {
 		return Item{}, err
 	}
 
@@ -193,7 +196,7 @@ func scanItem(rows *sql.Rows) (Item, error) {
 	it.ExtraType, it.Album = extraType.String, album.String
 	it.AlbumArtist = albumArtist.String
 	it.Artists = splitArtists(artists.String)
-	it.CollectionType = collectionType.String
+	it.CollectionType, it.Missing = collectionType.String, missing.String
 	it.Size = size.Int64
 	it.TotalBitrate = int(totalBitrate.Int64)
 	return it, nil

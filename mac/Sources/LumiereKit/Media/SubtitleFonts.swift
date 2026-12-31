@@ -3,7 +3,7 @@ import CoreText
 
 /// Fonts the user has added for subtitles, and where they live.
 ///
-/// The presets in `SubtitleStyle` name three faces that ship in the bundle, chosen
+/// The presets in `SubtitleStyle` name faces that ship in the bundle, chosen
 /// to sit near the house styles people recognise. That covers the common case and
 /// nothing else: a fansub script asks for whatever the group typeset it in, and a
 /// subtitle rendered in a substituted face is not the subtitle that was written —
@@ -31,28 +31,34 @@ public enum SubtitleFonts {
         return base
     }
 
-    /// Copies the bundled faces in, once, so one directory holds everything.
-    ///
-    /// mpv takes a single `sub-fonts-dir`, so pointing it at the user's folder
-    /// would otherwise make the three presets resolve to nothing the moment a font
-    /// was added — the setting would appear to break itself. Seeding means the
-    /// directory is always the complete set. Existing files are left alone, so a
-    /// user who deletes a bundled face keeps it deleted.
-    public static func seed(from bundle: Bundle = .main) {
-        guard let source = bundle.resourceURL?.appendingPathComponent("Fonts"),
-              let files = try? FileManager.default.contentsOfDirectory(
-                  at: source, includingPropertiesForKeys: nil
-              ) else { return }
-        let marker = directory.appendingPathComponent(".seeded")
-        guard !FileManager.default.fileExists(atPath: marker.path) else { return }
+    /// The faces that came with the app before the marker listed any names.
+    public static let first = ["AsapCondensed-Bold.ttf", "Fontnimation-MjYr.ttf", "NetflixSans-Bold.otf"]
 
-        for file in files where allowedExtensions.contains(file.pathExtension.lowercased()) {
-            let destination = directory.appendingPathComponent(file.lastPathComponent)
-            if !FileManager.default.fileExists(atPath: destination.path) {
-                try? FileManager.default.copyItem(at: file, to: destination)
-            }
+    /// Copies each bundled face in once, so the one folder mpv reads holds everything. The marker lists those
+    /// already brought: a face new to the app still arrives, and one the user deleted stays deleted.
+    public static func seed(from bundle: Bundle = .main) {
+        guard let source = bundle.resourceURL?.appendingPathComponent("Fonts", isDirectory: true) else { return }
+        seed(from: source, into: directory)
+    }
+
+    public static func seed(from source: URL, into directory: URL) {
+        let files = FileManager.default
+        guard let bundled = try? files.contentsOfDirectory(at: source, includingPropertiesForKeys: nil) else { return }
+        let marker = directory.appendingPathComponent(".seeded", isDirectory: false)
+        let listed = try? String(contentsOf: marker, encoding: .utf8).split(separator: "\n").map(String.init)
+        var brought = Set(listed.map { $0.isEmpty ? first : $0 } ?? [])
+        let before = brought
+        for file in bundled where allowedExtensions.contains(file.pathExtension.lowercased()) {
+            let name = file.lastPathComponent
+            guard !brought.contains(name) else { continue }
+            let destination = directory.appendingPathComponent(name, isDirectory: false)
+            // One that couldn't be copied is tried again next time.
+            guard files.fileExists(atPath: destination.path)
+                || (try? files.copyItem(at: file, to: destination)) != nil else { continue }
+            brought.insert(name)
         }
-        FileManager.default.createFile(atPath: marker.path, contents: nil)
+        guard brought != before || listed?.isEmpty != false else { return }
+        try? brought.sorted().joined(separator: "\n").write(to: marker, atomically: true, encoding: .utf8)
     }
 
     /// Every font file added, by filename.
@@ -94,21 +100,27 @@ public enum SubtitleFonts {
     /// disagree — `NotoSansJP-Regular.otf` is the family "Noto Sans JP", and asking
     /// for the filename gets a silent fallback to the default face, which is the
     /// failure this whole feature exists to remove.
-    public static func familyNames(in url: URL) -> [String] {
+    public static func familyNames(in url: URL) -> [String] { names(kCTFontFamilyNameAttribute, in: url) }
+
+    /// "Source Sans Pro SemiBold Italic", for one face of a family.
+    public static func fullNames(in url: URL) -> [String] { names(kCTFontDisplayNameAttribute, in: url) }
+
+    private static func names(_ attribute: CFString, in url: URL) -> [String] {
         guard let descriptors = CTFontManagerCreateFontDescriptorsFromURL(url as CFURL)
             as? [CTFontDescriptor] else { return [] }
         var names: [String] = []
         for descriptor in descriptors {
-            let value = CTFontDescriptorCopyAttribute(descriptor, kCTFontFamilyNameAttribute)
+            let value = CTFontDescriptorCopyAttribute(descriptor, attribute)
             if let name = value as? String, !names.contains(name) { names.append(name) }
         }
         return names
     }
 
     /// Every family available to pick, bundled and added, without duplicates.
+    /// A style may ask for a face by its full name; its family would then be the same font a second time.
     public static func availableFamilies(bundled: [String]) -> [String] {
         var families = bundled
-        for url in installed() {
+        for url in installed() where !fullNames(in: url).contains(where: bundled.contains) {
             for name in familyNames(in: url) where !families.contains(name) {
                 families.append(name)
             }

@@ -10,13 +10,20 @@ import LumiereKit
 struct ServerLibraryEditor: View {
     let app: AppModel
     /// The guide hides the room switch; it has a step of its own for that.
-    var showsRoom = true
+    let showsRoom: Bool
 
     @State private var libraries: [ServerLibrary] = []
+    @State private var unnamed: UnnamedLibraries
     @State private var isLoading = true
     @State private var isAdding = false
     @State private var message: String?
     @State private var removing: ServerLibrary?
+
+    init(app: AppModel, showsRoom: Bool = true) {
+        self.app = app
+        self.showsRoom = showsRoom
+        _unnamed = State(initialValue: UnnamedLibraries(app))
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.Space.md) {
@@ -25,7 +32,8 @@ struct ServerLibraryEditor: View {
             } else if libraries.isEmpty && !isAdding {
                 SettingsNote("No libraries yet. Add one and choose the folders that hold your films, shows or music. Nothing in them is moved or changed.")
             }
-            ForEach(libraries) { library in libraryRow(library) }
+            ForEach(libraries.filter { unnamed.names($0.id) }) { library in libraryRow(library) }
+            UnnamedLibrariesRow(count: libraries.count { !unnamed.names($0.id) }) { unnamed.nameAll() }
             if isAdding {
                 AddLibraryForm(app: app, suggestedName: libraries.isEmpty ? "Films" : "",
                                onDone: { made in

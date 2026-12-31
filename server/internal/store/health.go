@@ -16,9 +16,15 @@ type HealthIssue struct {
 	Kind    string
 	Count   int
 	Samples []HealthSample
+	// Here is the count in the room that asked. Nil for one that named none.
+	Here *int `json:",omitempty"`
 	// Since is the count at last night's snapshot, when there is one — so a
 	// finding can say "3 new since yesterday". See SnapshotHealth.
 	Since *int `json:",omitempty"`
+	// Off is a kind no longer looked for. See KindOff.
+	Off bool `json:",omitempty"`
+
+	private int // how much of Count is the private room's
 }
 
 // HealthSample is one affected item. Parts, where present, are its pieces
@@ -27,21 +33,33 @@ type HealthIssue struct {
 type HealthSample struct {
 	ID, Name, Path string
 	Parts          []HealthPart `json:",omitempty"`
-	// Library is the view the sample belongs to. See tagLibraries.
+	// Why a file could not be read: "empty" for a download that never finished.
+	Why string `json:",omitempty"`
+	// Library is the view the sample belongs to. See settle.
 	Library string `json:",omitempty"`
+	// Of is how many it stands for, where that is not one: a show's missing episodes.
+	Of int `json:",omitempty"`
 }
 
 // HealthPart is one piece of a sample.
 type HealthPart struct {
 	ID, Name string
+	// File is what tells one copy from another, where the choice is between copies.
+	File *CopyDetails `json:",omitempty"`
 }
 
-// healthSamples is how many examples each kind carries. Enough to recognise
-// the pattern; the count says how far it goes.
-const healthSamples = 12
+// unreadable is a file ffprobe found no duration in: empty, truncated or not video.
+// The all-zero download is one of these.
+const unreadable = `COALESCE(runtime_ticks, 0) = 0 AND NOT EXISTS (
+	SELECT 1 FROM stream st WHERE st.item_id = item.id)`
 
-// Health counts each kind of damage.
-func (s *Store) Health() ([]HealthIssue, error) {
+type healthCheck struct {
+	kind string
+	ask  func() (HealthIssue, error)
+}
+
+// healthChecks is every kind looked for, in the order reported. Each gives all it finds.
+func (s *Store) healthChecks() []healthCheck {
 	checks := []struct{ kind, where string }{
 		// A show with nothing under it: drawn as a poster that opens on nothing.
 		{"EmptySeries", `type = 'Series' AND NOT EXISTS (
@@ -50,11 +68,10 @@ func (s *Store) Health() ([]HealthIssue, error) {
 		{"MissingArtwork", `type IN ('Movie','Episode','Video') AND is_folder = 0
 			AND extra_type IS NULL AND NOT EXISTS (
 			SELECT 1 FROM image g WHERE g.item_id = item.id AND g.kind = 'Primary')`},
-		// A file ffprobe found no duration in: empty, truncated or not video.
-		// The all-zero download is one of these.
-		{"Unreadable", `type IN ('Movie','Episode','Video') AND is_folder = 0
-			AND COALESCE(runtime_ticks, 0) = 0 AND NOT EXISTS (
-			SELECT 1 FROM stream st WHERE st.item_id = item.id)`},
+		{"Unreadable", `type IN ('Movie','Episode','Video') AND is_folder = 0 AND ` + unreadable},
+		// One that plays, with part of it never written. See scanner/wholefiles.go.
+		{"Incomplete", `type IN ('Movie','Episode','Video') AND is_folder = 0
+			AND COALESCE(missing, '') <> '' AND NOT (` + unreadable + `)`},
 		// Collections: empty, twice over, or pointing at titles that are gone.
 		{"EmptyCollections", `type = 'BoxSet' AND NOT EXISTS (
 			SELECT 1 FROM link l WHERE l.parent_id = item.id)`},
@@ -62,22 +79,26 @@ func (s *Store) Health() ([]HealthIssue, error) {
 			SELECT 1 FROM link l WHERE l.parent_id = item.id
 			AND NOT EXISTS (SELECT 1 FROM item c WHERE c.id = l.child_id))`},
 	}
-	asks := []func() (HealthIssue, error){}
+	var all []healthCheck
 	for _, c := range checks {
-		asks = append(asks, func() (HealthIssue, error) { return s.healthIssue(c.kind, c.where) })
+		all = append(all, healthCheck{c.kind, func() (HealthIssue, error) { return s.healthIssue(c.kind, c.where) }})
 	}
-	asks = append(asks, s.unnamedEpisodes, s.duplicateFilms, s.duplicateCopies, s.unplacedExtras,
-		s.mismatchedShows, s.duplicateCollections)
-	gapsAt := len(asks)
-	asks = append(asks, s.missingEpisodes, s.misfiledEpisodes, s.orderSuggestions, s.unlistedEpisodes, s.unplacedFiles)
-	out, err := sideBySide(asks)
-	if err != nil {
-		return nil, err
-	}
-	LinkGapsToMisfiled(&out[gapsAt], out[gapsAt+1])
-	out = append(out, s.driftIssue(), s.restoreIssue())
-	s.tagLibraries(out)
-	return out, nil
+	return append(all,
+		healthCheck{"UnnamedEpisodes", s.unnamedEpisodes},
+		healthCheck{"DuplicateFilms", s.duplicateFilms},
+		healthCheck{"DuplicateCopies", s.duplicateCopies},
+		healthCheck{"DuplicateEpisodes", s.duplicateEpisodes},
+		healthCheck{"UnplacedExtras", s.unplacedExtras},
+		healthCheck{"MismatchedShows", s.mismatchedShows},
+		healthCheck{"DuplicateCollections", s.duplicateCollections},
+		healthCheck{"MissingEpisodes", s.missingEpisodes},
+		healthCheck{"MisfiledEpisodes", s.misfiledEpisodes},
+		healthCheck{"OrderSuggestions", s.orderSuggestions},
+		healthCheck{"UnlistedEpisodes", s.unlistedEpisodes},
+		healthCheck{"UnplacedFiles", s.unplacedFiles},
+		healthCheck{"PrivateNames", s.leakIssue},
+		healthCheck{"LibraryShrank", s.driftIssue},
+		healthCheck{"BackupUnusable", s.restoreIssue})
 }
 
 func (s *Store) healthIssue(kind, where string) (HealthIssue, error) {
@@ -85,7 +106,10 @@ func (s *Store) healthIssue(kind, where string) (HealthIssue, error) {
 	// One pass: the matches are few, and counting them in a second query ran
 	// every check's subqueries twice.
 	rows, err := s.DB.Query(`
-		SELECT id, name, COALESCE(path, '') FROM item WHERE ` + where + `
+		SELECT id, name, COALESCE(path, ''), CASE WHEN EXISTS (SELECT 1 FROM item_value v
+		       WHERE v.item_id = item.id AND v.kind = 'streams:failed' AND v.value = 'empty')
+		       THEN 'empty' ELSE COALESCE(missing, '') END
+		FROM item WHERE ` + where + `
 		ORDER BY date_created DESC`)
 	if err != nil {
 		return issue, err
@@ -93,13 +117,10 @@ func (s *Store) healthIssue(kind, where string) (HealthIssue, error) {
 	defer rows.Close()
 	for rows.Next() {
 		var sample HealthSample
-		if err := rows.Scan(&sample.ID, &sample.Name, &sample.Path); err != nil {
+		if err := rows.Scan(&sample.ID, &sample.Name, &sample.Path, &sample.Why); err != nil {
 			return issue, err
 		}
-		issue.Count++
-		if len(issue.Samples) < healthSamples {
-			issue.Samples = append(issue.Samples, sample)
-		}
+		issue.Samples = append(issue.Samples, sample)
 	}
 	return issue, rows.Err()
 }
@@ -111,8 +132,8 @@ func (s *Store) unnamedEpisodes() (HealthIssue, error) {
 	issue := HealthIssue{Kind: "UnnamedEpisodes", Samples: []HealthSample{}}
 	// Names only, unsorted: forty thousand episodes sorted by date with their
 	// paths, to keep a few hundred, was a large part of a report that runs
-	// after every sync. The matches are sorted here, and only the samples
-	// fetch a path.
+	// after every sync. The matches are sorted here, and settle fetches the
+	// paths.
 	rows, err := s.DB.Query(`SELECT id, name, COALESCE(date_created, '') FROM item
 		WHERE type = 'Episode' AND extra_type IS NULL`)
 	if err != nil {
@@ -132,30 +153,10 @@ func (s *Store) unnamedEpisodes() (HealthIssue, error) {
 	}
 	rows.Close()
 	sort.Slice(found, func(i, j int) bool { return found[i].created > found[j].created })
-	issue.Count = len(found)
-	for _, m := range found[:min(len(found), healthSamples)] {
-		sample := HealthSample{ID: m.id, Name: m.name}
-		s.DB.QueryRow(`SELECT COALESCE(path, '') FROM item WHERE id = ?`, m.id).Scan(&sample.Path)
-		issue.Samples = append(issue.Samples, sample)
+	for _, m := range found {
+		issue.Samples = append(issue.Samples, HealthSample{ID: m.id, Name: m.name})
 	}
 	return issue, rows.Err()
-}
-
-// DismissHealth leaves one finding alone from now on: for MissingEpisodes the
-// key is the show's id. Undone by RestoreHealth.
-func (s *Store) DismissHealth(kind, key string) error {
-	_, err := s.DB.Exec(`INSERT INTO health_dismissed (kind, key) VALUES (?, ?) ON CONFLICT DO NOTHING`, kind, key)
-	return err
-}
-
-// RestoreHealth brings every dismissed finding back.
-func (s *Store) RestoreHealth() (int, error) {
-	result, err := s.DB.Exec(`DELETE FROM health_dismissed`)
-	if err != nil {
-		return 0, err
-	}
-	n, _ := result.RowsAffected()
-	return int(n), nil
 }
 
 // LinkGapsToMisfiled notes, on a show's missing-episode line, that it also
@@ -170,7 +171,7 @@ func LinkGapsToMisfiled(gaps *HealthIssue, misfiled HealthIssue) {
 	for i, g := range gaps.Samples {
 		series, _, _ := strings.Cut(g.Name, " — ")
 		if n := strays[series]; n > 0 {
-			gaps.Samples[i].Name = fmt.Sprintf("%s (%d misfiled file%s below may be these)",
+			gaps.Samples[i].Name = fmt.Sprintf("%s (%d misfiled file%s may be these)",
 				g.Name, n, map[bool]string{true: "", false: "s"}[n == 1])
 		}
 	}

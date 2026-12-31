@@ -81,7 +81,7 @@ struct PillSidebar: View {
                 }
             }
             Spacer(minLength: 0)
-            action(app.syncProgress.map { "Syncing \($0.libraryName)" } ?? "Library Sync",
+            action(app.syncProgress.map { "Syncing \(app.shownLibraryName($0.libraryName))" } ?? "Library Sync",
                    icon: app.syncProgress == nil ? "arrow.clockwise" : "arrow.triangle.2.circlepath",
                    action: onSync)
             row("Settings", icon: "gearshape", to: .settings,

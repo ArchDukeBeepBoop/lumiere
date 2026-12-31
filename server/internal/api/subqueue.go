@@ -41,14 +41,19 @@ func (h SubtitleHandler) Queue(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"Added": added})
 }
 
-// QueueStatus is GET /Subtitles/Queue.
+// QueueStatus is GET /Subtitles/Queue[?Room=private]: the whole queue in numbers, and one
+// room's shows by name.
 func (h SubtitleHandler) QueueStatus(w http.ResponseWriter, r *http.Request) {
 	c, err := h.Store.SubtitleQueueStatus()
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, errorBody{"could not read the queue"})
 		return
 	}
-	shows, _ := h.Store.SubtitleQueueByShow()
+	shows, err := h.Store.SubtitleQueueByShow(inRoom(r))
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, errorBody{"could not read the queue"})
+		return
+	}
 	byShow := make([]map[string]any, 0, len(shows))
 	for _, q := range shows {
 		byShow = append(byShow, map[string]any{
@@ -80,12 +85,18 @@ func (h SubtitleHandler) SetDailyLimit(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, errorBody{"a limit from 1 to 1000"})
 		return
 	}
-	h.Store.SetMeta(metaDailyLimit, strconv.Itoa(body.DailyLimit))
+	if h.Store.SetMeta(metaDailyLimit, strconv.Itoa(body.DailyLimit)) != nil {
+		writeJSON(w, http.StatusInternalServerError, errorBody{"could not save"})
+		return
+	}
 	w.WriteHeader(http.StatusNoContent)
 }
 
 func (h SubtitleHandler) dailyLimit() int {
-	v, _ := h.Store.Meta(metaDailyLimit)
+	v, err := h.Store.Meta(metaDailyLimit)
+	if err != nil {
+		return 0 // a lower limit may have been chosen
+	}
 	if n, err := strconv.Atoi(v); err == nil && n > 0 {
 		return n
 	}
@@ -126,6 +137,7 @@ func (h SubtitleHandler) drainQueue() {
 	if err != nil {
 		return
 	}
+	defer background.Working("Fetching subtitles")()
 	client := subs.New(key)
 	h.work(next, left, func(q store.QueuedSubtitle) fetched { return h.fetchQueued(client, q) }, func() bool {
 		return client.Remaining != 0 && background.Sleep(time.Second)

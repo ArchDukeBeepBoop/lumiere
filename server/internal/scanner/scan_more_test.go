@@ -36,9 +36,9 @@ func TestMissingCountsOnlyFilesThisScannerWouldFind(t *testing.T) {
 func TestScanFilesLooseVideosUnderTheirFolders(t *testing.T) {
 	s := testScanner(t)
 	root := makeTree(t,
-		"TV/Skyline/Red Compilation.mp4",
-		"TV/Skyline/Blue Compilation.mp4",
-		"Clips/LoL/League Compilation.mp4",
+		"TV/Harbor/First Compilation.mp4",
+		"TV/Harbor/Second Compilation.mp4",
+		"Clips/Stone/Third Compilation.mp4",
 	)
 	if _, err := s.ScanLibrary("lib", root, nil); err != nil {
 		t.Fatal(err)
@@ -52,17 +52,17 @@ func TestScanFilesLooseVideosUnderTheirFolders(t *testing.T) {
 		JOIN item p ON p.id = f.parent_id
 		LEFT JOIN item g ON g.id = p.parent_id
 		LEFT JOIN item gp ON gp.id = p.id
-		WHERE f.path LIKE '%Red Compilation.mp4'`).Scan(&parentName, &grandparent)
+		WHERE f.path LIKE '%First Compilation.mp4'`).Scan(&parentName, &grandparent)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if parentName != "Skyline" || grandparent != "TV" {
-		t.Errorf("Red sits under %q / %q, want Skyline / TV", parentName, grandparent)
+	if parentName != "Harbor" || grandparent != "TV" {
+		t.Errorf("the file sits under %q / %q, want Harbor / TV", parentName, grandparent)
 	}
 	var folders int
 	s.Store.DB.QueryRow(`SELECT count(*) FROM item WHERE type='Folder'`).Scan(&folders)
 	if folders != 4 {
-		t.Errorf("folders = %d, want 4 (TV, Skyline, Games, LoL)", folders)
+		t.Errorf("folders = %d, want 4 (TV, Harbor, Games, Stone)", folders)
 	}
 	// The TV folder's parent is the library itself.
 	var top string
@@ -106,27 +106,27 @@ func TestOneVideoInATelevisionFolderIsAShow(t *testing.T) {
 	s := testScanner(t)
 	// Declared as shows: a view of type tvshows over this folder.
 	for _, q := range []string{
-		`INSERT INTO item (id, type, name, collection_type, is_folder) VALUES ('view', 'CollectionFolder', 'Private', 'tvshows', 1)`,
-		`INSERT INTO item (id, type, name, is_folder) VALUES ('lib', 'Folder', 'Private', 1)`,
+		`INSERT INTO item (id, type, name, collection_type, is_folder) VALUES ('view', 'CollectionFolder', 'Shows', 'tvshows', 1)`,
+		`INSERT INTO item (id, type, name, is_folder) VALUES ('lib', 'Folder', 'Shows', 1)`,
 		`INSERT INTO library_folder (view_id, folder_id) VALUES ('view', 'lib')`,
 	} {
 		if _, err := s.Store.DB.Exec(q); err != nil {
 			t.Fatal(err)
 		}
 	}
-	root := makeTree(t, "Hoshi no Uta/Hoshi no Uta.mp4")
+	root := makeTree(t, "Quiet Harbor/Quiet Harbor.mp4")
 	if _, err := s.ScanLibrary("lib", root, nil); err != nil {
 		t.Fatal(err)
 	}
 	var kind, seriesName string
 	err := s.Store.DB.QueryRow(`
 		SELECT e.type, sr.name FROM item e JOIN item sr ON sr.id = e.series_id
-		WHERE e.path LIKE '%Hoshi no Uta.mp4'`).Scan(&kind, &seriesName)
+		WHERE e.path LIKE '%Quiet Harbor.mp4'`).Scan(&kind, &seriesName)
 	if err != nil {
 		t.Fatalf("no episode row with a series: %v", err)
 	}
-	if kind != "Episode" || seriesName != "Hoshi no Uta" {
-		t.Errorf("got %s of %q, want an Episode of Hoshi no Uta", kind, seriesName)
+	if kind != "Episode" || seriesName != "Quiet Harbor" {
+		t.Errorf("got %s of %q, want an Episode of Quiet Harbor", kind, seriesName)
 	}
 	var films int
 	s.Store.DB.QueryRow(`SELECT count(*) FROM item WHERE type='Movie'`).Scan(&films)
@@ -170,14 +170,14 @@ func TestOneVideoInAPlainFolderStaysInItsFolder(t *testing.T) {
 
 func TestRepairUnfoldsFilmsInPlainFolderLibraries(t *testing.T) {
 	s := testScanner(t)
-	root := makeTree(t, "Clips/clip-4.mp4", "Clips/clip-1.mp4")
+	root := makeTree(t, "Clips/kaze-uta-4.mp4", "Clips/yama-oto-1.mp4")
 	for _, q := range []string{
 		`INSERT INTO item (id, type, name, is_folder) VALUES ('view', 'CollectionFolder', 'My Videos', 1)`,
 		`INSERT INTO item (id, type, name, is_folder, path) VALUES ('lib', 'Folder', 'My Videos', 1, '` + root + `')`,
 		`INSERT INTO library_folder (view_id, folder_id) VALUES ('view', 'lib')`,
 		// What the film rule wrote: two films both called Clips, at the root.
-		`INSERT INTO item (id, type, name, library_id, parent_id, path, is_folder) VALUES ('f1', 'Movie', 'Clips', 'lib', 'lib', '` + root + `/Clips/clip-4.mp4', 0)`,
-		`INSERT INTO item (id, type, name, library_id, parent_id, path, is_folder) VALUES ('f2', 'Movie', 'Clips', 'lib', 'lib', '` + root + `/Clips/clip-1.mp4', 0)`,
+		`INSERT INTO item (id, type, name, library_id, parent_id, path, is_folder) VALUES ('f1', 'Movie', 'Clips', 'lib', 'lib', '` + root + `/Clips/kaze-uta-4.mp4', 0)`,
+		`INSERT INTO item (id, type, name, library_id, parent_id, path, is_folder) VALUES ('f2', 'Movie', 'Clips', 'lib', 'lib', '` + root + `/Clips/yama-oto-1.mp4', 0)`,
 	} {
 		if _, err := s.Store.DB.Exec(q); err != nil {
 			t.Fatal(err)
@@ -200,7 +200,7 @@ func TestRepairUnfoldsFilmsInPlainFolderLibraries(t *testing.T) {
 		names = append(names, n)
 	}
 	rows.Close()
-	if len(names) != 2 || names[0] != "clip-1" || names[1] != "clip-4" {
+	if len(names) != 2 || names[0] != "kaze-uta-4" || names[1] != "yama-oto-1" {
 		t.Errorf("videos under Clips = %v, want the two files by name", names)
 	}
 }

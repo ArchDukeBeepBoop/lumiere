@@ -41,9 +41,9 @@ func (h ItemsHandler) Persons(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, jellyfin.ItemsResponse{Items: items, TotalRecordCount: len(items)})
 }
 
-// Overview is GET /Lumiere/Overview — the library in a few numbers.
+// Overview is GET /Lumiere/Overview[?Room=private] — one room in a few numbers.
 func (h ItemsHandler) Overview(w http.ResponseWriter, r *http.Request) {
-	o, err := h.Store.LibraryOverview()
+	o, err := h.Store.LibraryOverview(inRoom(r))
 	if err != nil {
 		h.Log.Error("overview failed", "error", err)
 		writeJSON(w, http.StatusInternalServerError, errorBody{"query failed"})

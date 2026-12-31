@@ -1,4 +1,5 @@
 import Foundation
+import LumiereKit
 
 /// The menu bar's extras: audio delay and screenshots.
 extension MPVEngine {
@@ -22,7 +23,7 @@ extension MPVEngine {
         command(["screenshot-to-file", url.path, "subtitles"])
         // The command is synchronous in mpv's queue but the write can trail it.
         for _ in 0..<20 {
-            if FileManager.default.fileExists(atPath: url.path) { return true }
+            if await DiskQueue.exists(url.path) { return true }
             try? await Task.sleep(for: .milliseconds(100))
         }
         return false

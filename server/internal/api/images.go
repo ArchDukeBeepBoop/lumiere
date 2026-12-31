@@ -20,6 +20,8 @@ type ImagesHandler struct {
 	Store *store.Store
 	Cache *media.ImageCache
 	Log   *slog.Logger
+	// Lost hears the path of a picture on record that is not there. See PictureKeeper.
+	Lost func(path string)
 }
 
 // imageKinds is an allowlist, because the kind lands in a database lookup and
@@ -52,10 +54,13 @@ func (h ImagesHandler) Image(w http.ResponseWriter, r *http.Request) {
 		// Music borrows a cover from one level away. See store.MusicCoverFor.
 		ref, err = h.Store.MusicCoverFor(id)
 	}
+	if err != nil && !notThere(err) {
+		w.Header().Set("Cache-Control", "no-store")
+	}
+	if unread(w, h.Log, err) {
+		return
+	}
 	if err != nil {
-		if !errors.Is(err, store.ErrNoImage) {
-			h.Log.Error("image lookup failed", "error", err, "item", id, "kind", kind)
-		}
 		// A missing picture is an ordinary answer: the client draws a
 		// placeholder. An error page here would be a broken tile instead.
 		http.NotFound(w, r)
@@ -65,10 +70,12 @@ func (h ImagesHandler) Image(w http.ResponseWriter, r *http.Request) {
 	// The tag is a content address, so a variant can never change under a given
 	// URL. That makes a conditional request answerable without touching the
 	// file, and makes the year-long cache honest rather than optimistic.
-	etag := `"` + ref.Tag + "-w" + r.URL.Query().Get("maxWidth") + `"`
-	w.Header().Set("ETag", etag)
-	w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+	keep := func() {
+		w.Header().Set("ETag", `"`+ref.Tag+"-w"+r.URL.Query().Get("maxWidth")+`"`)
+		w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+	}
 	if match := r.Header.Get("If-None-Match"); match != "" && strings.Contains(match, ref.Tag) {
+		keep()
 		w.WriteHeader(http.StatusNotModified)
 		return
 	}
@@ -81,10 +88,16 @@ func (h ImagesHandler) Image(w http.ResponseWriter, r *http.Request) {
 		// moved or deleted behind both servers. Worth a log line, because it
 		// means the metadata tree and the database have drifted.
 		h.Log.Warn("image unreadable", "error", err, "item", id, "kind", kind)
+		if h.Lost != nil {
+			h.Lost(ref.Path)
+		}
+		// Not to be kept: under this same address the picture comes back.
+		w.Header().Set("Cache-Control", "no-store")
 		http.NotFound(w, r)
 		return
 	}
 
+	keep()
 	w.Header().Set("Content-Type", variant.ContentType)
 	// ServeContent rather than Write: it handles conditional requests and range
 	// requests, which some clients use for large backdrops.

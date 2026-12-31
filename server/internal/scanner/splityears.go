@@ -69,6 +69,9 @@ func splitYearFolders(db *sql.DB, log *slog.Logger) (int, error) {
 		}
 		sh.folders[folder] = append(sh.folders[folder], e)
 	}
+	if err := rows.Err(); err != nil {
+		return 0, err
+	}
 	rows.Close()
 
 	made := 0
@@ -92,7 +95,9 @@ func splitYearFolders(db *sql.DB, log *slog.Logger) (int, error) {
 				}
 			}
 		}
-		db.Exec(`UPDATE item SET path = ? WHERE id = ?`, keep, seriesID)
+		if _, err := db.Exec(`UPDATE item SET path = ? WHERE id = ?`, keep, seriesID); err != nil {
+			return made, err
+		}
 		for year, folder := range years {
 			if folder == keep {
 				continue
@@ -104,7 +109,7 @@ func splitYearFolders(db *sql.DB, log *slog.Logger) (int, error) {
 				return made, err
 			}
 			made++
-			log.Info("repair: a remake filed apart from the original", "show", name, "from", sh.name, "year", year)
+			log.Info("repair: a remake filed apart from the original", "from", seriesID, "year", year)
 		}
 		dropEmptySeasons(db, seriesID)
 	}

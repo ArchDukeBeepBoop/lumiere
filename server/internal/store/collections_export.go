@@ -25,6 +25,7 @@ import (
 type ExportedCollection struct {
 	Name     string           `json:"Name"`
 	Kind     string           `json:"Kind"` // manual, theme, tmdb, playlist
+	Private  bool             `json:"Private,omitempty"`
 	Overview string           `json:"Overview,omitempty"`
 	Members  []ExportedMember `json:"Members"`
 }
@@ -48,7 +49,8 @@ func (s *Store) ExportCollections() ([]ExportedCollection, error) {
 		       WHEN EXISTS (SELECT 1 FROM item_value v WHERE v.item_id = b.id AND v.kind = 'smart:rules') THEN 'smart'
 		       WHEN EXISTS (SELECT 1 FROM item_value v WHERE v.item_id = b.id
 		                    AND v.kind IN ('tmdb_collection', 'auto:collection', 'provider:TmdbCollection')) THEN 'tmdb'
-		       ELSE 'manual' END
+		       ELSE 'manual' END,
+		  EXISTS (SELECT 1 FROM item_value v WHERE v.item_id = b.id AND v.kind = 'room:private')
 		FROM item b WHERE b.type IN ('BoxSet', 'Playlist') ORDER BY b.name COLLATE NOCASE`)
 	if err != nil {
 		return nil, err
@@ -61,12 +63,15 @@ func (s *Store) ExportCollections() ([]ExportedCollection, error) {
 	for rows.Next() {
 		var h head
 		var typ string
-		if err := rows.Scan(&h.id, &typ, &h.c.Name, &h.c.Overview, &h.kind); err != nil {
+		if err := rows.Scan(&h.id, &typ, &h.c.Name, &h.c.Overview, &h.kind, &h.c.Private); err != nil {
 			rows.Close()
 			return nil, err
 		}
 		h.c.Kind = h.kind
 		heads = append(heads, h)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
 	}
 	rows.Close()
 	out := make([]ExportedCollection, 0, len(heads))
@@ -141,7 +146,9 @@ func (s *Store) WriteCollectionsExport(dir string) (string, error) {
 // ImportCollections puts back the hand-made collections and playlists from an
 // export that the library does not have by name. Themes and TMDB series are
 // left to rebuild themselves. Members are matched by TMDB id, then path, then
-// name and year. Returns collections made and members matched.
+// name and year. A private one goes back into the private room, or stays out where none
+// of its titles are there to say which library that is. Returns collections made and
+// members matched.
 func (s *Store) ImportCollections(path string) (made, matched int, err error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
@@ -153,6 +160,10 @@ func (s *Store) ImportCollections(path string) (made, matched int, err error) {
 	if err := json.Unmarshal(data, &file); err != nil {
 		return 0, 0, err
 	}
+	rooms, err := s.LibraryRooms()
+	if err != nil {
+		return 0, 0, err
+	}
 	for _, c := range file.Collections {
 		if c.Kind != "manual" && c.Kind != "playlist" {
 			continue
@@ -162,17 +173,32 @@ func (s *Store) ImportCollections(path string) (made, matched int, err error) {
 			kind = "Playlist"
 		}
 		var exists int
-		s.DB.QueryRow(`SELECT count(*) FROM item WHERE type = ? AND name = ?`, kind, c.Name).Scan(&exists)
+		if err := s.DB.QueryRow(`SELECT count(*) FROM item WHERE type = ? AND name = ?`, kind, c.Name).Scan(&exists); err != nil {
+			return made, matched, err
+		}
 		if exists > 0 {
 			continue
 		}
 		var ids []string
+		library := ""
 		for _, m := range c.Members {
-			if id := s.matchMember(m); id != "" {
-				ids = append(ids, id)
+			id := s.matchMember(m)
+			if id == "" {
+				continue
 			}
+			folder := s.ItemLibrary(id)
+			if private, known := rooms.Room(folder); !known || private != c.Private {
+				continue
+			}
+			if c.Private {
+				library = folder
+			}
+			ids = append(ids, id)
 		}
-		if _, err := s.CreateContainer(kind, c.Name, ids); err != nil {
+		if c.Private && library == "" {
+			continue
+		}
+		if _, err := s.CreateIn(kind, c.Name, library, ids); err != nil {
 			return made, matched, err
 		}
 		made++

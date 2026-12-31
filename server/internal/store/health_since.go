@@ -8,6 +8,9 @@ import "encoding/json"
 
 const metaHealthSnapshot = "health_snapshot"
 
+// roomMark is on the private room's part of a count, which a report for one room is compared by.
+const roomMark = "|private"
+
 // SnapshotHealth records tonight's counts.
 func (s *Store) SnapshotHealth() {
 	issues, err := s.Health()
@@ -16,20 +19,24 @@ func (s *Store) SnapshotHealth() {
 	}
 	counts := map[string]int{}
 	for _, i := range issues {
-		counts[i.Kind] = i.Count
+		counts[i.Kind], counts[i.Kind+roomMark] = i.Count, i.private
 	}
 	raw, _ := json.Marshal(counts)
 	s.SetMeta(metaHealthSnapshot, string(raw))
 }
 
 // AttachSince fills each issue's Since from the last snapshot, and takes the
-// first snapshot if there is none yet, so the comparison starts tonight.
-func (s *Store) AttachSince(issues []HealthIssue) {
-	raw, _ := s.Meta(metaHealthSnapshot)
+// first snapshot if there is none yet, so the comparison starts tonight. The room is the one
+// the report was asked for.
+func (s *Store) AttachSince(issues []HealthIssue, room *bool) {
+	raw, err := s.Meta(metaHealthSnapshot)
+	if err != nil {
+		return // compared with nothing this once, and the snapshot stays
+	}
 	if raw == "" {
 		counts := map[string]int{}
 		for _, i := range issues {
-			counts[i.Kind] = i.Count
+			counts[i.Kind], counts[i.Kind+roomMark] = i.Count, i.private
 		}
 		data, _ := json.Marshal(counts)
 		s.SetMeta(metaHealthSnapshot, string(data))
@@ -40,8 +47,17 @@ func (s *Store) AttachSince(issues []HealthIssue) {
 		return
 	}
 	for i := range issues {
-		if n, ok := counts[issues[i].Kind]; ok {
-			n := n
+		n, ok := counts[issues[i].Kind]
+		if room != nil && !ofTheWhole[issues[i].Kind] {
+			// None from before the rooms were counted apart.
+			private, apart := counts[issues[i].Kind+roomMark]
+			if ok = ok && apart; *room {
+				n = private
+			} else {
+				n -= private
+			}
+		}
+		if ok {
 			issues[i].Since = &n
 		}
 	}

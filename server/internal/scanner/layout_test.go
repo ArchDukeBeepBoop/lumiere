@@ -1,6 +1,9 @@
 package scanner
 
-import "testing"
+import (
+	"path/filepath"
+	"testing"
+)
 
 func TestDescribeRealShapes(t *testing.T) {
 	const anime = "/Volumes/Media/Anime"
@@ -48,14 +51,17 @@ func TestDescribeRealShapes(t *testing.T) {
 		{
 			// The folder libraries: a clip with nothing above it to read.
 			"a loose file stays loose",
-			"/Volumes/Media/Special/3D",
-			"/Volumes/Media/Special/3D/some clip 1080p.mkv",
+			"/Volumes/Media/Other Videos/3D",
+			"/Volumes/Media/Other Videos/3D/some clip 1080p.mkv",
 			Layout{Kind: KindLoose, Title: "some clip"},
 		},
 	}
 
 	for _, c := range cases {
 		got := Describe(c.root, c.path)
+		if c.want.Kind == KindEpisode {
+			c.want.Folder = filepath.Dir(c.path)
+		}
 		if got != c.want {
 			t.Errorf("%s:\n  Describe(%q)\n  = %+v\n  want %+v", c.name, c.path, got, c.want)
 		}
@@ -184,15 +190,15 @@ func TestAnExtrasFolderDoesNotMakeAFilmIntoAShow(t *testing.T) {
 }
 
 func TestDescribeEpisodeOnlyNumbering(t *testing.T) {
-	root := "/Volumes/M/Private"
-	layout := Describe(root, root+"/Midori no Niwa/Midori no Niwa- Garden Lantern Story Episode 2.mp4")
+	root := "/Volumes/M/Shows"
+	layout := Describe(root, root+"/Slow River Post/Slow River Post- Quiet Harbor Lights Episode 2.mp4")
 	if layout.Kind != KindEpisode {
 		t.Fatalf("want an episode, got kind %d", layout.Kind)
 	}
-	if layout.Series != "Midori no Niwa" || layout.Season != 1 || layout.Episode != 2 {
+	if layout.Series != "Slow River Post" || layout.Season != 1 || layout.Episode != 2 {
 		t.Errorf("got %q s%d e%d", layout.Series, layout.Season, layout.Episode)
 	}
-	if layout.SeriesPath != root+"/Midori no Niwa" {
+	if layout.SeriesPath != root+"/Slow River Post" {
 		t.Errorf("series path %q", layout.SeriesPath)
 	}
 

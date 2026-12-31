@@ -50,3 +50,35 @@ func (s *Store) SignOutDevice(accountID, id string) (bool, error) {
 	n, _ := res.RowsAffected()
 	return n > 0, nil
 }
+
+// OtherDevice is another device of an account's that plays Lumiere. The id is a
+// prefix of a hash of the one it signs in with.
+type OtherDevice struct {
+	ID, Name string
+}
+
+// DeviceKey is what a device is called to the others.
+func DeviceKey(deviceID string) string { return HashToken(deviceID)[:16] }
+
+// OtherDevices lists the devices of an account that run the app named client and
+// were used since then, newest first, without the one that asks.
+func (s *Store) OtherDevices(accountID, deviceID, client string, since time.Time) ([]OtherDevice, error) {
+	rows, err := s.DB.Query(`SELECT device_id, COALESCE(device, ''), MAX(last_seen) FROM token
+		WHERE account_id = ? AND client = ? AND device_id IS NOT NULL AND device_id != ? AND last_seen >= ?
+		GROUP BY device_id ORDER BY 3 DESC`, accountID, client, deviceID, since.UTC().Format(time.RFC3339))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []OtherDevice
+	for rows.Next() {
+		var id, seen string
+		var d OtherDevice
+		if err := rows.Scan(&id, &d.Name, &seen); err != nil {
+			return nil, err
+		}
+		d.ID = DeviceKey(id)
+		out = append(out, d)
+	}
+	return out, rows.Err()
+}

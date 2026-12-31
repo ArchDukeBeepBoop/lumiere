@@ -1,14 +1,11 @@
 package scanner
 
 import (
-	"context"
 	"database/sql"
 	"log/slog"
 	"lumiere-server/internal/background"
 	"os"
-	"os/exec"
 	"sync"
-	"time"
 
 	"lumiere-server/internal/store"
 )
@@ -31,19 +28,21 @@ type execer interface {
 
 // writeChapters replaces a file's chapters with these.
 func writeChapters(db execer, itemID string, chapters []ProbeChapter) {
-	db.Exec(`DELETE FROM chapter WHERE item_id = ?`, itemID)
+	if _, err := db.Exec(`DELETE FROM chapter WHERE item_id = ?`, itemID); err != nil {
+		return // not marked as read, so the next pass reads it again
+	}
 	for i, c := range chapters {
-		db.Exec(`INSERT OR REPLACE INTO chapter (item_id, idx, start_ticks, name) VALUES (?, ?, ?, ?)`,
-			itemID, i, int64(c.StartSeconds*10_000_000), nullString(c.Name))
+		if _, err := db.Exec(`INSERT OR REPLACE INTO chapter (item_id, idx, start_ticks, name) VALUES (?, ?, ?, ?)`,
+			itemID, i, int64(c.StartSeconds*10_000_000), nullString(c.Name)); err != nil {
+			return
+		}
 	}
 	db.Exec(`INSERT OR IGNORE INTO item_value (item_id, kind, value) VALUES (?, ?, '1')`, itemID, chaptersRead)
 }
 
 // probeChapters reads only the chapters, which is quick.
 func probeChapters(tool, path string) ([]ProbeChapter, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
-	defer cancel()
-	out, err := exec.CommandContext(ctx, tool, "-v", "quiet", "-print_format", "json", "-show_chapters", path).Output()
+	out, err := runProbe(tool, path, "-show_chapters")
 	if err != nil {
 		return nil, err
 	}
@@ -70,14 +69,16 @@ func ReadMissingChapters(db *store.Store, log *slog.Logger) {
 	var files []file
 	for rows.Next() {
 		var f file
-		rows.Scan(&f.id, &f.path)
-		files = append(files, f)
+		if rows.Scan(&f.id, &f.path) == nil {
+			files = append(files, f)
+		}
 	}
-	rows.Close()
+	rows.Close() // cut short, the rest is read at the next start
 	if len(files) == 0 {
 		return
 	}
 	log.Info("chapters: reading them from the files", "files", len(files))
+	defer background.Working("Reading chapters")()
 	work := make(chan file)
 	var mu sync.Mutex
 	var read, named int

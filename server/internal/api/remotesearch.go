@@ -68,7 +68,7 @@ func (h RemoteSearchHandler) Search(series bool) http.HandlerFunc {
 			candidates, err = tmdb.SearchMovie(ctx, query.SearchInfo.Name, query.SearchInfo.Year)
 		}
 		if err != nil {
-			h.Log.Info("remote search failed", "name", query.SearchInfo.Name, "error", err)
+			h.Log.Info("remote search failed", "error", err)
 			writeJSON(w, http.StatusBadGateway, errorBody{"the provider did not answer"})
 			return
 		}
@@ -85,7 +85,7 @@ func (h RemoteSearchHandler) Search(series bool) http.HandlerFunc {
 				result.ProductionYear = &year
 			}
 			if c.Poster != "" {
-				result.ImageUrl = metadata.ImageBase + c.Poster
+				result.ImageUrl = metadata.ImageBase + "w342" + c.Poster
 			}
 			out = append(out, result)
 		}

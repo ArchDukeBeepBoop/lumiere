@@ -8,12 +8,6 @@ import (
 	"lumiere-server/internal/store"
 )
 
-// HandPicked says whether a picture was chosen by a person, and so is never
-// replaced by a change of match.
-func HandPicked(source string) bool {
-	return source == store.SourceIdentify || source == store.SourceChosen
-}
-
 // reArtShow, after a show is identified: its backdrop and its seasons' posters
 // follow the new match (2026-11-29). Identify used to replace the show's poster
 // alone, so a show moved from AniList's match to TMDB's kept the old site's
@@ -44,6 +38,9 @@ func (h IdentifyHandler) reArtShow(ctx context.Context, showID, tmdbID string) {
 		}
 	}
 	rows.Close()
+	if err := rows.Err(); err != nil {
+		h.Log.Warn("identify: the seasons could not be read", "item", showID, "error", err)
+	}
 
 	h.clearAutomatic(showID, "Backdrop")
 	for _, s := range seasons {
@@ -58,13 +55,13 @@ func (h IdentifyHandler) reArtShow(ctx context.Context, showID, tmdbID string) {
 	}
 	e := &metadata.Enricher{Store: h.Store, TMDB: metadata.NewTMDB(token), ImageDir: h.ImageDir, Log: h.Log}
 	if details, err := e.TMDB.Series(ctx, tmdbID); err == nil && details.BackdropPath != "" &&
-		!HandPicked(h.currentSource(showID, "Backdrop")) {
+		!store.HandPicked(h.Store.PictureSource(showID, "Backdrop")) {
 		if err := e.FetchImage(showID, "Backdrop", "w1280"+details.BackdropPath); err != nil {
 			h.Log.Info("identify: backdrop not fetched", "item", showID, "error", err)
 		}
 	}
 	for _, s := range seasons {
-		if ctx.Err() != nil || HandPicked(h.Store.CurrentPosterSource(s.id)) || !s.index.Valid {
+		if ctx.Err() != nil || store.HandPicked(h.Store.CurrentPosterSource(s.id)) || !s.index.Valid {
 			continue
 		}
 		pending := metadata.PendingSeason{ID: s.id, Number: int(s.index.Int64), TmdbID: tmdbID}
@@ -76,17 +73,8 @@ func (h IdentifyHandler) reArtShow(ctx context.Context, showID, tmdbID string) {
 
 // clearAutomatic removes an item's picture of one kind unless a person chose it.
 func (h IdentifyHandler) clearAutomatic(itemID, kind string) {
-	if HandPicked(h.currentSource(itemID, kind)) {
+	if store.HandPicked(h.Store.PictureSource(itemID, kind)) {
 		return
 	}
 	h.Store.DB.Exec(`DELETE FROM image WHERE item_id = ? AND kind = ?`, itemID, kind)
-}
-
-func (h IdentifyHandler) currentSource(itemID, kind string) string {
-	var path, tag string
-	if h.Store.DB.QueryRow(`SELECT path, tag FROM image WHERE item_id = ? AND kind = ? AND idx = 0`,
-		itemID, kind).Scan(&path, &tag) != nil {
-		return ""
-	}
-	return store.PosterSource(path, tag)
 }

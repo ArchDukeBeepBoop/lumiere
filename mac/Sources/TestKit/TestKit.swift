@@ -19,9 +19,36 @@ public final class TestRunner {
 
     public init() {}
 
+    // MARK: - Which suites
+
+    /// `LUMIERE_SUITES="Home,Sync"`: only suites with one of these words in
+    /// their name.
+    private let words = (ProcessInfo.processInfo.environment["LUMIERE_SUITES"] ?? "")
+        .split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces).lowercased() }
+    /// `LUMIERE_PART=2/4`: every fourth suite from the second. See check.sh,
+    /// which runs the parts side by side: a run is mostly waiting.
+    private let part = (ProcessInfo.processInfo.environment["LUMIERE_PART"] ?? "")
+        .split(separator: "/").compactMap { Int($0) }
+    private var met = 0
+    private var took: [(name: String, seconds: Double)] = []
+
+    private func wants(_ name: String) -> Bool {
+        met += 1
+        if !words.isEmpty, !words.contains(where: { name.lowercased().contains($0) }) { return false }
+        guard part.count == 2, part[1] > 0 else { return true }
+        return met % part[1] == part[0] % part[1]
+    }
+
+    private func time(_ name: String, since start: Date) {
+        took.append((name, Date().timeIntervalSince(start)))
+    }
+
     // MARK: - Structure
 
     public func suite(_ name: String, _ body: (TestRunner) throws -> Void) {
+        guard wants(name) else { return }
+        let start = Date()
+        defer { time(name, since: start) }
         print("\n\u{001B}[1m\(name)\u{001B}[0m")
         do {
             try body(self)
@@ -68,6 +95,9 @@ public final class TestRunner {
 
     /// Async suite body, for files whose tests are all async.
     public func suite(_ name: String, _ body: (TestRunner) async throws -> Void) async {
+        guard wants(name) else { return }
+        let start = Date()
+        defer { time(name, since: start) }
         print("\n\u{001B}[1m\(name)\u{001B}[0m")
         do {
             try await body(self)
@@ -158,6 +188,10 @@ public final class TestRunner {
     public func finish() -> Never {
         let total = passed + failed
         print("")
+        let slow = took.filter { $0.seconds >= 2 }.sorted { $0.seconds > $1.seconds }.prefix(5)
+        if !slow.isEmpty {
+            print("slowest: " + slow.map { "\($0.name) \(Int($0.seconds.rounded())) s" }.joined(separator: ", "))
+        }
         if failed == 0 {
             print("\u{001B}[32m\(total) tests passed\u{001B}[0m")
             exit(0)

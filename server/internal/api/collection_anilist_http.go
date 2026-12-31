@@ -20,13 +20,28 @@ func (h CollectionSuggestHandler) AniListStatus(w http.ResponseWriter, r *http.R
 		Id, Name string
 		On       bool
 	}
-	_, on := h.Store.AniListLibraries(h.privateViews())
+	_, on, err := h.Store.AniListLibraries()
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, errorBody{"could not read the libraries"})
+		return
+	}
 	isOn := map[string]bool{}
 	for _, v := range on {
 		isOn[v] = true
 	}
-	libs, _ := h.Store.ListLibraries()
-	var out []library
+	libs, err := h.Store.ListLibraries()
+	if unread(w, h.Log, err) {
+		return
+	}
+	art, err := h.Store.AniListArtOn()
+	if unread(w, h.Log, err) {
+		return
+	}
+	staff, err := h.Store.WomenStaff()
+	if unread(w, h.Log, err) {
+		return
+	}
+	out := []library{}
 	for _, l := range libs {
 		if l.Kind == "tvshows" || l.Kind == "movies" || l.Kind == "" {
 			out = append(out, library{l.ID, l.Name, isOn[l.ID]})
@@ -42,8 +57,8 @@ func (h CollectionSuggestHandler) AniListStatus(w http.ResponseWriter, r *http.R
 		anilistRunning.Unlock()
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"Libraries": out, "Checked": checked,
-		"Matched": matched, "Franchises": franchises, "Running": running, "Art": h.Store.AniListArtOn(),
-		"Women": h.Store.WomenCreatorsOn(), "WomenStaff": sortedIDs(h.Store.WomenStaff())})
+		"Matched": matched, "Franchises": franchises, "Running": running, "Art": art,
+		"Women": h.Store.WomenCreatorsOn(), "WomenStaff": sortedIDs(staff)})
 }
 
 // SetAniListLibraries is POST /Lumiere/Collections/AniList {"Libraries": [ids],
@@ -69,23 +84,38 @@ func (h CollectionSuggestHandler) SetAniListLibraries(w http.ResponseWriter, r *
 		if !*body.Art {
 			art = "off"
 		}
-		h.Store.SetMeta(store.MetaAniListArt, art)
+		if h.Store.SetMeta(store.MetaAniListArt, art) != nil {
+			writeJSON(w, http.StatusInternalServerError, errorBody{"could not save"})
+			return
+		}
 	}
 	if body.Women != nil {
 		women := "on"
 		if !*body.Women {
 			women = "off"
 		}
-		h.Store.SetMeta(store.MetaWomenCreators, women)
+		if h.Store.SetMeta(store.MetaWomenCreators, women) != nil {
+			writeJSON(w, http.StatusInternalServerError, errorBody{"could not save"})
+			return
+		}
 	}
 	if body.WomenStaff != nil {
-		h.Store.SetWomenStaff(*body.WomenStaff)
+		if h.Store.SetWomenStaff(*body.WomenStaff) != nil {
+			writeJSON(w, http.StatusInternalServerError, errorBody{"could not save"})
+			return
+		}
 	}
-	value := strings.Join(body.Libraries, ",")
-	if value == "" {
-		value = "none"
+	// Left out is unchanged; an empty list is a choice of none.
+	if body.Libraries != nil {
+		value := strings.Join(body.Libraries, ",")
+		if value == "" {
+			value = "none"
+		}
+		if h.Store.SetMeta(store.MetaAniListLibraries, value) != nil {
+			writeJSON(w, http.StatusInternalServerError, errorBody{"could not save"})
+			return
+		}
 	}
-	h.Store.SetMeta(store.MetaAniListLibraries, value)
 	h.RunAniList(w, r)
 }
 
@@ -99,7 +129,10 @@ func (h CollectionSuggestHandler) SetFranchiseNames(w http.ResponseWriter, r *ht
 		writeJSON(w, http.StatusBadRequest, errorBody{"unreadable body"})
 		return
 	}
-	h.Store.SetFranchiseNaming(body.Names)
+	if h.Store.SetFranchiseNaming(body.Names) != nil {
+		writeJSON(w, http.StatusInternalServerError, errorBody{"could not save"})
+		return
+	}
 	h.RunAniList(w, r)
 }
 

@@ -5,6 +5,8 @@ import (
 	"database/sql"
 	"strings"
 	"time"
+
+	"lumiere-server/internal/store"
 )
 
 // Where a title comes from, for the country filter.
@@ -42,7 +44,7 @@ func (e *Enricher) PendingCountries(limit int) ([]Pending, error) {
 		SELECT i.id, i.type, i.name, COALESCE(i.production_year, 0), v.value
 		FROM item i
 		JOIN item_value v ON v.item_id = i.id AND v.kind = 'provider:Tmdb'
-		WHERE i.type IN ('Movie', 'Series')
+		WHERE i.type IN ('Movie', 'Series') AND `+store.LookupAllowed("i")+`
 		  AND NOT EXISTS (SELECT 1 FROM item_value c WHERE c.item_id = i.id AND c.kind = 'countries:checked')
 		LIMIT ?`, limit)
 	if err != nil {

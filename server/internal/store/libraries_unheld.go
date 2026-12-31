@@ -40,17 +40,12 @@ func (s *Store) ForgetUnheldLibraries() (forgotten, handedOver int, err error) {
 	}
 	n, _ := res.RowsAffected()
 	handedOver = int(n)
-	doomed := `SELECT id FROM item WHERE ` + unheld
-	for _, stmt := range []string{
-		`DELETE FROM image WHERE item_id IN (` + doomed + `)`,
-		`DELETE FROM stream WHERE item_id IN (` + doomed + `)`,
-		`DELETE FROM item_value WHERE item_id IN (` + doomed + `)`,
-		`DELETE FROM mkv_segment WHERE item_id IN (` + doomed + `)`,
-		`DELETE FROM user_data WHERE item_id IN (` + doomed + `)`,
-	} {
-		if _, err := tx.Exec(stmt); err != nil {
-			return 0, 0, err
-		}
+	doomed := `item_id IN (SELECT id FROM item WHERE ` + unheld + `)`
+	if err := forgetWhere(tx, doomed); err != nil {
+		return 0, 0, err
+	}
+	if _, err := tx.Exec(`DELETE FROM user_data WHERE ` + doomed); err != nil {
+		return 0, 0, err
 	}
 	res, err = tx.Exec(`DELETE FROM item WHERE ` + unheld)
 	if err != nil {

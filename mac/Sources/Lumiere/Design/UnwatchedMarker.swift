@@ -42,23 +42,3 @@ struct UnwatchedCountBadge: View {
             .accessibilityLabel("\(count) unwatched")
     }
 }
-
-/// The Settings rows: whether to mark unwatched things at all, and how.
-struct UnwatchedMarkerSettings: View {
-    @AppStorage("showsUnwatchedBadges") private var showsUnwatchedBadges = true
-    @AppStorage(UnwatchedMarker.storageKey) private var marker = UnwatchedMarker.corner
-
-    var body: some View {
-        Toggle("Unwatched indicators", isOn: $showsUnwatchedBadges)
-        if showsUnwatchedBadges {
-            Picker("On shows and seasons", selection: $marker) {
-                ForEach(UnwatchedMarker.allCases) { Text($0.title).tag($0) }
-            }
-            Text("Episodes left shows how many are unwatched, on a dark edge "
-               + "that stays visible on any poster. Films and episodes keep the corner.")
-                .font(Theme.Font.caption)
-                .foregroundStyle(Theme.Palette.textMuted)
-                .fixedSize(horizontal: false, vertical: true)
-        }
-    }
-}

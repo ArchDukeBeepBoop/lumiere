@@ -143,6 +143,7 @@ struct LibraryGridView: View {
                     ProgressView().padding(.bottom, Theme.Space.xxl)
                 }
             }
+            .keepsPlace(placeKey, order: generation == 0 ? nil : placeOrder, recording: activeFilter == nil)
             // An overlay, never a sibling. As an HStack member the rail took real
             // width from the grid, which narrowed every library by twenty-odd
             // points and reflowed the columns — the tiles are the content, and a
@@ -264,7 +265,7 @@ struct LibraryGridView: View {
         .onReceive(NotificationCenter.default.publisher(for: .titleFactsChanged)) { _ in
             Task { await loadFilterChoices() }
         }
-        .onChange(of: tab) { Task { await reload() } }
+        .onChange(of: tab) { startOver() }
     }
 
 }

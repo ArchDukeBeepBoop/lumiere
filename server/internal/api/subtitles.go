@@ -3,7 +3,6 @@ package api
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"log/slog"
 	"lumiere-server/internal/background"
 	"lumiere-server/internal/safefs"
@@ -70,7 +69,7 @@ func (h SubtitleHandler) Search(w http.ResponseWriter, r *http.Request) {
 	defer cancel()
 	found, err := subs.New(key).Search(ctx, query)
 	if err != nil {
-		h.Log.Info("subtitles: search failed", "item", item.Name, "error", err)
+		h.Log.Info("subtitles: search failed", "item", item.ID, "error", err)
 		writeJSON(w, http.StatusBadGateway, errorBody{err.Error()})
 		return
 	}
@@ -107,7 +106,7 @@ func (h SubtitleHandler) Download(w http.ResponseWriter, r *http.Request) {
 	defer cancel()
 	text, extension, err := subs.New(key).Download(ctx, fileID)
 	if err != nil {
-		h.Log.Info("subtitles: download failed", "item", item.Name, "error", err)
+		h.Log.Info("subtitles: download failed", "item", item.ID, "error", err)
 		writeJSON(w, http.StatusBadGateway, errorBody{err.Error()})
 		return
 	}
@@ -211,10 +210,10 @@ func (h SubtitleHandler) Status(w http.ResponseWriter, r *http.Request) {
 func (h SubtitleHandler) itemFor(w http.ResponseWriter, r *http.Request) (store.Item, bool) {
 	id := store.NormalizeID(r.PathValue("id"))
 	item, err := h.Store.ItemByID(id)
+	if unread(w, h.Log, err) {
+		return store.Item{}, false
+	}
 	if err != nil || item.Path == "" || item.IsFolder {
-		if err != nil && !errors.Is(err, store.ErrNoItem) {
-			h.Log.Error("subtitles: lookup failed", "item", id, "error", err)
-		}
 		http.NotFound(w, r)
 		return store.Item{}, false
 	}

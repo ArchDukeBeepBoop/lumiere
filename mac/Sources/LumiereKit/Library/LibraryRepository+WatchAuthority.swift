@@ -52,8 +52,12 @@ public extension LibraryRepository {
     ///
     /// Observed from the database rather than announced by whoever wrote it.
     /// A page that re-reads only when a command remembers to tell it is a page
-    /// that goes stale the first time a new command forgets; this cannot. The
-    /// first value is the current state, so a listener can skip it.
+    /// that goes stale the first time a new command forgets; this cannot.
+    ///
+    /// At most one change waits. A film saves its place every ten seconds, and a
+    /// page that waited for it to close was then handed every one of them: up to
+    /// 720 re-reads after a two-hour film. The state it starts from is dropped
+    /// here, not by the listener, or a change that overtook it would be too.
     func watchStateChanges(under rootId: String) -> AsyncStream<Void> {
         let values = ValueObservation.tracking { db in
             // One string rather than rows: `Row` cannot cross the actor
@@ -69,10 +73,13 @@ public extension LibraryRepository {
         .removeDuplicates()
         .values(in: database.writer)
 
-        return AsyncStream { continuation in
+        return AsyncStream(bufferingPolicy: .bufferingNewest(1)) { continuation in
             let task = Task {
+                var isFirst = true
                 do {
-                    for try await _ in values { continuation.yield() }
+                    for try await _ in values {
+                        if isFirst { isFirst = false } else { continuation.yield() }
+                    }
                 } catch {}
                 continuation.finish()
             }

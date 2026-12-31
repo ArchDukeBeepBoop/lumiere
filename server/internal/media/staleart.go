@@ -3,6 +3,10 @@ package media
 import (
 	"database/sql"
 	"os"
+	"path/filepath"
+	"strings"
+
+	"lumiere-server/internal/safefs"
 )
 
 // bare is a file needing a picture: which item, which file, how long.
@@ -27,7 +31,15 @@ type bare struct {
 // folder it has since left is exactly the row a recency cap never reaches.
 // A stat is microseconds, so the whole table costs a fraction of a second
 // once per pass.
-func staleArtwork(db *sql.DB, limit int) ([]bare, error) {
+//
+// Not the pictures this server keeps itself: those are brought back from where
+// they came from (api.PictureKeeper). A frame in place of every poster is what
+// this made of a picture folder that had been emptied.
+func staleArtwork(db *sql.DB, imageDir string, limit int) ([]bare, error) {
+	kept, err := ownFolders(db, imageDir)
+	if err != nil {
+		return nil, err
+	}
 	// Only the Primary picture: it is the one a tile draws, and a missing
 	// backdrop beside a good poster is not a blank tile. Frames of our own
 	// count too. They were skipped on the reasoning that a missing frame
@@ -57,7 +69,7 @@ func staleArtwork(db *sql.DB, limit int) ([]bare, error) {
 			rows.Close()
 			return nil, err
 		}
-		if _, err := os.Stat(picture); err == nil {
+		if kept(picture) || !safefs.Gone(picture) {
 			continue
 		}
 		// A frame needs its video to be retaken from; a video that is gone
@@ -76,7 +88,7 @@ func staleArtwork(db *sql.DB, limit int) ([]bare, error) {
 	}
 
 	for _, f := range found {
-		if err := clearMissingArtwork(db, f.id); err != nil {
+		if err := clearMissingArtwork(db, kept, f.id); err != nil {
 			return nil, err
 		}
 	}
@@ -86,7 +98,7 @@ func staleArtwork(db *sql.DB, limit int) ([]bare, error) {
 // clearMissingArtwork drops an item's image rows whose files are gone, and
 // only those: a backdrop that survived is worth keeping, and the detail page
 // still draws it.
-func clearMissingArtwork(db *sql.DB, itemID string) error {
+func clearMissingArtwork(db *sql.DB, kept func(string) bool, itemID string) error {
 	rows, err := db.Query(`SELECT kind, idx, path FROM image WHERE item_id = ?`, itemID)
 	if err != nil {
 		return err
@@ -103,7 +115,7 @@ func clearMissingArtwork(db *sql.DB, itemID string) error {
 			rows.Close()
 			return err
 		}
-		if _, err := os.Stat(path); err != nil {
+		if !kept(path) && safefs.Gone(path) {
 			gone = append(gone, k)
 		}
 	}
@@ -119,4 +131,21 @@ func clearMissingArtwork(db *sql.DB, itemID string) error {
 		}
 	}
 	return nil
+}
+
+// ownFolders tells the pictures this server keeps: in the folder of this run, or in
+// the one the library was last moved to, whose drive may not be attached.
+func ownFolders(db *sql.DB, imageDir string) (func(path string) bool, error) {
+	var root string
+	if err := db.QueryRow(`SELECT value FROM meta WHERE key = 'cache_root'`).Scan(&root); err != nil && err != sql.ErrNoRows {
+		return nil, err
+	}
+	return func(path string) bool {
+		for _, folder := range []string{imageDir, root} {
+			if folder != "" && strings.HasPrefix(path, filepath.Clean(folder)+"/") {
+				return true
+			}
+		}
+		return false
+	}, nil
 }

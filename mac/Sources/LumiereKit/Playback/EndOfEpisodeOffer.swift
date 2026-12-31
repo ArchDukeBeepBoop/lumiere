@@ -31,6 +31,15 @@ public enum EndOfEpisodeOffer {
         return stageEnabled && !keptWatching ? .stage(countsDown: counts) : .pill(countsDown: counts)
     }
 
+    /// Whether the end of this video is a moment for the offer at all.
+    ///
+    /// A home video has no credits to sit out, so by choice it has none, card or countdown. One
+    /// case is left: several have played by themselves, and the player has stopped to ask whether
+    /// anyone is there. With nothing on screen that would look like a player that had hung.
+    public static func isOffered(afterClip: Bool, clipsOffered: Bool, isAskingAtTheEnd: Bool) -> Bool {
+        !afterClip || clipsOffered || isAskingAtTheEnd
+    }
+
     /// Whether a skip offer with this label shows beside the next-episode offer.
     public static func showsSkip(label: String, nextOffered: Bool) -> Bool {
         !(nextOffered && label == "Skip Credits")

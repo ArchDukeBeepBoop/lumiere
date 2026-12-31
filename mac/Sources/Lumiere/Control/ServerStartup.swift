@@ -38,6 +38,13 @@ final class ServerStartup {
         if server.mode == .child { server.stop() }
     }
 
+    /// Someone in another room would only see their film end.
+    func mayStopServer(_ yes: String) -> Bool {
+        monitor.readNow()
+        guard let who = monitor.now?.whoWatches else { return true }
+        return MenuAsk.confirm("\(who). Stop anyway?", "What is playing from the server ends. Its place is kept.", yes)
+    }
+
     /// Set when the watchdog stopped trying, so a server it gave up on stays
     /// down until someone starts it from the menu.
     private var gaveUp = false
@@ -89,10 +96,12 @@ final class ServerStartup {
         var toldMissing = false
         while !Task.isCancelled {
             try? await Task.sleep(for: .seconds(5))
-            await server.sync()
+            var answered = await server.sync()
             switch server.state {
             case .running:
-                let action = dog.probed(answered: await server.isLive(), now: Date())
+                // Asked again before a silence counts: a busy Mac can miss one.
+                if !answered { answered = await server.isLive() }
+                let action = dog.probed(answered: answered, now: Date())
                 await act(action, why: "it stopped answering for 15 seconds")
             case .failed(let why) where server.mode == .child && !server.libraryMissing && !gaveUp:
                 // A stop nobody asked for: `.failed` is only ever set by the
@@ -113,9 +122,12 @@ final class ServerStartup {
                 gaveUp = false
                 toldMissing = false
             }
-            // Library numbers every 15 s; the menu also refreshes on opening.
+            if monitor.isShown { monitor.readNow() }
+            // Library numbers every 15 s, for an open menu only.
             beat += 1
-            if beat % 3 == 0 { await monitor.refresh() }
+            if beat % 3 == 0, monitor.isShown { await monitor.refresh() }
+            // Every minute, so a dropped connection is known by its time.
+            if beat % 12 == 0 { await monitor.disks.look() }
         }
     }
 }

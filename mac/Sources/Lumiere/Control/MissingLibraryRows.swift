@@ -11,9 +11,7 @@ struct MissingLibraryRows: View {
     @Bindable var server: ServerProcess
 
     var body: some View {
-        MenuSection(text: "Library missing")
-        MenuNote(text: "The server's database is gone, but this Mac had a library. "
-            + "Choose a copy under Backups to put it back.", tint: .red)
+        MenuNote(text: "This Mac had one before. Choose a copy under Backups to put it back.")
         MenuRow(symbol: "arrow.counterclockwise", title: "Start Fresh…",
                 subtitle: "An empty library, with nothing watched") { confirm() }
     }

@@ -2,11 +2,10 @@ package store
 
 import "strings"
 
-// PeopleScope limits a people list to the titles of some libraries. The app
-// sends the private room's libraries as Only while the room is open, and as
-// Exclude outside it, so a person credited only on private titles is never
-// offered outside the room and the room never offers anyone from the rest of
-// the library. The zero value is the whole library.
+// PeopleScope limits a people list to one room. The app sends the private room's
+// libraries as Only while the room is open, and as Exclude outside it, so a person
+// credited only on private titles is never offered outside the room and the room never
+// offers anyone from the rest of the library.
 type PeopleScope struct {
 	Only, Exclude []string
 }
@@ -25,25 +24,40 @@ func ParsePeopleScope(only, exclude string) PeopleScope {
 	return PeopleScope{Only: split(only), Exclude: split(exclude)}
 }
 
-// clause is SQL over a credit's item, aliased i, and its arguments. Episodes
-// and seasons carry their library like their show, so i.library_id is enough.
-func (sc PeopleScope) clause() (string, []any) {
-	var parts []string
-	var args []any
-	list := func(ids []string) string {
-		for _, id := range ids {
-			args = append(args, id)
-		}
-		return strings.TrimSuffix(strings.Repeat("?,", len(ids)), ",")
+// peopleClause is SQL over a credit's item, aliased i, and its arguments. The apps name
+// libraries and an item names its folder: compared as they came the two never met, and the
+// main room's search offered people credited only on private titles (2026-12-28). Outside
+// the room the server's own list of what is private counts too, whatever was asked.
+func (s *Store) peopleClause(sc PeopleScope) (string, []any, error) {
+	rooms, err := s.LibraryRooms()
+	if err != nil {
+		return "", nil, err
 	}
 	if len(sc.Only) > 0 {
-		parts = append(parts, "i.library_id IN ("+list(sc.Only)+")")
+		folders := rooms.foldersOf(sc.Only)
+		if len(folders) == 0 {
+			return "0", nil, nil
+		}
+		return "i.library_id IN (" + placeholders(len(folders)) + ")", folders, nil
 	}
-	if len(sc.Exclude) > 0 {
-		parts = append(parts, "COALESCE(i.library_id, '') NOT IN ("+list(sc.Exclude)+")")
+	where, args := rooms.Clause("i.library_id", false)
+	if hidden := rooms.foldersOf(sc.Exclude); len(hidden) > 0 {
+		where += " AND COALESCE(i.library_id, '') NOT IN (" + placeholders(len(hidden)) + ")"
+		args = append(args, hidden...)
 	}
-	if len(parts) == 0 {
-		return "1", nil
+	return where, args, nil
+}
+
+// foldersOf are these libraries' folders.
+func (r LibraryRooms) foldersOf(libraries []string) []any {
+	var out []any
+	for folder, view := range r.View {
+		for _, id := range libraries {
+			if id == view || id == folder {
+				out = append(out, folder)
+				break
+			}
+		}
 	}
-	return strings.Join(parts, " AND "), args
+	return out
 }

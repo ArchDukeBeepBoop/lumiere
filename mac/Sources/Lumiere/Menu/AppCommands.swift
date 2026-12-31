@@ -40,6 +40,12 @@ struct AppCommands: Commands {
 
         CommandGroup(replacing: .help) { HelpCommands() }
 
+        // Above Quit, which takes the menu icon as well.
+        CommandGroup(before: .appTermination) {
+            Button("Close Lumiere, Keep Server On") { Task { await ClientState.shared.close(app) } }
+                .keyboardShortcut("w", modifiers: [.command, .shift])
+        }
+
         // Apple Music's place and shortcut for it. See `MusicMiniPlayer`.
         CommandGroup(after: .windowArrangement) {
             Button("Switch to MiniPlayer") { MusicMiniPlayer.shared.toggle(app: app) }

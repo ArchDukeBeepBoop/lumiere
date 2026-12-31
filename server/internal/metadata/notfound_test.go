@@ -71,7 +71,7 @@ func TestASeasonTMDBDoesNotHaveIsNotAskedForAgain(t *testing.T) {
 // regression: files sharing an episode number were answered for one a pass.
 //
 // The batch held one item per number, so six files all read as "episode 4"
-// (Midori Kyoushi 4, whose title's digit was taken for the number) needed six
+// (Winter Orchard 4, whose title's digit was taken for the number) needed six
 // passes — a two-minute pass of full CPU every five minutes, for 914 such
 // files. Every file in the batch gets its answer in the one pass.
 func TestFilesSharingANumberAreAllAnsweredInOnePass(t *testing.T) {

@@ -38,6 +38,7 @@ enum ServerAgent {
         // A development copy leaves an installed server where it is. See `mayClaim`.
         let claims = ServerLaunchAgent.mayClaim(
             thisBinary: binary.path, existingBinary: ServerLaunchAgent.binary(in: existing),
+            loadedBinary: await job()?.program,
             exists: { FileManager.default.fileExists(atPath: $0) })
         if !claims {
             Diagnostics.log("[server] this copy is not installed; the installed server keeps serving")
@@ -120,7 +121,7 @@ enum ServerAgent {
     private static func launchctl(_ arguments: [String]) async -> (Int32, String) {
         await Task.detached(priority: .userInitiated) {
             let process = Process()
-            process.executableURL = URL(fileURLWithPath: "/bin/launchctl")
+            process.executableURL = URL(fileURLWithPath: "/bin/launchctl", isDirectory: false)
             process.arguments = arguments
             let pipe = Pipe()
             process.standardOutput = pipe

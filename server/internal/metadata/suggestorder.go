@@ -2,10 +2,13 @@ package metadata
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"sort"
 	"strings"
 	"time"
+
+	"lumiere-server/internal/store"
 )
 
 // Suggesting an episode order for every show that needs one.
@@ -35,7 +38,7 @@ func (e *Enricher) SuggestOrders(ctx context.Context, limit int) int {
 		       COALESCE((SELECT c.value FROM item_value c WHERE c.item_id = s.id AND c.kind = 'suggestion:checked' LIMIT 1), '')
 		FROM item s
 		JOIN item_value v ON v.item_id = s.id AND v.kind = 'provider:Tmdb'
-		WHERE s.type = 'Series'
+		WHERE s.type = 'Series' AND ` + store.LookupAllowed("s") + `
 		  AND NOT EXISTS (SELECT 1 FROM item_value g WHERE g.item_id = s.id
 		                  AND g.kind IN ('` + episodeGroupKind + `', '` + suggestedGroupKind + `'))
 		  AND (SELECT count(*) FROM item ep WHERE ep.series_id = s.id AND ep.type = 'Episode'
@@ -53,48 +56,72 @@ func (e *Enricher) SuggestOrders(ctx context.Context, limit int) int {
 		}
 	}
 	rows.Close()
+	if rows.Err() != nil {
+		return 0
+	}
 	var shows []show
-	shapes := map[string]string{}
+	sizes, shapes := map[string]map[int]int{}, map[string]string{}
 	for _, s := range candidates {
 		if len(shows) >= limit {
 			break
 		}
-		shape := SeasonShape(e.LocalSeasonSizes(s.id))
+		seasons, err := e.LocalSeasonSizes(s.id)
+		if err != nil {
+			return 0
+		}
+		shape := SeasonShape(seasons)
 		if _, last, _ := strings.Cut(s.checked, "\t"); s.checked != "" && last == shape {
 			continue // asked about with these seasons already
 		}
-		shapes[s.id] = shape
+		sizes[s.id], shapes[s.id] = seasons, shape
 		shows = append(shows, s)
 	}
 
 	suggested := 0
 	for _, s := range shows {
-		// Checked either way, with the seasons it was checked with, so a show
-		// with no fitting order is not asked about again until they change.
-		e.Store.DB.Exec(`DELETE FROM item_value WHERE item_id = ? AND kind = 'suggestion:checked'`, s.id)
-		e.Store.DB.Exec(`INSERT INTO item_value (item_id, kind, value) VALUES (?, 'suggestion:checked', ?)
-			ON CONFLICT DO NOTHING`, s.id, time.Now().UTC().Format(time.RFC3339)+"\t"+shapes[s.id])
-		groups, err := e.TMDB.EpisodeGroups(ctx, s.tmdb)
-		if err != nil || len(groups) == 0 {
-			continue
-		}
-		local := e.LocalSeasonSizes(s.id)
-		for i, g := range groups {
-			if i >= 6 {
-				break
-			}
-			sizes, err := e.TMDB.PartSizes(ctx, g.ID)
-			if err != nil || Fit(local, sizes) < 1 {
-				continue
-			}
-			e.Store.DB.Exec(`INSERT INTO item_value (item_id, kind, value) VALUES (?, ?, ?)
-				ON CONFLICT DO NOTHING`, s.id, suggestedGroupKind, fmt.Sprintf("%s\t%s", g.ID, g.Name))
-			suggested++
+		order, err := e.orderFitting(ctx, s.tmdb, sizes[s.id])
+		if err != nil {
+			// No answer: asked again next pass. Marked before asking, a show checked
+			// while the network was down was never asked about again.
 			break
 		}
+		if order != "" {
+			if e.Store.SetItemValue(s.id, suggestedGroupKind, order) != nil {
+				break
+			}
+			suggested++
+		}
+		// Checked, with the seasons it was checked with, so a show with no fitting
+		// order is not asked about again until they change.
+		e.Store.SetItemValue(s.id, "suggestion:checked", time.Now().UTC().Format(time.RFC3339)+"\t"+shapes[s.id])
 		time.Sleep(250 * time.Millisecond)
 	}
 	return suggested
+}
+
+// orderFitting is the first of a show's other orders that fits its folders, as it is
+// recorded, or "". An error means TMDB did not answer.
+func (e *Enricher) orderFitting(ctx context.Context, tmdb string, local map[int]int) (string, error) {
+	groups, err := e.TMDB.EpisodeGroups(ctx, tmdb)
+	if err != nil && !errors.Is(err, ErrNotFound) {
+		return "", err
+	}
+	for i, g := range groups {
+		if i >= 6 {
+			break
+		}
+		sizes, err := e.TMDB.PartSizes(ctx, g.ID)
+		if errors.Is(err, ErrNotFound) {
+			continue
+		}
+		if err != nil {
+			return "", err
+		}
+		if Fit(local, sizes) >= 1 {
+			return fmt.Sprintf("%s\t%s", g.ID, g.Name), nil
+		}
+	}
+	return "", nil
 }
 
 // SeasonShape is a show's episodes per season as one comparable string,

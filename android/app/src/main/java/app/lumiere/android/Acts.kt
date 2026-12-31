@@ -7,7 +7,6 @@ import app.lumiere.android.api.setFavorite
 import app.lumiere.android.api.tryTo
 import app.lumiere.android.cache.childrenOrSaved
 import app.lumiere.android.cache.episodesOrSaved
-import app.lumiere.android.downloads.download
 import app.lumiere.android.music.listen
 import app.lumiere.android.player.nextOf
 import app.lumiere.android.ui.Notice
@@ -78,6 +77,13 @@ private suspend fun AppState.partsOf(item: Item): List<Item> = when {
     else -> listOf(item)
 }
 
+/** Takes [items] off the history: that they were watched and where they were left. Nothing brings the dates back, so it is asked about first. */
+suspend fun AppState.forgetWatching(items: List<Item>) {
+    items.forEach { ledger.setPlayed(server, it.id, false) }
+    marked(items, false)
+    Notice.show("Removed from your history")
+}
+
 fun AppState.notInterested(item: Item) {
     fun hide(on: Boolean) {
         settings.notInterested = settings.notInterested - item.id + (if (on) listOf(item.id) else emptyList())
@@ -91,10 +97,6 @@ suspend fun AppState.star(item: Item, starred: Boolean) {
     server?.setFavorite(item.id, starred) ?: return
     changes++
     Notice.show(if (starred) "Added to Favourites" else "Removed from Favourites")
-}
-
-suspend fun AppState.save(item: Item) {
-    if (download(item.id)) Notice.show("Downloading") else Notice.failed("There's no room for it. Settings lets downloads use ${settings.downloadCapGb} GB.")
 }
 
 /** Play on a show: its next episode. */

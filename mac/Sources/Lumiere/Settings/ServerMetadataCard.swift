@@ -33,6 +33,12 @@ struct ServerMetadataCard: View {
 
             if let status {
                 readout(status)
+                if let pictures = status.picturesLine {
+                    Text(pictures)
+                        .font(Theme.Font.caption)
+                        .foregroundStyle(Theme.Palette.textMuted)
+                        .monospacedDigit()
+                }
             } else {
                 Text("Asking the server…")
                     .font(Theme.Font.caption)

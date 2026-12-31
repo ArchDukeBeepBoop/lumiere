@@ -43,18 +43,22 @@ type collectionSuggestion struct {
 	Missing   []missingFilm
 }
 
-// Suggestions is GET /Lumiere/Collections/Suggestions.
+// Suggestions is GET /Lumiere/Collections/Suggestions[?Room=private].
 func (h CollectionSuggestHandler) Suggestions(w http.ResponseWriter, r *http.Request) {
-	groups, err := h.Store.TmdbGroups()
+	groups, err := h.groupsIn(inRoom(r))
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, errorBody{"could not read the library"})
 		return
 	}
 	series := h.lookUp(r.Context(), groups, false)
-	held := h.Store.TmdbIDsHeld()
+	held, err := h.Store.TmdbIDsHeld()
+	if unread(w, h.Log, err) {
+		return
+	}
 	out := []collectionSuggestion{}
 	for _, g := range groups {
-		s := collectionSuggestion{TmdbId: g.TmdbID, CollectionId: g.CollectionID, HeldCount: len(g.Members)}
+		s := collectionSuggestion{TmdbId: g.TmdbID, CollectionId: g.CollectionID, HeldCount: len(g.Members),
+			AddIds: []string{}, Missing: []missingFilm{}}
 		info, known := series[g.TmdbID]
 		s.Name = info.Name
 		if s.Name == "" {
@@ -83,6 +87,38 @@ func (h CollectionSuggestHandler) Suggestions(w http.ResponseWriter, r *http.Req
 	writeJSON(w, http.StatusOK, out)
 }
 
+// groupsIn is one room's film series: a suggestion is named after its films.
+func (h CollectionSuggestHandler) groupsIn(private bool) ([]store.TmdbGroup, error) {
+	rooms, err := h.Store.LibraryRooms()
+	if err != nil {
+		return nil, err
+	}
+	all, err := h.Store.TmdbGroups()
+	if err != nil {
+		return nil, err
+	}
+	var out []store.TmdbGroup
+	for _, g := range all {
+		var members []string
+		for _, m := range g.Members {
+			if rooms.In(h.Store.ItemLibrary(m), private) {
+				members = append(members, m)
+			}
+		}
+		if len(members) == 0 {
+			continue
+		}
+		if len(members) < len(g.Members) {
+			g.Members, g.FirstName = members, h.Store.ItemName(members[0])
+		}
+		if err := h.Store.InCollection(&g, private, rooms); err != nil {
+			return nil, err
+		}
+		out = append(out, g)
+	}
+	return out, nil
+}
+
 // lookUp names each series and lists its films, from the cache where it can
 // and the movie database where it must, four at a time and within a budget:
 // what does not come back in time is labelled from its first film and tried
@@ -93,6 +129,11 @@ func (h CollectionSuggestHandler) Suggestions(w http.ResponseWriter, r *http.Req
 // cache emptier than it found it.
 func (h CollectionSuggestHandler) lookUp(ctx context.Context, groups []store.TmdbGroup, refresh bool) map[string]metadata.TMDBCollection {
 	out := map[string]metadata.TMDBCollection{}
+	// Only the series of a library that is looked up at all; the rest from the cache.
+	allowed, err := h.Store.SeriesToLookUp()
+	if err != nil {
+		h.Log.Warn("collections: what may be looked up could not be read", "error", err)
+	}
 	var need []string
 	seen := map[string]bool{}
 	for _, g := range groups {
@@ -109,7 +150,9 @@ func (h CollectionSuggestHandler) lookUp(ctx context.Context, groups []store.Tmd
 				}
 			}
 		}
-		need = append(need, g.TmdbID)
+		if allowed[g.TmdbID] {
+			need = append(need, g.TmdbID)
+		}
 	}
 	token := metadata.ReadToken(h.DataDir)
 	if token == "" || len(need) == 0 {

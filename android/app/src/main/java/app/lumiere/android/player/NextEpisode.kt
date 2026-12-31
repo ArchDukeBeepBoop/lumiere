@@ -4,7 +4,10 @@ import app.lumiere.android.AppState
 import app.lumiere.android.api.Item
 import app.lumiere.android.api.ServerError
 import app.lumiere.android.api.tryTo
-import app.lumiere.android.downloads.download
+import app.lumiere.android.downloads.KeptShows
+import app.lumiere.android.downloads.Saving
+import app.lumiere.android.downloads.save
+import app.lumiere.android.downloads.saver
 import java.io.IOException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -45,10 +48,11 @@ internal suspend fun AppState.nextOf(show: Item): Item? {
     return startOf(server.episodes(userId, series, if (show.isSeries) null else show.id))
 }
 
-/** The first of [episodes] not yet watched, or the first of all. Specials are listed first, but nobody starts a show with one. */
+/** The one of [episodes] left partway through last, or else the first not yet watched, or the first of all. Specials are listed first, but nobody starts a show with one. */
 internal fun startOf(episodes: List<Item>): Item? {
     val proper = episodes.filter { it.parentIndexNumber != 0 }.ifEmpty { episodes }
-    return proper.firstOrNull { !it.played } ?: episodes.firstOrNull { !it.played } ?: proper.firstOrNull()
+    val left = episodes.filter { it.positionTicks > 0 && !it.played }.maxByOrNull { it.lastPlayed.orEmpty() }
+    return left ?: proper.firstOrNull { !it.played } ?: episodes.firstOrNull { !it.played } ?: proper.firstOrNull()
 }
 
 /** The title to play for [id]: itself, or the next episode of the show or season it is. */
@@ -71,15 +75,18 @@ private suspend fun AppState.itemToPlay(id: String): Item = try {
  */
 internal suspend fun AppState.keepNextReady(item: Item) {
     val series = item.seriesId ?: return
-    if (!settings.keepNextReady || !item.isEpisode || isPrivate(item.libraryId)) return
+    val kept = KeptShows.of(app).shows.map { it.id }.toSet()
+    if (!settings.keepNextReady || !item.isEpisode || isPrivate(item.libraryId) || series in kept) return
     delay(60_000)
     val mac = server ?: return
     val user = session?.userId ?: return
+    val saver = saver ?: return
     val next = (tryTo { mac.episodes(user, series, null) }.getOrNull() ?: return).following(item, count = 2)
-    for (old in downloads.all.filter { it.kept && it.id != item.id && next.none { n -> n.id == it.id } })
+    // Those of a kept show are seen to as this one ends.
+    for (old in downloads.all.filter { it.kept && it.id != item.id && it.item.seriesId !in kept && next.none { n -> n.id == it.id } })
         if (tryTo { mac.item(user, old.id) }.getOrNull()?.let(old::watchedSince) == true) downloads.remove(old.id)
     for (e in next) {
         // No room, or no answer: the one after it would fare no better.
-        if (downloads.find(e.id) == null && !tryTo { download(e.id, kept = true) }.getOrDefault(false)) return
+        if (downloads.find(e.id) == null && tryTo { saver.save(e.id, kept = true) }.getOrNull() !is Saving.Started) return
     }
 }

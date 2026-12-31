@@ -62,7 +62,7 @@ struct LibraryLanguageDefaults: View {
             icon: "captions.bubble",
             subtitle: "Per library, when a series has no choice of its own"
         ) {
-            AnimeLanguageToggle()
+            StoredSettingRow(Preference.animeDefaultsToJapanese.name)
             if isLoading {
                 ProgressView().controlSize(.small)
             } else if libraries.isEmpty {
@@ -202,16 +202,5 @@ struct LibraryLanguageDefaults: View {
 
         preferences[key] = updated
         Task { try? await repository.saveTrackPreference(updated) }
-    }
-}
-
-/// Whether anime starts in Japanese with English subtitles when nothing is set.
-struct AnimeLanguageToggle: View {
-    @AppStorage(Preference.animeDefaultsToJapanese.name) private var on
-        = Preference.animeDefaultsToJapanese.defaultValue
-
-    var body: some View {
-        Toggle("Anime in Japanese with English subtitles", isOn: $on)
-        SettingsNote("For anime libraries, when neither the show nor the library has a choice. Dialogue subtitles come before signs and songs.")
     }
 }

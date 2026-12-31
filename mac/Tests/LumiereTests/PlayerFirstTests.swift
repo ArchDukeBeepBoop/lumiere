@@ -77,7 +77,7 @@ func registerMetalVideoTests(_ t: TestRunner) {
             let close = source("Sources/LumierePlayer/MPVEngine+Transport.swift")
             t.expect(close.contains("closing.keep(view)"), "mpv draws into the view until shutdown; freeing it first crashes")
             t.expect(source("Sources/LumierePlayer/MPVEngine+Events.swift").contains("closing.releaseView()"))
-            t.expect(!source("Sources/Lumiere/Settings/SettingsView+Playback.swift").contains("MetalVideoToggle()"),
+            t.expect(SettingsBook.setting("metalVideo") == nil && SettingsBook.notHere["metalVideo"] != nil,
                      "regression: a switch that can only show the film twice is not offered")
         }
     }
@@ -162,7 +162,7 @@ func registerOffMainVideoTests(_ t: TestRunner) {
             t.expect(!layer.contains("@unchecked Sendable"), "CLAUDE.md: no papering over")
             let close = source("Sources/LumierePlayer/MPVEngine+Transport.swift")
             t.expect(close.contains("closing.hand(view.surface?.closingRenderer)") && close.contains("view.surface?.destroyRenderContext()"))
-            t.expect(source("Sources/Lumiere/Settings/SettingsView+Playback.swift").contains("OffMainVideoToggle()"),
+            t.expect(SettingsBook.pane(of: Preference.videoOffMain.name) == .playback,
                      "the main-thread path stays a choice in Settings")
         }
     }

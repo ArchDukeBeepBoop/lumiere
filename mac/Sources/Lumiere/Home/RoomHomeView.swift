@@ -3,7 +3,7 @@ import LumiereKit
 
 /// The private room's own Home. See `RoomLook`.
 ///
-/// Built for quick visits: a quiet
+/// Built for short, regular visits rather than for selling the media: a quiet
 /// header with a random pick and the way out, studios and genres as ways in,
 /// then a dense wall of what was added last. No hero, no backdrop, and no
 /// Continue Watching on display — what you were in the middle of is exactly
@@ -55,6 +55,7 @@ struct RoomHomeView: View {
             .padding(.horizontal, Theme.Space.shelfInset)
             .padding(.vertical, Theme.Space.xxl)
         }
+        .keepsPlace(placeKey, order: placeKey)
         .task(id: "\(app.homeReloadToken)-\(reloadToken)") { await load() }
         .onChange(of: filter) { limit = Self.page; Task { await load() } }
         .onReceive(NotificationCenter.default.publisher(for: .playlistsChanged)) { _ in
@@ -107,6 +108,8 @@ struct RoomHomeView: View {
     }
 
     /// Recent, Continue Watching, then each of the room's libraries.
+    private var placeKey: String { "home:\(filter)" }
+
     private var filterBar: some View {
         let libraries = app.visibleLibraries.map { (id: $0.id, name: $0.name) }
         return Picker("Show", selection: $filter) {
@@ -208,11 +211,14 @@ struct RoomHomeView: View {
         guard RoomScope.matches(inRoom: true, databaseRoom: await repository.roomLibraryIds) else { return }
         isLoading = true
         defer { isLoading = false }
+        // As long as it was, or there is nothing down there to go back to.
+        if entries.isEmpty { limit = max(limit, PagePlace.memory.count(PagePlace.key(placeKey, inRoom: true))) }
         let fetched = try? await fetch()
         guard mine == loadNumber else { return }
         if let fetched {
             entries = fetched
             exhausted = fetched.count < limit
+            PagePlace.memory.remember(count: limit, for: PagePlace.key(placeKey, inRoom: true))
         } else {
             app.report("Couldn't read the private libraries. Showing what was there before.")
         }

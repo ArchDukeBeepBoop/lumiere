@@ -30,6 +30,7 @@ struct MusicHomePage: View {
             }
             .padding(.vertical, Theme.Space.xl)
         }
+        .keepsPlace("music:home")
         .overlay { if isLoading, shelves.isEmpty { ProgressView() } }
         .task(id: "\(context.libraryId)#\(context.version)") { await load() }
         // A song counted while the page is open belongs on it.

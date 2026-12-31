@@ -138,8 +138,8 @@ public extension JellyfinClient {
         room ? [URLQueryItem(name: "Room", value: "private")] : []
     }
 
-    func smartChoices() async throws -> SmartChoices {
-        try await send(SmartChoices.self, path: "Lumiere/SmartCollections/Choices")
+    func smartChoices(room: Bool = false) async throws -> SmartChoices {
+        try await send(SmartChoices.self, path: "Lumiere/SmartCollections/Choices", query: Self.roomQuery(room))
     }
 
     func previewSmart(_ rules: SmartRules) async throws -> SmartPreview {

@@ -24,8 +24,8 @@ import app.lumiere.android.Prefs
 import app.lumiere.android.api.Item
 import app.lumiere.android.api.Server
 import app.lumiere.android.api.TICKS_PER_SECOND
-import app.lumiere.android.api.tryTo
 import app.lumiere.android.appScope
+import app.lumiere.android.player.Playback
 import app.lumiere.android.player.offersPlay
 import app.lumiere.android.ui.Notice
 import app.lumiere.android.widget.NowPlayingWidget
@@ -132,6 +132,14 @@ object Music {
         player?.addMediaItem(queue.at + 1, mediaItem(song))
     }
 
+    /** Songs that go with those in the queue, after the last of them. */
+    fun append(songs: List<Item>) {
+        val before = queue
+        if (isPrivate) roomSongs = roomSongs + songs.map { it.id }
+        queue = before.append(songs)
+        player?.addMediaItems(queue.songs.drop(before.songs.size).map(::mediaItem))
+    }
+
     /** The private room shut: its song stops, and those still to come leave the queue. */
     fun leaveRoom() {
         if (roomSongs.isEmpty()) return
@@ -163,7 +171,7 @@ object Music {
     /** Music off: the queue empties, and nothing of it is left on screen. */
     fun stop() {
         val p = player ?: return
-        over(heard = false)
+        over()
         queue = SongQueue()
         roomSongs = emptySet()
         p.stop()
@@ -215,13 +223,14 @@ object Music {
         /** Told of the song that is left before anything else is, with how far it had got. */
         override fun onPositionDiscontinuity(old: Player.PositionInfo, new: Player.PositionInfo, reason: Int) {
             val ended = reason == Player.DISCONTINUITY_REASON_AUTO_TRANSITION
-            if (ended || old.windowUid != new.windowUid) over(heard = ended)
+            if (ended || old.windowUid != new.windowUid) over()
             tick()
         }
 
         override fun onMediaItemTransition(item: MediaItem?, reason: Int) {
             val p = player ?: return
             queue = queue.at(p.currentMediaItemIndex)
+            Listening.changed(Prefs.of(app))
             tick()
             if (p.isPlaying) began()
             NowPlayingWidget.update(app)
@@ -229,7 +238,7 @@ object Music {
 
         override fun onPlaybackStateChanged(state: Int) {
             if (state != Player.STATE_ENDED) return
-            over(heard = true)
+            over()
             // The queue is over: back at its first song, waiting, so that Play has something to play.
             player?.run { pause(); seekTo(0, 0) }
         }
@@ -238,7 +247,7 @@ object Music {
             current?.onPhone == true -> "This song can't be played."
             error.errorCode == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED ||
                 error.errorCode == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT -> "Couldn't reach the Mac."
-            error.errorCode == PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS -> "The Mac couldn't find this song's file."
+            error.errorCode == PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS -> Playback.explain(error)
             else -> "This song can't be played here."
         })
     }
@@ -246,7 +255,7 @@ object Music {
     private var ticker: Job? = null
     private fun follow(playing: Boolean) {
         ticker?.cancel()
-        ticker = if (playing) main.launch { while (true) { tick(); delay(if (Device.lowMemory) 500 else 250) } } else null
+        ticker = if (playing) main.launch { while (true) { tick(); Listening.tick(Prefs.of(app)); delay(if (Device.lowMemory) 500 else 250) } } else null
         tick()
     }
 
@@ -277,19 +286,11 @@ object Music {
         appScope.launch { s.report(path, h.song.id, ticks, h.id, paused) }
     }
 
-    /**
-     * The song is left. [heard] to its end it counts as played, which is what ranks Top 10 Artists. The place reported is
-     * its start: songs are not resumed, and the server counts anything stopped near its end whatever Settings says.
-     */
-    private fun over(heard: Boolean) {
+    /** The song is left. The place told is its start: songs are not resumed, and the server counts anything stopped near its end whatever Settings says. */
+    private fun over() {
         val h = hearing ?: return
         val s = server ?: return
         hearing = null
-        val counts = heard && Prefs.of(app).countsMusicPlays
-        appScope.launch {
-            s.report("Sessions/Playing/Stopped", h.song.id, 0, h.id, false)
-            // Quiet when it fails: a count missed only nudges a ranking.
-            if (counts) tryTo { s.setPlayed(h.song.id, true) }
-        }
+        appScope.launch { s.report("Sessions/Playing/Stopped", h.song.id, 0, h.id, false) }
     }
 }

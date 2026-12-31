@@ -89,6 +89,13 @@ public enum JellyfinError: LocalizedError, Sendable {
     case decodingFailed(context: String, underlying: String)
     case notSignedIn
 
+    /// A request this app ended says nothing about the server. Taken for silence, it put
+    /// the app offline each time the Mac woke and the change feed was asked for again.
+    static func noAnswer(_ error: Error) -> Error {
+        if error is CancellationError || (error as? URLError)?.code == .cancelled { return CancellationError() }
+        return notReachable(underlying: error.localizedDescription)
+    }
+
     public var errorDescription: String? {
         switch self {
         case .invalidServerURL(let raw):
@@ -102,6 +109,7 @@ public enum JellyfinError: LocalizedError, Sendable {
         case .quickConnectNotApproved:
             return "The code wasn't approved in time."
         case .httpError(let status, let body):
+            if let said = Self.sentence(from: body) { return said }
             if let body, !body.isEmpty {
                 return "Server returned \(status): \(body.prefix(200))"
             }
@@ -111,5 +119,13 @@ public enum JellyfinError: LocalizedError, Sendable {
         case .notSignedIn:
             return "You're not signed in to a server."
         }
+    }
+
+    /// What Lumiere's server says in words, {"Message": "no such item"}, as a sentence.
+    static func sentence(from body: String?) -> String? {
+        struct Answer: Decodable { let Message: String }
+        guard let body, let said = try? JSONDecoder().decode(Answer.self, from: Data(body.utf8)).Message,
+              let first = said.first, let last = said.last else { return nil }
+        return first.uppercased() + said.dropFirst() + (".!?".contains(last) ? "" : ".")
     }
 }

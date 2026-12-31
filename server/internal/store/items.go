@@ -70,7 +70,7 @@ const itemColumns = `
     i.premiere_date, i.date_created, i.official_rating, i.community_rating,
     i.critic_rating, i.runtime_ticks, i.container, i.path, i.is_folder,
     i.extra_type, i.album, i.album_artist, i.artists,
-    i.collection_type, i.size, i.total_bitrate`
+    i.collection_type, i.size, i.total_bitrate, i.missing`
 
 // where turns a Query into a SQL fragment and its arguments.
 //

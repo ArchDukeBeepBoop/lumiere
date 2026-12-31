@@ -14,7 +14,7 @@ struct SubtitleFontsCard: View {
     @State private var files: [URL] = []
     @State private var message: String?
 
-    /// The three the presets name. Listed even before anything is imported, so the
+    /// Those the styles name. Listed even before anything is imported, so the
     /// picker is never a control with one option in it.
     private var bundledFamilies: [String] {
         SubtitleStyle.all.map(\.fontFamily)
@@ -53,8 +53,8 @@ struct SubtitleFontsCard: View {
         SettingsNote("Replaces the style's font and nothing else. Styled ASS subtitles keep their own.")
 
         if files.isEmpty {
-            SettingsNote("No fonts added yet. Lumiere ships three, and any TrueType "
-                       + "or OpenType file you add here joins them.")
+            SettingsNote("No fonts added yet. Any TrueType or OpenType file you add here "
+                       + "joins the ones Lumiere brings.")
         } else {
             ForEach(files, id: \.self) { file in
                 fontRow(file)

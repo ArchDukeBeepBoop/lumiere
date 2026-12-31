@@ -213,5 +213,12 @@ extension MPVEngine {
 
         self.handle = nil
         eventPump = nil
+        forgetLinkedPlaylist()
+    }
+
+    /// The list of a release's other files is this film's only, and names them.
+    func forgetLinkedPlaylist() {
+        if let linkedPlaylist { try? FileManager.default.removeItem(at: linkedPlaylist) }
+        linkedPlaylist = nil
     }
 }

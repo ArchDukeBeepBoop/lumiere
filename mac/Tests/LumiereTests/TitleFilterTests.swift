@@ -65,6 +65,25 @@ func registerTitleFilterTests(_ t: TestRunner) async {
                 t.expectEqual(rail.map(\.id), wanted)
             }
         }
+        await t.test("what is not all there is found, by the show for an episode") {
+            let (repository, database) = try await library()
+            t.expectEqual(try await ids(repository, filter { $0.incompleteOnly = true }), [])
+            try insert(database, id: "s", name: "S", year: 2020)
+            try insert(database, id: "whole", name: "W", year: 2020)
+            try insert(database, id: "e", name: "E", year: 2020)
+            try await database.writer.write { db in
+                try db.execute(sql: """
+                    UPDATE item SET missing = 'cut' WHERE id IN ('d', 'e');
+                    UPDATE item SET missing = '' WHERE id = 'c';
+                    UPDATE item SET type = 'Series' WHERE id IN ('s', 'whole');
+                    UPDATE item SET type = 'Episode', seriesId = 's', libraryId = NULL WHERE id = 'e';
+                    """)
+            }
+            let broken = filter { $0.incompleteOnly = true }
+            t.expectEqual(try await ids(repository, broken), ["d", "s"])
+            t.expectEqual(broken.count, 1)
+            t.expect(!broken.isEmpty)
+        }
         await t.test("two genres mean both, two years mean either") {
             let (repository, _) = try await library()
             t.expectEqual(try await ids(repository, filter { $0[.genre] = ["Comedy", "Romance"] }), ["a"])
@@ -108,7 +127,7 @@ func registerTitleFilterTests(_ t: TestRunner) async {
             t.expectEqual(TitleFilter.label("airing", in: .status), "Airing now")
         }
         t.test("a library opens in the order it was left") {
-            let defaults = UserDefaults(suiteName: "sort-memory-\(UUID().uuidString)")!
+            let defaults = scratchDefaults()
             t.expectEqual(LibrarySortMemory.read("x", from: defaults).sort, .title)
             LibrarySortMemory.write("x", sort: .trending, descending: false, to: defaults)
             t.expectEqual(LibrarySortMemory.read("x", from: defaults).sort, .trending)

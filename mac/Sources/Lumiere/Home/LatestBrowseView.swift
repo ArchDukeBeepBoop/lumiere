@@ -85,6 +85,7 @@ struct LatestBrowseView: View {
             .padding(.vertical, Theme.Space.xl)
         }
         .polishedScrolling()
+        .keepsPlace("latest:\(library ?? "all")")
         .discreetNavigationTitle(title)
         .entryActions(entryActions, in: actionContext)
         .task { if entries.isEmpty { await load() } }
@@ -147,10 +148,9 @@ struct LatestBrowseView: View {
 
     /// Re-reads one row in place after a menu command writes to the server.
     private func refreshRow(id: String) async {
-        guard let index = entries.firstIndex(where: { $0.id == id }),
-              let fresh = (try? await repository.entriesById([id]))?.first
-        else { return }
-        entries[index] = fresh
+        guard entries.contains(where: { $0.id == id }),
+              let fresh = (try? await repository.entriesById([id]))?.first else { return }
+        InPlace.swap(fresh, in: &entries)
     }
 
     private var empty: some View {
@@ -173,7 +173,7 @@ struct LatestBrowseView: View {
         )
         guard mine == loadNumber else { return }
         isLoading = false
-        // The loader gives nothing for a failed read too, so nothing replaces nothing only.
-        if !fresh.isEmpty { entries = fresh }
+        // Nil is a read that failed: what is shown stays.
+        if let fresh { entries = fresh }
     }
 }

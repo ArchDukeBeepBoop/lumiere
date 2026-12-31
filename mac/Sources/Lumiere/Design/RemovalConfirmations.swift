@@ -54,7 +54,7 @@ private struct RemovalCenterDialog: ViewModifier {
             if current?.permanent == true {
                 Text("The files go to the Trash and the title leaves your library, with its watch history.")
             } else {
-                Text("The files stay where they are. Restore it any time from Settings › Library › Removed Items.")
+                Text("The files stay where they are. Restore it any time from Settings › Upkeep › Removed Items.")
             }
         }
     }
@@ -103,7 +103,7 @@ extension View {
                    + "leaves the library. Its watch history is discarded.")
             } else {
                 Text("The file stays where it is. Put it back any time from "
-                   + "Settings › Library › Removed Items.")
+                   + "Settings › Upkeep › Removed Items.")
             }
         }
     }

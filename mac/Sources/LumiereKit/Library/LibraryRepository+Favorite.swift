@@ -9,11 +9,13 @@ extension LibraryRepository {
         let previous = try? await entry(id: itemId)
         await applyLocalFavorite(itemId: itemId, favorite: favorite)
 
+        let asked = Date()
         do {
             try await client.markFavorite(itemId: itemId, favorite: favorite)
+            await settleWrite(itemId: itemId, kind: .favorite, by: asked)
             return true
         } catch {
-            if ConnectionState.isUnreachable(error) {
+            if ConnectionState.mayNotHaveArrived(error) {
                 await enqueueWrite(itemId: itemId, kind: .favorite, value: favorite)
                 return true
             }

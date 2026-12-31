@@ -1,196 +1,90 @@
 import AppKit
 import ControlCore
+import LumiereKit
 import SwiftUI
 
-/// The menu behind the icon, laid out as macOS lays out its own menu bar extras.
+/// The menu behind the icon: whether the server is on, what to watch, how things are in a line
+/// each, and the way out.
 ///
-/// A header that states the one fact you clicked to learn. Two Control Center
-/// tiles for the two things you came to switch. A module card for the library.
-/// Grouped rows with circled icons. And at the foot, plain commands with their
-/// key equivalents — Restart, Show Log, Settings…, Quit — exactly where the
-/// Wi-Fi and Bluetooth menus put theirs, so nothing here has to be learned.
+/// Nothing unfolds, and nothing is said or offered twice. What is changed once and left alone
+/// is in Lumiere's Settings › Server, the only Settings there is. Guard: `testOneMenu`.
 struct MenuView: View {
+    let app: AppModel
     @Bindable var server: ServerProcess
     @Bindable var backups: BackupRestorer
     @Bindable var monitor: LibraryMonitor
 
     @Environment(\.openWindow) private var openWindow
-    /// Whether Lumiere has a Dock icon. Off, it lives in the menu bar alone
-    /// and keeps running with every window closed. See `DockPresence`.
-    @AppStorage(DockPresence.key) private var showInDock = true
-    @State private var copied: String?
+
+    @AppStorage(Preference.menuShowsContinue.name) private var showsContinue = true
+    @AppStorage(Preference.menuShowsWork.name) private var showsWork = true
+    @AppStorage(Preference.menuShowsDisk.name) private var showsDisk = true
+    @AppStorage(Preference.menuShowsSharing.name) private var showsSharing = true
+    @AppStorage(Preference.menuShowsBackups.name) private var showsBackups = true
+
+    private var client: ClientState { .shared }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            header
-            tiles.padding(.horizontal, ControlMenu.gutter).padding(.top, 10)
-            ServerLibraryCard(stats: monitor.stats)
-                .padding(.horizontal, ControlMenu.gutter).padding(.top, 8)
-            if server.libraryMissing {
-                MissingLibraryRows(server: server)
+            MenuHeader(server: server, monitor: monitor)
+            MenuTroubleRows(server: server)
+            MenuRule()
+            MenuCommand(title: "Open Lumiere", key: "o") { client.show() }
+            // Nothing plays from a server that is off. The room is open: no title of either room
+            // is on the menu bar.
+            if showsContinue, isServing, !monitor.shelf.isEmpty, !app.isShowingPrivateLibraries {
+                MenuShelfRows(titles: monitor.shelf)
             }
-            MenuSection(text: "Sharing")
-            sharing
-            MenuSection(text: "Backups")
-            BackupRows(backups: backups, server: server)
+            if hasStatus {
+                MenuRule()
+                status
+            }
             MenuRule()
             commands
         }
         .padding(.vertical, 8)
         .frame(width: ControlMenu.width)
-        .task { await monitor.refresh() }
+        .background(MenuOpenings { monitor.menu(isOpen: $0) })
+        .onChange(of: monitor.isShown, initial: true) { if monitor.isShown { backups.refresh() } }
     }
 
-    // MARK: - Header
+    // MARK: - How things are
 
-    private var header: some View {
-        HStack(spacing: 10) {
-            Image(nsImage: ServerIcon.image(lit: serving, size: 34))
-                .id(serving)
-                .transition(.opacity)
-            VStack(alignment: .leading, spacing: 1) {
-                Text("Lumiere Server").font(ControlMenu.title)
-                status
-            }
-            Spacer(minLength: 0)
-        }
-        .padding(.horizontal, ControlMenu.gutter + 2)
-        .padding(.top, 4)
-        .animation(ControlMenu.serving, value: serving)
+    private var isServing: Bool { server.state == .running }
+    private var shownDisks: [MediaDisk] { monitor.disks.disks.filter { showsDisk || $0.state == .missing } }
+    private var showsBackupRow: Bool { showsBackups || backupsAreLate || server.libraryMissing }
+    private var backupsAreLate: Bool { backups.health.warning || monitor.stats?.backupCheckFailed == true }
+    private var hasStatus: Bool {
+        (showsWork && isServing && monitor.now != nil) || !shownDisks.isEmpty || (showsSharing && isServing) || showsBackupRow
     }
-
-    private var serving: Bool { server.state == .running }
 
     @ViewBuilder private var status: some View {
-        Group {
-            switch server.state {
-            case .running where monitor.stats?.isPlaying == true:
-                HStack(spacing: 4) {
-                    // Animated only while the menu is open — the menu bar itself
-                    // never moves, which is a courtesy the system extends too.
-                    Image(systemName: "waveform").symbolEffect(.variableColor.iterative)
-                    Text("Playing · background work paused")
-                }
-                .foregroundStyle(ControlMenu.accent)
-            case .running:
-                TimelineView(.periodic(from: .now, by: 30)) { context in
-                    Text(uptime(at: context.date))
-                }
-            case .starting:
-                Text("Starting…")
-            case .stopped:
-                Text("Stopped")
-            case .failed where server.libraryMissing:
-                Text("Library missing").foregroundStyle(.red)
-            case .failed(let why):
-                Text(why).foregroundStyle(.red)
-            }
+        if showsWork, isServing, let now = monitor.now { MenuWorkRow(now: now, monitor: monitor) }
+        ForEach(shownDisks) { disk in
+            MenuRow(symbol: disk.state == .missing ? "externaldrive.badge.xmark" : "externaldrive.fill",
+                    title: disk.name, detail: disk.word, isWarning: disk.state == .missing) { settings(.page(.macServer)) }
         }
-        .font(ControlMenu.caption)
-        .foregroundStyle(.secondary)
-        .lineLimit(2)
-    }
-
-    private func uptime(at now: Date) -> String {
-        guard let since = server.startedAt else { return "Serving" }
-        let f = DateComponentsFormatter()
-        f.unitsStyle = .abbreviated
-        f.maximumUnitCount = 2
-        f.allowedUnits = [.day, .hour, .minute]
-        let span = max(60, now.timeIntervalSince(since))
-        return "Serving · up \(f.string(from: span) ?? "")"
-    }
-
-    // MARK: - Tiles
-
-    private var tiles: some View {
-        HStack(spacing: 8) {
-            Tile(symbol: "power", title: "Server", state: serverWord,
-                 active: serving, busy: server.state == .starting) {
-                if serving || server.state == .starting { server.stop() } else { server.start() }
-            }
-            // The player is this app now: the tile brings its window forward.
-            Tile(symbol: "play.rectangle.fill", title: "Lumiere", state: "Open Window", active: true) {
-                showMainWindow()
-            }
-        }
-    }
-
-    private var serverWord: String {
-        switch server.state {
-        case .running: "On"
-        case .starting: "Starting"
-        case .stopped: "Off"
-        case .failed: "Stopped"
-        }
-    }
-
-    // MARK: - Sharing
-
-    @ViewBuilder private var sharing: some View {
-        let local = "127.0.0.1:8098"
-        MenuRow(symbol: "desktopcomputer", title: "This Mac",
-                detail: copied == local ? "Copied" : local) { copy(local) }
-        if monitor.stats?.listensOnNetwork == true, let ip = monitor.lanAddress {
-            let lan = "\(ip):8098"
-            MenuRow(symbol: "wifi", title: "Home Network", subtitle: "TV and phone connect here",
-                    detail: copied == lan ? "Copied" : lan, active: serving) { copy(lan) }
-        } else {
-            MenuRow(symbol: "wifi.slash", title: "Home Network",
-                    subtitle: "Off. Turn it on in Lumiere’s Settings", isEnabled: false) {}
-        }
-    }
-
-    private func copy(_ address: String) {
-        NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString("http://" + address, forType: .string)
-        withAnimation { copied = address }
-        Task {
-            try? await Task.sleep(for: .seconds(1.6))
-            withAnimation { if copied == address { copied = nil } }
+        if showsSharing, isServing { MenuAddressRow(monitor: monitor) { settings(.page(.schedule)) } }
+        if showsBackupRow {
+            MenuRow(symbol: "clock.arrow.circlepath", title: "Backups",
+                    detail: monitor.stats?.backupCheckFailed == true ? "Check failed" : backups.health.brief,
+                    isWarning: backupsAreLate) { openWindow(id: BackupBrowser.windowID) }
         }
     }
 
     // MARK: - Commands
 
     @ViewBuilder private var commands: some View {
-        MenuCommand(title: "Restart Server", key: "r", isEnabled: server.state != .starting) {
-            Task { await server.restart() }
+        MenuCommand(title: "Settings…", key: ",") { settings(.pane(.server)) }
+        if client.isOpen {
+            MenuCommand(title: client.isClosing ? "Closing Lumiere…" : "Close Lumiere", note: "Keeps this menu", key: "w",
+                        isEnabled: !client.isClosing) { Task { await client.close(app) } }
         }
-        MenuCommand(title: "Show Server Log") { showLog() }
-        MenuCommand(title: "Show Library in Finder") {
-            NSWorkspace.shared.activateFileViewerSelecting([LibraryMonitor.database])
-        }
-        MenuRule()
-        MenuCommand(title: showInDock ? "Hide from Dock" : "Show in Dock") {
-            showInDock.toggle()
-            DockPresence.apply(showInDock: showInDock)
-        }
-        MenuCommand(title: "Server Settings…", key: ",") {
-            NSApp.activate(ignoringOtherApps: true)
-            openWindow(id: ServerSettingsView.windowID)
-        }
-        // The server keeps serving under launchd; only a child process — the
-        // fallback when macOS would not load the agent — stops with the app.
-        MenuCommand(title: "Quit Lumiere", key: "q") {
-            NSApplication.shared.terminate(nil)
-        }
+        // The server is launchd's and goes on without this icon; only a child process, the
+        // fallback when macOS would not load the agent, stops with the app.
+        MenuCommand(title: "Quit", note: !isServing ? nil : server.mode == .agent ? "Server stays on" : "Server stops too",
+                    key: "q") { NSApplication.shared.terminate(nil) }
     }
 
-    private func showMainWindow() {
-        NSApp.activate(ignoringOtherApps: true)
-        openWindow(id: "main")
-    }
-
-    /// In Console, which is where a Mac keeps logs and what it opens them in.
-    private func showLog() {
-        let log = LibraryMonitor.logFile
-        let console = URL(fileURLWithPath: "/System/Applications/Utilities/Console.app")
-        guard FileManager.default.fileExists(atPath: log.path) else {
-            NSWorkspace.shared.open(log.deletingLastPathComponent())
-            return
-        }
-        NSWorkspace.shared.open([log], withApplicationAt: console,
-                                configuration: NSWorkspace.OpenConfiguration())
-    }
+    private func settings(_ place: SettingsPlace) { client.openSettings(app, at: place) }
 }

@@ -27,18 +27,20 @@ import app.lumiere.android.BuildConfig
 import app.lumiere.android.Diagnostics
 import app.lumiere.android.PrefNames
 import app.lumiere.android.Prefs
+import app.lumiere.android.Screen
 import app.lumiere.android.Updater
 import app.lumiere.android.act
+import app.lumiere.android.api.Item
 import app.lumiere.android.api.ServerError
 import app.lumiere.android.api.changePassword
-import app.lumiere.android.api.ifThere
 import app.lumiere.android.api.inWords
 import app.lumiere.android.api.tryTo
+import app.lumiere.android.downloads.Downloads
+import app.lumiere.android.downloads.KeptShows
 import app.lumiere.android.ui.LButton
 import app.lumiere.android.ui.LField
 import app.lumiere.android.ui.Notice
 import app.lumiere.android.ui.SwitchRow
-import app.lumiere.android.ui.counted
 import app.lumiere.android.ui.sizeInWords
 import java.net.Inet4Address
 import java.net.NetworkInterface
@@ -60,24 +62,32 @@ internal fun AppState.sendDiagnostics() = act {
     if (Diagnostics.send(mac)) Notice.show("Sent to the Mac") else Notice.failed("Couldn't reach the Mac.")
 }
 
-/** Removes the downloads already watched. */
-internal fun AppState.freeSpace() = act {
-    val mac = server ?: return@act
-    val user = session?.userId ?: return@act
-    val watched = downloads.all.toList().filter { ifThere { mac.item(user, it.id) }?.played == true }
-    watched.forEach { downloads.remove(it.id) }
-    Notice.show(if (watched.isEmpty()) "No downloads have been watched" else "Removed ${counted(watched.size, "watched download")}")
-}
-
 @Composable
 internal fun spaceTaken(state: AppState): String {
     val count = state.downloads.all.size
     val said by produceState("", count) {
         value = withContext(Dispatchers.IO) {
-            "${sizeInWords(state.app.filesDir.usableSpace)} free. Downloads use ${sizeInWords(state.downloads.usedBytes())}. Removes those already watched."
+            "${sizeInWords(state.app.filesDir.usableSpace)} free. Downloads use ${sizeInWords(state.downloads.usedBytes())}."
         }
     }
     return said
+}
+
+/** The shows kept on this device that this room may name. */
+@Composable
+internal fun ShowsKept(state: AppState) = Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    val shows = KeptShows.of(state.app).shows.filter { !state.hides(it.library) }
+    if (shows.isEmpty()) Text("None yet.", style = MaterialTheme.typography.bodyMedium)
+    shows.forEach { show ->
+        val item = Item(id = show.id, name = show.name, type = "Series", libraryId = show.library)
+        Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(show.name, style = MaterialTheme.typography.bodyLarge)
+                Text("The next ${show.count} episodes", style = MaterialTheme.typography.labelMedium)
+            }
+            LButton({ state.push(Screen.SavedShow(item)) }, primary = false) { Text("Change") }
+        }
+    }
 }
 
 @Composable

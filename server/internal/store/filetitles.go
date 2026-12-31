@@ -114,6 +114,9 @@ func (s *Store) TitleAllFromFilenames() (int, error) {
 			renames = append(renames, rename{id, name, title})
 		}
 	}
+	if err := rows.Err(); err != nil {
+		return 0, err
+	}
 	rows.Close()
 	tx, err := s.DB.Begin()
 	if err != nil {
@@ -121,7 +124,7 @@ func (s *Store) TitleAllFromFilenames() (int, error) {
 	}
 	defer tx.Rollback()
 	for _, r := range renames {
-		if _, err := tx.Exec(`INSERT OR REPLACE INTO item_value (item_id, kind, value) VALUES (?, 'name:before-file-title', ?)`, r.id, r.old); err != nil {
+		if err := SetValue(tx, r.id, "name:before-file-title", r.old); err != nil {
 			return 0, err
 		}
 		if _, err := tx.Exec(`UPDATE item SET name = ?, sort_name = ? WHERE id = ?`, r.title, r.title, r.id); err != nil {
@@ -131,18 +134,27 @@ func (s *Store) TitleAllFromFilenames() (int, error) {
 	return len(renames), tx.Commit()
 }
 
-// UndoFileTitles restores every name TitleAllFromFilenames replaced.
+// UndoFileTitles restores every name TitleAllFromFilenames replaced, but one locked since.
+// Of two names kept, the last one replaced is meant.
 func (s *Store) UndoFileTitles() (int, error) {
-	res, err := s.DB.Exec(`
+	tx, err := s.DB.Begin()
+	if err != nil {
+		return 0, err
+	}
+	defer tx.Rollback()
+	res, err := tx.Exec(`
 		UPDATE item SET name = v.value, sort_name = v.value
-		FROM (SELECT item_id, value FROM item_value WHERE kind = 'name:before-file-title') v
-		WHERE item.id = v.item_id`)
+		FROM (SELECT item_id, value, max(rowid) FROM item_value WHERE kind = 'name:before-file-title' GROUP BY item_id) v
+		WHERE item.id = v.item_id
+		  AND NOT EXISTS (SELECT 1 FROM item_value l WHERE l.item_id = item.id AND l.kind IN ('lock:name', 'lock:*'))`)
 	if err != nil {
 		return 0, err
 	}
 	n, _ := res.RowsAffected()
-	s.DB.Exec(`DELETE FROM item_value WHERE kind = 'name:before-file-title'`)
-	return int(n), nil
+	if _, err := tx.Exec(`DELETE FROM item_value WHERE kind = 'name:before-file-title'`); err != nil {
+		return 0, err
+	}
+	return int(n), tx.Commit()
 }
 
 // TitlesAgree is whether a provider's title and a filename's name the same

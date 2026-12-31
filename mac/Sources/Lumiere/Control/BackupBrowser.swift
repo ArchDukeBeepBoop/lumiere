@@ -4,7 +4,7 @@ import SwiftUI
 
 /// Every backup, side by side, before choosing one to go back to.
 ///
-/// The menu's list is dates only, and a date is not what anyone remembers.
+/// A date is not what anyone remembers.
 /// What they remember is "it had everything" or "I had watched that". So each
 /// copy is opened read-only and counted: how big the library was, how much of
 /// it had been watched, what was half-way through — the way Time Machine shows
@@ -53,6 +53,16 @@ struct BackupBrowser: View {
             } primaryAction: { _ in restoreSelected() }
             Text("Each copy is the whole library as it was that night. Restoring keeps today's copy beside it. Private libraries aren't counted.")
                 .font(.callout).foregroundStyle(.secondary)
+            let old = backups.listing?.old ?? []
+            if !old.isEmpty {
+                let total = ByteCountFormatter.string(fromByteCount: old.reduce(0) { $0 + $1.bytes }, countStyle: .file)
+                HStack {
+                    Text(old.count == 1 ? "One copy was made by hand, \(total)." : "\(old.count) copies were made by hand, \(total) together.")
+                    Button("Move to Trash…") { confirmTrash(old, total: total) }
+                }
+                .font(.callout)
+            }
+            if let message = backups.message { Text(message).font(.callout) }
         }
         .padding(20)
         .frame(minWidth: 640, minHeight: 380)
@@ -87,5 +97,22 @@ struct BackupBrowser: View {
     private func restoreSelected() {
         guard let id = selection, let backup = backups.backups.first(where: { $0.id == id }) else { return }
         Task { await backups.restore(backup, server: server) }
+    }
+
+    /// Asks, then moves the hand-made copies to the Trash — from where they
+    /// can still be put back. The daily backups are not touched.
+    private func confirmTrash(_ old: [OldCopies.Copy], total: String) {
+        let alert = NSAlert()
+        alert.messageText = "Move \(old.count) old database copies (\(total)) to the Trash?"
+        alert.informativeText = old.map(\.url.lastPathComponent).joined(separator: "\n")
+            + "\n\nThese were made by hand before changes. The live library and the "
+            + "daily backups are not touched, and the Trash can give these back."
+        alert.addButton(withTitle: "Move to Trash")
+        alert.addButton(withTitle: "Cancel")
+        NSApp.activate(ignoringOtherApps: true)
+        guard alert.runModal() == .alertFirstButtonReturn else { return }
+        let moved = OldCopies.trash(old)
+        backups.note("Moved \(moved) old copies to the Trash.")
+        backups.refresh()
     }
 }

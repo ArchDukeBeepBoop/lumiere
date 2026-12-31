@@ -32,9 +32,17 @@ public struct DownloadedGroups: Sendable {
     }
 
     public struct Show: Sendable, Identifiable {
+        /// The show's own id: two shows can have one name.
+        public let id: String
         public let name: String
         public let episodes: [LibraryEntry]
-        public var id: String { name }
+
+        /// "4 episodes, 2 unwatched"
+        public var line: String {
+            let unwatched = episodes.filter { !$0.isPlayed }.count
+            let many = DownloadBatch.episodes(episodes.count)
+            return unwatched == 0 ? "\(many), watched" : unwatched == episodes.count ? many : "\(many), \(unwatched) unwatched"
+        }
     }
 
     /// Queued, downloading or failed — everything that cannot play yet.
@@ -44,26 +52,54 @@ public struct DownloadedGroups: Sendable {
     /// Bytes of finished downloads on disk.
     public let bytesOnDisk: Int64
 
-    public init(records: [DownloadRecord], entries: [LibraryEntry]) {
+    /// What can be played, with the size of its file.
+    public let saved: [(entry: LibraryEntry, bytes: Int64)]
+    /// What is under way, the one watched last first, then the next episode of each show begun here.
+    public let goingOn: [LibraryEntry]
+    /// The downloads whose files are gone. Counted and never named: some may be another room's.
+    public let missing: [String]
+
+    public init(records: [DownloadRecord], entries: [LibraryEntry], missing gone: Set<String> = []) {
         let byId = Dictionary(entries.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         let ordered = DownloadedOrder.ordered(records)
         pending = ordered.filter { $0.state != .complete }
             .compactMap { record in byId[record.itemId].map { Pending(entry: $0, record: record) } }
-        let done = ordered.filter { $0.state == .complete }
+        missing = ordered.map(\.itemId).filter(gone.contains)
+        let done = ordered.filter { $0.state == .complete && !gone.contains($0.itemId) }
         bytesOnDisk = done.reduce(0) { $0 + ($1.totalBytes ?? $1.receivedBytes) }
-        let finished = done.compactMap { byId[$0.itemId] }
+        saved = done.compactMap { record in byId[record.itemId].map { ($0, record.totalBytes ?? record.receivedBytes) } }
+        let finished = saved.map(\.entry)
         films = finished.filter { $0.item.itemType != .episode }
         // Episodes under their show, shows by name, episodes in watching order.
         let episodes = Dictionary(grouping: finished.filter { $0.item.itemType == .episode }) {
-            $0.item.seriesName ?? "Episodes"
+            $0.item.seriesId ?? $0.item.seriesName ?? ""
         }
-        shows = episodes.keys.sorted { $0.localizedStandardCompare($1) == .orderedAscending }.map { name in
-            Show(name: name, episodes: episodes[name, default: []].sorted {
+        shows = episodes.map { id, held in
+            Show(id: id, name: held.first?.item.seriesName ?? "Episodes", episodes: held.sorted {
                 ($0.item.parentIndexNumber ?? 0, $0.item.indexNumber ?? 0)
                     < ($1.item.parentIndexNumber ?? 0, $1.item.indexNumber ?? 0)
             })
         }
+        .sorted {
+            let order = $0.name.localizedStandardCompare($1.name)
+            return order == .orderedSame ? $0.id < $1.id : order == .orderedAscending
+        }
+        let last: (LibraryEntry) -> Date = { $0.userData?.lastPlayedDate ?? .distantPast }
+        let under = finished.filter { $0.userData?.isInProgress == true && !$0.isPlayed }.sorted { last($0) > last($1) }
+        let busy = Set(under.compactMap(\.item.seriesId))
+        goingOn = under + shows.filter { !busy.contains($0.id) }.compactMap { show in
+            show.episodes.lastIndex(where: \.isPlayed).flatMap { show.episodes.dropFirst($0 + 1).first { !$0.isPlayed } }
+        }
     }
 
-    public var isEmpty: Bool { pending.isEmpty && films.isEmpty && shows.isEmpty }
+    public var isEmpty: Bool { pending.isEmpty && films.isEmpty && shows.isEmpty && missing.isEmpty }
+
+    /// "9 hr 20 to watch · 14.2 GB"
+    public var about: String {
+        let entries = saved.map(\.entry)
+        let left = entries.allSatisfy(\.isPlayed) ? "All watched"
+            : MetadataLine.runtimeText(Double(entries.minutesLeft) * 60).map { "\($0) to watch" } ?? "Less than a minute to watch"
+        return [left,
+                ByteCountFormatter.string(fromByteCount: bytesOnDisk, countStyle: .file)].joined(separator: " · ")
+    }
 }

@@ -6,13 +6,18 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -35,6 +40,7 @@ import app.lumiere.android.Flavor
 import app.lumiere.android.Prefs
 import app.lumiere.android.api.Item
 import app.lumiere.android.api.Server
+import app.lumiere.android.api.incomplete
 import coil.compose.AsyncImage
 
 /** A card's actions, on a long press or the remote's Menu button. */
@@ -47,12 +53,16 @@ enum class CardShape(val ratio: Float) { Poster(2f / 3f), Wide(16f / 9f) }
 @Composable
 fun ItemCard(item: Item, server: Server, shape: CardShape, onFocus: (Item) -> Unit = {}, fill: Boolean = false, badge: String? = null,
              line: String = item.episodeLine ?: item.year?.toString().orEmpty(), onClick: () -> Unit) {
-    Column(if (fill) Modifier.fillMaxWidth() else Modifier.width(cardWidth(shape, LocalFormFactor.current).dp)) {
+    Chosen(if (fill) Modifier.fillMaxWidth() else Modifier.width(cardWidth(shape, LocalFormFactor.current).dp)) { names ->
         CardPicture(item, server, shape, { onFocus(item) }, badge, onClick = onClick)
         // Clear of the picture as it rises.
         Spacer(Modifier.height(if (LocalFormFactor.current.isTv) 14.dp else 6.dp))
-        Text(item.heading, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        Text(line, style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(if (names) item.heading else "", style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        val rated = item.communityRating?.takeIf { it > 0 && names && Prefs.of(LocalContext.current).ratingsOnCards }
+        Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) {
+            Text(if (names) line else "", Modifier.weight(1f, fill = false), style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            rated?.let { Text(stars(it), Modifier.padding(start = 6.dp), style = MaterialTheme.typography.labelMedium, color = Palette.textSecondary, maxLines = 1) }
+        }
     }
 }
 
@@ -120,6 +130,11 @@ fun BoxScope.CardMarks(item: Item, tag: String? = null) {
         PendingMark(item.id)
     }
     WatchedMark(now, Modifier.align(Alignment.TopEnd))
+    // In the one corner nothing else uses, as on the Mac.
+    item.incomplete?.let { said ->
+        Icon(Icons.Default.Warning, said, Modifier.align(Alignment.BottomStart).padding(6.dp).background(Color.Black.copy(alpha = 0.7f), RoundedCornerShape(4.dp)).padding(4.dp).size(14.dp),
+            tint = Color.White)
+    }
     now.progress?.let { WatchedBar(it, Modifier.align(Alignment.BottomStart).fillMaxWidth()) }
 }
 

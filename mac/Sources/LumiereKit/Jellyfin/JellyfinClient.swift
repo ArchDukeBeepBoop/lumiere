@@ -179,12 +179,13 @@ public actor JellyfinClient {
     /// The bytes and their version, or nil where `tag` is still the newest.
     func sendUnlessSame(path: String, tag: String?) async throws -> (data: Data, tag: String)? {
         var request = try makeRequest(path: path, method: "GET", authToken: token)
-        if let tag { request.setValue(Self.headerSafeValue(tag), forHTTPHeaderField: "If-None-Match") }
-        guard let (data, response) = try? await urlSession.data(for: request), let http = response as? HTTPURLResponse
-        else { throw JellyfinError.notReachable(underlying: "no answer") }
+        if let tag = tag.flatMap(Self.headerSafeTag) { request.setValue(tag, forHTTPHeaderField: "If-None-Match") }
+        let answer: (Data, URLResponse)
+        do { answer = try await urlSession.data(for: request) } catch { throw JellyfinError.noAnswer(error) }
+        guard let http = answer.1 as? HTTPURLResponse else { throw JellyfinError.notReachable(underlying: "no answer") }
         if http.statusCode == 304 { return nil }
         guard http.statusCode == 200 else { throw JellyfinError.httpError(status: http.statusCode, body: nil) }
-        return (data, http.value(forHTTPHeaderField: "ETag") ?? "")
+        return (answer.0, http.value(forHTTPHeaderField: "ETag") ?? "")
     }
 
     /// For endpoints that return 204 with no body.
@@ -212,7 +213,7 @@ public actor JellyfinClient {
         do {
             (data, response) = try await urlSession.data(for: request)
         } catch {
-            throw JellyfinError.notReachable(underlying: error.localizedDescription)
+            throw JellyfinError.noAnswer(error)
         }
 
         guard let http = response as? HTTPURLResponse else { return data }

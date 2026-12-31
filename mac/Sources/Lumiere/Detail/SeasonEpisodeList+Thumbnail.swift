@@ -7,7 +7,7 @@ import LumiereKit
 /// Split from SeasonEpisodeList.swift for the project's 300-line limit.
 ///
 /// The TV app's episode row: number, title, duration, watched state, and — with
-/// Settings › Details › Synopsis under each episode, on by default — the synopsis,
+/// Settings › Look › Synopsis under each episode, on by default — the synopsis,
 /// three lines under the still. The backdrop above then describes the show. Off,
 /// the backdrop describes the selected episode and the tiles carry no text.
 struct EpisodeThumbnail: View {
@@ -65,6 +65,7 @@ struct EpisodeThumbnail: View {
         .frame(width: width, height: width / Theme.Art.thumbAspect)
         .overlay(alignment: .bottom) { progressBar }
         .overlay(alignment: .topTrailing) { unwatchedBadge }
+        .incompleteMark(entry.item)
         .overlay(alignment: .center) { playAffordance }
         .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.posterLarge, style: .continuous))
         // The selection ring stays a ring — it is state, not a cursor, and it has

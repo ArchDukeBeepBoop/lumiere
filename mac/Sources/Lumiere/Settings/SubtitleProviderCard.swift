@@ -19,12 +19,6 @@ struct SubtitleProviderCard: View {
     @State private var dailyLimit = 5
     @AppStorage(Preference.subtitleSearchLanguage.name) private var language
         = Preference.subtitleSearchLanguage.defaultValue
-    @AppStorage(Preference.subtitleSyncOnDownload.name) private var syncsOnDownload
-        = Preference.subtitleSyncOnDownload.defaultValue
-    @AppStorage(Preference.subtitleSyncTrustPercent.name) private var trustPercent
-        = Preference.subtitleSyncTrustPercent.defaultValue
-    @AppStorage(Preference.subtitleSyncMaxShiftSeconds.name) private var maxShift
-        = Preference.subtitleSyncMaxShiftSeconds.defaultValue
 
     var body: some View {
         SettingsCard(
@@ -52,7 +46,9 @@ struct SubtitleProviderCard: View {
                       + "New Consumer. The key is stored on the server only.")
             }
 
-            timing
+            // The same rows as on Subtitles & Sound: they decide what is fetched here.
+            StoredSettingRow(Preference.subtitleSearchLanguage.name)
+            StoredSettingRow(Preference.subtitleSyncOnDownload.name)
             queueRows
 
             if let capabilities, !capabilities.canSync {
@@ -71,27 +67,6 @@ struct SubtitleProviderCard: View {
             }
         }
         .task { await load() }
-    }
-
-    /// What a search asks for, and how a sync behaves.
-    @ViewBuilder
-    private var timing: some View {
-        LabeledContent("Search language") {
-            TextField("en", text: $language)
-                .textFieldStyle(.roundedBorder)
-                .frame(width: 80)
-        }
-        caption("A two-letter code, or several separated by commas: en, ja.")
-
-        Toggle("Match timing to the audio on download", isOn: $syncsOnDownload)
-        Stepper(value: $trustPercent, in: 10...90, step: 5) {
-            LabeledContent("Apply a sync when at least", value: "\(trustPercent)% sure")
-        }
-        caption("A right match usually scores 50–90%. Lower applies more matches automatically; higher asks you more often.")
-        Stepper(value: $maxShift, in: 5...300, step: 5) {
-            LabeledContent("Look up to", value: "\(maxShift) s either way")
-        }
-        caption("How far out of sync a subtitle may be and still be found. Wider finds more; narrower is faster.")
     }
 
     /// The server's subtitle queue: what is waiting, and how many a day.

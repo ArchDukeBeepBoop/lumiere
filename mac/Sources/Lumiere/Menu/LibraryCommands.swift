@@ -65,7 +65,7 @@ struct LibraryCommands: Commands {
 
             // The two library destinations the toolbar group does not carry.
             // Home, Search and Favourites keep their own shortcuts there.
-            Button("Library Settings…") { app.pendingRoute = .settings }
+            Button("Library Settings…") { app.openSettings(at: .pane(.library)) }
                 .keyboardShortcut(",", modifiers: [.command, .shift])
 
             Divider()

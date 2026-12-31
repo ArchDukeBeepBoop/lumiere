@@ -7,17 +7,17 @@ import Foundation
 /// offering a move that can only fail.
 public enum FolderMove {
 
-    /// A real server item with a file or folder behind it. A folder the server
-    /// never reported is stood in by its path (`syntheticFolder`) and has no
-    /// item to name; a file merged into a neighbour is a source, not an item.
+    /// Anything with a file or folder behind it. A folder the server never reported
+    /// has its path for an id (`syntheticFolder`), and the server takes that too; a file
+    /// merged into a neighbour is a source, not an item.
     public static func canMove(_ item: ItemRecord) -> Bool {
-        !isStandIn(item) && item.mergedOwnerId == nil && !(item.path ?? "").isEmpty
+        item.mergedOwnerId == nil && !(item.path ?? "").isEmpty && !LocalLibrary.isLocal(itemId: item.id)
     }
 
-    /// A folder the server knows, and that is not one of the things moving or
+    /// A folder that is not one of the things moving or
     /// inside one of them, nor where every one of them already is.
     public static func canReceive(_ folder: ItemRecord, moving: [ItemRecord]) -> Bool {
-        guard folder.isFolder, !isStandIn(folder), let into = folder.path?.trimmedSlash, !into.isEmpty,
+        guard folder.isFolder, let into = folder.path?.trimmedSlash, !into.isEmpty,
               !moving.isEmpty else { return false }
         let alreadyThere = moving.allSatisfy { ($0.path.map { ($0 as NSString).deletingLastPathComponent }) == into }
         let intoItself = moving.contains { item in

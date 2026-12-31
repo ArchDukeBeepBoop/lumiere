@@ -23,6 +23,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.lumiere.android.OpenApp
+import app.lumiere.android.player.SubtitleStyle
 import app.lumiere.android.player.Theater
 
 /** The film's captions under its screen, on a clear panel. */
@@ -39,13 +40,14 @@ fun TheaterCaptions() {
                     Modifier.fillMaxWidth(CaptionStyle.pictureWidth(cue.size)).aspectRatio(b.width.toFloat() / b.height.coerceAtLeast(1)))
             }
             val prefs = OpenApp.state?.settings
-            val size = CaptionStyle.size(prefs?.subtitleSize)
             val look = prefs?.subtitleStyle ?: 0
+            val size = CaptionStyle.size(prefs?.subtitleSize) * SubtitleStyle.larger(look)
             lines.forEach { line ->
                 Text(line, textAlign = TextAlign.Center, color = Color(0xFFF3F4FA),
                     modifier = if (look == 2) Modifier.background(Color.Black.copy(alpha = 0.66f)).padding(horizontal = 10.dp, vertical = 2.dp) else Modifier,
                     style = TextStyle(fontSize = size.sp, lineHeight = (size * 1.2f).sp, fontWeight = FontWeight.Medium,
-                        shadow = when (look) { 0 -> Shadow(Color.Black, blurRadius = 8f); 1 -> Shadow(Color.Black, Offset(3f, 3f), 6f); else -> null }))
+                        fontFamily = SubtitleStyle.italics.takeIf { look == SubtitleStyle.ITALIC },
+                        shadow = when (look) { 0, SubtitleStyle.ITALIC -> Shadow(Color.Black, blurRadius = 8f); 1 -> Shadow(Color.Black, Offset(3f, 3f), 6f); else -> null }))
             }
         }
     }

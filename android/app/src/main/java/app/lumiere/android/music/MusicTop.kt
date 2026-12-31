@@ -40,12 +40,15 @@ import androidx.compose.ui.unit.sp
 import app.lumiere.android.AppState
 import app.lumiere.android.Screen
 import app.lumiere.android.api.Item
+import app.lumiere.android.api.MusicShelf
 import app.lumiere.android.api.Server
 import app.lumiere.android.api.albums
+import app.lumiere.android.api.musicShelf
 import app.lumiere.android.api.topArtists
 import app.lumiere.android.ui.Cover
 import app.lumiere.android.ui.IosLargeTitle
 import app.lumiere.android.ui.IosType
+import app.lumiere.android.ui.LocalFormFactor
 import app.lumiere.android.ui.Palette
 import app.lumiere.android.ui.Portrait
 import app.lumiere.android.ui.TvSpace
@@ -61,69 +64,97 @@ import app.lumiere.android.ui.iosClick
 import app.lumiere.android.ui.line
 import app.lumiere.android.ui.wayIn
 
-// Top 10 Artists, and the genres: their cards and their pages. A TV's and a phone's, side by side.
+// The Top 10s, and the genres: their cards and their pages. A TV's and a phone's, side by side.
 
 /** The picture an artist or a genre stands for: its own photo, else the album the Mac named for it. */
 private fun faceOf(item: Item, server: Server, size: Int): String? =
     if (item.primaryTag != null) server.imageUrl(item.id, "Primary", item.primaryTag, size)
     else item.albumId?.let { server.imageUrl(it, "Primary", null, size) }
 
-/** The sizes a ranked artist is drawn at. */
-private class Rank(val photo: Dp, val number: TextUnit, val gap: Dp, val initials: TextStyle, val name: TextStyle)
+/** The sizes one of a Top 10 is drawn at. */
+private class Rank(val picture: Dp, val number: TextUnit, val gap: Dp, val initials: TextStyle, val name: TextStyle)
 
+private val phoneRank = Rank(96.dp, 64.sp, 4.dp, IosType.title, IosType.footnote)
+@Composable private fun tvRank() = Rank(140.dp, 96.sp, 6.dp, TvType.title, MaterialTheme.typography.titleMedium)
+
+/** Its number, large and faint, then an artist's photo or an album's sleeve, with the name under it. */
 @Composable
-private fun Ranked(place: Int, artist: Item, server: Server, r: Rank, row: Modifier = Modifier, photo: Modifier = Modifier) {
+private fun Ranked(place: Int, item: Item, server: Server, r: Rank, row: Modifier = Modifier, picture: Modifier = Modifier) {
     Row(row, verticalAlignment = Alignment.Bottom) {
         Text("$place", modifier = Modifier.padding(end = 2.dp),
             style = TextStyle(fontSize = r.number, lineHeight = r.number, fontWeight = FontWeight.Black, color = Palette.textPrimary.copy(alpha = 0.18f)))
-        Column(Modifier.width(r.photo), horizontalAlignment = Alignment.CenterHorizontally) {
-            Portrait(artist.name, faceOf(artist, server, 300), Modifier.size(r.photo).then(photo), r.initials)
+        Column(Modifier.width(r.picture), horizontalAlignment = Alignment.CenterHorizontally) {
+            if (item.type == ALBUM) AlbumArt(server.imageUrl(item.id, "Primary", item.primaryTag, 300), Modifier.size(r.picture).then(picture), name = item.name)
+            else Portrait(item.name, faceOf(item, server, 300), Modifier.size(r.picture).then(picture), r.initials)
             Spacer(Modifier.height(r.gap))
-            Text(artist.name, style = r.name, color = Palette.textPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(item.name, style = r.name, color = Palette.textPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
 }
+
+private const val ALBUM = "MusicAlbum"
 
 private fun AppState.openRanked(artist: Item, libraryId: String) = push(Screen.Artist(artist, libraryId,
     imageId = if (artist.primaryTag != null) artist.id else artist.albumId, imageTag = artist.primaryTag))
 
-private const val RANKED_BY = "By plays, then by how much of each you have"
+private const val ARTISTS_BY = "By plays, then by how much of each you have"
+private const val ALBUMS_BY = "By plays, then favourites, then how much of each you have"
 
-/** Across the head of the Albums tab on a TV, with the name of what follows. Nothing while it is unanswered: the albums say why. */
+/** The ten [held], for a page that has them: nothing while there are none. [onHere]: the remote is on one. */
 @Composable
-fun TopArtistsRow(state: AppState, server: Server, libraryId: String, onFocused: () -> Unit) {
-    val artists = answer("top artists") { server.topArtists(libraryId) }.value.orEmpty()
-    if (artists.isEmpty()) return
-    val sizes = Rank(140.dp, 96.sp, 6.dp, TvType.title, MaterialTheme.typography.titleMedium)
+private fun TvTop(name: String, by: String, held: List<Item>, server: Server, onHere: () -> Unit, open: (Item) -> Unit) {
+    if (held.isEmpty()) return
+    val sizes = tvRank()
     val first = remember { WayIn() }
-    val heading = TvType.title.copy(fontSize = 22.sp)
     Column(Modifier.acrossThePage()) {
-        Text("Top 10 Artists", Modifier.padding(horizontal = TvSpace.margin), style = heading)
-        Text(RANKED_BY, Modifier.padding(horizontal = TvSpace.margin), style = MaterialTheme.typography.labelMedium)
+        ShelfName(name, by)
         LazyRow(Modifier.entered(first), horizontalArrangement = Arrangement.spacedBy(20.dp), contentPadding = PaddingValues(TvSpace.margin, 16.dp)) {
-            itemsIndexed(artists, key = { _, a -> a.id }) { i, artist ->
-                Ranked(i + 1, artist, server, sizes, photo = (if (i == 0) Modifier.wayIn(first) else Modifier)
-                    .focusCard(onFocused, { state.openRanked(artist, libraryId) }, CircleShape, null))
+            itemsIndexed(held, key = { _, it -> it.id }) { i, it ->
+                Ranked(i + 1, it, server, sizes, picture = (if (i == 0) Modifier.wayIn(first) else Modifier)
+                    .focusCard(onHere, { open(it) }, if (it.type == ALBUM) RoundedCornerShape(8.dp) else CircleShape, null))
             }
         }
-        Text("All Albums", Modifier.padding(horizontal = TvSpace.margin).padding(top = 12.dp), style = heading)
     }
 }
 
 @Composable
-fun PhoneTopArtists(state: AppState, server: Server, libraryId: String) {
-    val artists = answer("top artists") { server.topArtists(libraryId) }.value.orEmpty()
-    if (artists.isEmpty()) return
-    val sizes = Rank(96.dp, 64.sp, 4.dp, IosType.title, IosType.footnote)
-    Column(Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 6.dp)) {
-        Text("Top 10 Artists", style = IosType.title, color = Palette.textPrimary)
-        Text(RANKED_BY, style = IosType.footnote, color = Palette.textSecondary)
-        LazyRow(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            itemsIndexed(artists, key = { _, a -> a.id }) { i, artist ->
-                Ranked(i + 1, artist, server, sizes, row = Modifier.iosClick { state.openRanked(artist, libraryId) })
-            }
+private fun PhoneTop(name: String, by: String, held: List<Item>, server: Server, open: (Item) -> Unit) {
+    if (held.isNotEmpty()) PhoneShelf(name, by) {
+        itemsIndexed(held, key = { _, it -> it.id }) { i, it -> Ranked(i + 1, it, server, phoneRank, row = Modifier.iosClick { open(it) }) }
+    }
+}
+
+@Composable
+internal fun TvTopArtists(state: AppState, server: Server, library: String, artists: List<Item>, onHere: () -> Unit) =
+    TvTop("Top 10 Artists", ARTISTS_BY, artists, server, onHere) { state.openRanked(it, library) }
+
+@Composable
+internal fun TvTopAlbums(state: AppState, server: Server, albums: List<Item>, onHere: () -> Unit) =
+    TvTop("Top 10 Albums", ALBUMS_BY, albums, server, onHere) { state.push(Screen.Album(it.id)) }
+
+@Composable
+internal fun PhoneTopArtists(state: AppState, server: Server, library: String, artists: List<Item>) =
+    PhoneTop("Top 10 Artists", ARTISTS_BY, artists, server) { state.openRanked(it, library) }
+
+@Composable
+internal fun PhoneTopAlbums(state: AppState, server: Server, albums: List<Item>) =
+    PhoneTop("Top 10 Albums", ALBUMS_BY, albums, server) { state.push(Screen.Album(it.id)) }
+
+/** What heads a tab of all of them: its own Top 10, unanswered nothing, then the name of what follows. */
+@Composable
+internal fun TopOf(state: AppState, server: Server, library: String, artists: Boolean, onHere: () -> Unit = {}) {
+    val held = answer(if (artists) "top artists" else "top albums") { if (artists) server.topArtists(library) else server.musicShelf(library, MusicShelf.TopAlbums) }.value.orEmpty()
+    if (held.isEmpty()) return
+    val tv = LocalFormFactor.current.isTv
+    Column(if (tv) Modifier else Modifier.padding(vertical = 8.dp)) {
+        when {
+            tv && artists -> TvTopArtists(state, server, library, held, onHere)
+            tv -> TvTopAlbums(state, server, held, onHere)
+            artists -> PhoneTopArtists(state, server, library, held)
+            else -> PhoneTopAlbums(state, server, held)
         }
-        Text("All Albums", Modifier.padding(top = 22.dp), style = IosType.title, color = Palette.textPrimary)
+        val rest = if (artists) "All Artists" else "All Albums"
+        if (tv) Box(Modifier.acrossThePage()) { ShelfName(rest, null) } else Text(rest, Modifier.padding(top = 22.dp), style = IosType.title, color = Palette.textPrimary)
     }
 }
 

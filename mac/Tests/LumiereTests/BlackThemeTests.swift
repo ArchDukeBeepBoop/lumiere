@@ -36,7 +36,7 @@ func registerBlackThemeTests(_ t: TestRunner) {
             t.expect(root.contains("isGlass && BlackTheme.allowsGlass(theme)"))
             t.expect(root.contains("theme == BlackTheme.black ? .dark"))
             t.expect(source("Sources/Lumiere/Design/Theme+Colour.swift").contains("BlackTheme.map(dark)"))
-            t.expect(source("Sources/Lumiere/Design/LiquidGlass.swift").contains(#"Text("Black").tag(BlackTheme.black)"#))
+            t.expect(SettingsBook.setting(PaperTheme.storageKey)?.describe(.text(BlackTheme.black)) == "Black")
             // Same key as Paper: shared on purpose, the room draws its own palette over it.
             t.expect(RoomPreferences.sharedKeys.contains(PaperTheme.storageKey))
         }

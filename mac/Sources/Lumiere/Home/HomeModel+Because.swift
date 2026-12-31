@@ -18,6 +18,8 @@ extension HomeModel {
             !$0.isPlayed && !privateLibraryIds.contains($0.item.libraryId ?? "")
         }
         guard isCurrent(generation) else { return }
-        becauseYouWatched = related.isEmpty ? nil : ("Because you watched \(name)", related)
+        let title = related.isEmpty ? nil : "Because you watched \(name)"
+        guard title != becauseYouWatched?.0 || related != becauseYouWatched?.1 ?? [] else { return }
+        becauseYouWatched = title.map { ($0, related) }
     }
 }

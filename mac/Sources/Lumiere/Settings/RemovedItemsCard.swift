@@ -10,9 +10,9 @@ import LumiereKit
 /// files untouched, until it is restored or deleted for good.
 struct RemovedItemsCard: View {
     @Bindable var app: AppModel
-    @AppStorage(Preference.allowsRemoval.name) private var allowsRemoval
-        = Preference.allowsRemoval.defaultValue
     @State private var removed: [JellyfinClient.RemovedItem] = []
+    /// How many the other room holds: counted, never named.
+    @State private var elsewhere = 0
     @State private var isLoading = false
     @State private var busy: String?
     @State private var deleting: JellyfinClient.RemovedItem?
@@ -30,14 +30,14 @@ struct RemovedItemsCard: View {
                 .labelledHelp("Refresh the list")
             }
         ) {
-            Toggle("Offer Remove and Delete on right-click menus", isOn: $allowsRemoval)
+            StoredSettingRow(Preference.allowsRemoval.name)
             SettingsNote("Remove from Library keeps the files and lists the title here. Delete File moves the files to the Trash and discards their watch history.")
 
             Divider().padding(.vertical, Theme.Space.xs)
 
             if isLoading && removed.isEmpty {
                 ProgressView().controlSize(.small)
-            } else if removed.isEmpty {
+            } else if removed.isEmpty, elsewhere == 0 {
                 SettingsNote("Nothing removed. Anything you take out of the library "
                            + "with Remove from Library appears here.")
             } else {
@@ -58,6 +58,9 @@ struct RemovedItemsCard: View {
                             .disabled(busy != nil)
                     }
                     .font(Theme.Font.caption)
+                }
+                if elsewhere > 0 {
+                    SettingsNote("\(elsewhere.formatted()) more \(elsewhere == 1 ? "belongs" : "belong") to the \(app.isShowingPrivateLibraries ? "Main" : "Private") Room. Open Settings there to see \(elsewhere == 1 ? "it" : "them").")
                 }
             }
         }
@@ -92,7 +95,7 @@ struct RemovedItemsCard: View {
         isLoading = true
         defer { isLoading = false }
         // A failed read says so and keeps the list: "nothing removed" would be a lie.
-        do { removed = try await client.removedItems() } catch { app.report("Couldn't read the removed items. \(ConnectionState.message(for: error))") }
+        do { (removed, elsewhere) = try await client.removedItems(room: app.isShowingPrivateLibraries) } catch { app.report("Couldn't read the removed items. \(ConnectionState.message(for: error))") }
     }
 
     private func restore(_ item: JellyfinClient.RemovedItem) async {
@@ -114,9 +117,6 @@ struct RemovedItemsCard: View {
         busy = item.id
         defer { busy = nil }
         do {
-            // A removed row is restored first so the server can find its
-            // files, then sent to the Trash in one act.
-            try await client.restore(itemId: item.id)
             try await client.deleteToTrash(itemId: item.id)
             app.reportTrashed("\(item.name)")
         } catch {

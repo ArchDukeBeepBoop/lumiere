@@ -7,13 +7,17 @@
 package mosaic
 
 import (
+	"bytes"
 	"image"
 	"image/color"
 	"image/jpeg"
 	_ "image/png"
 	"os"
+	"path/filepath"
 
 	"golang.org/x/image/draw"
+
+	"lumiere-server/internal/safefs"
 )
 
 // Poster proportions, 2:3, at a size a grid never upscales.
@@ -28,13 +32,7 @@ func Compose(posters []string, out string) error {
 		if len(tiles) == 4 {
 			break
 		}
-		f, err := os.Open(p)
-		if err != nil {
-			continue
-		}
-		img, _, err := image.Decode(f)
-		f.Close()
-		if err == nil {
+		if img, err := safefs.Picture(p); err == nil {
 			tiles = append(tiles, img)
 		}
 	}
@@ -46,12 +44,11 @@ func Compose(posters []string, out string) error {
 	for i, r := range cells(len(tiles)) {
 		fill(canvas, r, tiles[i%len(tiles)])
 	}
-	f, err := os.Create(out)
-	if err != nil {
+	var made bytes.Buffer
+	if err := jpeg.Encode(&made, canvas, &jpeg.Options{Quality: 88}); err != nil {
 		return err
 	}
-	defer f.Close()
-	return jpeg.Encode(f, canvas, &jpeg.Options{Quality: 88})
+	return safefs.WriteFile(filepath.Dir(out), out, made.Bytes(), 0o644)
 }
 
 func cells(n int) []image.Rectangle {

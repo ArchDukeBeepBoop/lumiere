@@ -135,7 +135,7 @@ struct SmartCollectionsSheet: View {
         let room = roomLibraryId != nil
         async let i = client.smartIdeas(room: room)
         async let y = client.smartCollections(room: room)
-        async let c = client.smartChoices()
+        async let c = client.smartChoices(room: room)
         // A failed read keeps what the sheet showed: no answer is not "no ideas".
         if let fresh = try? await i { ideas = fresh }
         if let fresh = try? await y { yours = fresh.sorted { $0.name.localizedCompare($1.name) == .orderedAscending } }

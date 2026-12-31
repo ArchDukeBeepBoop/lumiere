@@ -222,9 +222,25 @@ func (s *Store) CreateFirstAccount(id, username, hash string) error {
 	return tx.Commit()
 }
 
-// SetPasswordHash replaces an account's password.
-func (s *Store) SetPasswordHash(id, hash string) error {
-	_, err := s.DB.Exec(`UPDATE account SET password_hash = ?, updated_at = ? WHERE id = ?`,
-		hash, time.Now().UTC().Format(time.RFC3339), id)
-	return err
+// ChangePassword replaces an account's password and, where asked, ends every sign-in but the
+// one asking. Both or neither: a password changed because a phone was lost has to shut it out.
+func (s *Store) ChangePassword(id, hash, currentToken string, signOutOthers bool) (int, error) {
+	tx, err := s.DB.Begin()
+	if err != nil {
+		return 0, err
+	}
+	defer tx.Rollback()
+	if _, err := tx.Exec(`UPDATE account SET password_hash = ?, updated_at = ? WHERE id = ?`,
+		hash, time.Now().UTC().Format(time.RFC3339), id); err != nil {
+		return 0, err
+	}
+	var out int64
+	if signOutOthers {
+		res, err := tx.Exec(`DELETE FROM token WHERE account_id = ? AND token <> ?`, id, HashToken(currentToken))
+		if err != nil {
+			return 0, err
+		}
+		out, _ = res.RowsAffected()
+	}
+	return int(out), tx.Commit()
 }

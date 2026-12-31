@@ -21,6 +21,8 @@ public struct LocalLibraryScanner: Sendable {
         /// is the wrong answer to that.
         public var unreadable: [String]
         public var fileCount: Int
+        /// Whether it stopped at the limit, with folders still to read.
+        public var isCutShort = false
     }
 
     public let root: URL
@@ -89,7 +91,7 @@ public struct LocalLibraryScanner: Sendable {
             }
         }
 
-        return Result(records: records, unreadable: unreadable, fileCount: files)
+        return Result(records: records, unreadable: unreadable, fileCount: files, isCutShort: files >= fileLimit)
     }
 
     /// One row.

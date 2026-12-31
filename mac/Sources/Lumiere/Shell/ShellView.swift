@@ -90,7 +90,7 @@ struct ShellView: View {
                     ) { app.transientMessage = nil }
                         .transition(.move(edge: .top).combined(with: .opacity))
                 }
-                shell
+                followingJumps(shell)
                 // Outside the page's stack on purpose: a queue that stopped
                 // when you changed section would not be a music player.
                 if app.music.hasQueue,
@@ -211,7 +211,7 @@ struct ShellView: View {
         // lumiere://item/<id>, from the Continue Watching widget.
         .onOpenURL { url in
             guard url.scheme == "lumiere", url.host() == "item", let id = url.pathComponents.last, id != "/" else { return }
-            NotificationCenter.default.post(name: .openDetail, object: id)
+            Task { await openLinked(id: id) }
         }
         .onReceive(NotificationCenter.default.publisher(for: .openDetail)) { note in
             if let id = note.object as? String, id.hasPrefix("play:") { app.nowPlayingItemId = String(id.dropFirst(5)) } else if let id = note.object as? String { Task { await openDetail(id: id) } }

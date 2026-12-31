@@ -10,7 +10,7 @@ import (
 // returns the id of the one the file sits in.
 //
 // The scanner wrote every loose file with no parent at all, so a clip added to
-// `3D/TV/Skyline/` appeared at the library's root, beside the folders, rather
+// `3D/TV/Harbor/` appeared at the library's root, beside the folders, rather
 // than inside the one it was in — and the folder went on looking as it had
 // before the file arrived. Jellyfin models a folder library as a tree of
 // Folder items with the files hung off the deepest one; this builds the same
@@ -40,7 +40,10 @@ func ensureFolders(tx *sql.Tx, libraryID, root, filePath string, stopBefore int)
 			`SELECT id FROM item WHERE type = 'Folder' AND path = ?`, dir,
 		).Scan(&id)
 		if err == sql.ErrNoRows {
-			id = ItemID(dir)
+			// The id a path gives may belong to a folder that was here and moved.
+			if id, err = freeID(tx, dir); err != nil {
+				return "", err
+			}
 			_, err = tx.Exec(`
 				INSERT INTO item (id, type, name, sort_name, library_id, parent_id, path, is_folder, date_created)
 				VALUES (?, 'Folder', ?, ?, ?, ?, ?, 1, ?)
@@ -79,6 +82,9 @@ func RelinkLooseFiles(db *sql.DB, roots []Root) (int, error) {
 			return 0, err
 		}
 		files = append(files, f)
+	}
+	if err := rows.Err(); err != nil {
+		return 0, err
 	}
 	rows.Close()
 

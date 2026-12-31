@@ -30,6 +30,11 @@ public extension LibraryRepository {
         await forgetLocally(itemId: itemId)
     }
 
+    func deleteToTrash(itemIds: [String]) async throws {
+        try await client.deleteToTrash(itemIds: itemIds)
+        for id in itemIds { await forgetLocally(itemId: id) }
+    }
+
     func restore(itemId: String) async throws {
         try await client.restore(itemId: itemId)
         // The restored rows come back through an ordinary refresh; the shelves

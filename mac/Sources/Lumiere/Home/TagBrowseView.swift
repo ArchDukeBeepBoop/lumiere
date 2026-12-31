@@ -38,6 +38,7 @@ struct TagBrowseView: View {
             .padding(.vertical, Theme.Space.xl)
         }
         .polishedScrolling()
+        .keepsPlace("tag:\(tag)")
         .discreetNavigationTitle(tag)
         .entryActions(entryActions, in: actionContext)
         .task(id: tag) { await load() }
@@ -85,9 +86,8 @@ struct TagBrowseView: View {
     }
 
     private func refreshRow(id: String) async {
-        guard let index = entries?.firstIndex(where: { $0.id == id }),
-              let fresh = (try? await repository.entriesById([id]))?.first else { return }
-        entries?[index] = fresh
+        guard let fresh = (try? await repository.entriesById([id]))?.first, var shown = entries else { return }
+        if InPlace.swap(fresh, in: &shown) { entries = shown }
     }
 
     private func load() async {

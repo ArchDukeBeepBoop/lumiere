@@ -128,7 +128,7 @@ func splitNamedOnFolders(db *sql.DB, log *slog.Logger) (int, error) {
 			}
 			dropEmptySeasons(db, id)
 			made++
-			log.Info("repair: a show filed apart from one whose name begins the same", "folder", leaving)
+			log.Info("repair: a show filed apart from one whose name begins the same", "from", id)
 			break // its folders have changed; the next pass sees any other
 		}
 	}
@@ -179,7 +179,7 @@ func returnToFolders(db *sql.DB, log *slog.Logger) (int, error) {
 			}
 			dropEmptySeasons(db, id)
 			moved += len(episodes)
-			log.Info("repair: episodes returned to the show whose folder they are in", "folder", folder, "episodes", len(episodes))
+			log.Info("repair: episodes returned to the show whose folder they are in", "from", id, "episodes", len(episodes))
 		}
 	}
 	return moved, nil

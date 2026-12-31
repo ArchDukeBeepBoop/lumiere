@@ -50,8 +50,10 @@ func reseatBySeasonNumber(db *sql.DB, log *slog.Logger) (int, error) {
 	defer tx.Rollback()
 	for _, m := range moves {
 		var existed int
-		tx.QueryRow(`SELECT count(*) FROM item WHERE type = 'Season' AND parent_id = ? AND index_number = ?`,
-			m.series, m.number).Scan(&existed)
+		if err := tx.QueryRow(`SELECT count(*) FROM item WHERE type = 'Season' AND parent_id = ? AND index_number = ?`,
+			m.series, m.number).Scan(&existed); err != nil {
+			return 0, err
+		}
 		season, err := ensureSeason(tx, m.library, m.series, Layout{Season: m.number, SeriesPath: m.path})
 		if err != nil {
 			return 0, err

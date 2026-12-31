@@ -21,6 +21,34 @@ suspend fun Server.artists(userId: String, libraryId: String, start: Int, limit:
 suspend fun Server.topArtists(libraryId: String): List<Item> =
     ifThere { items("Lumiere/Music/TopArtists", mapOf("ParentId" to libraryId, "Limit" to "10")) }.orEmpty()
 
+/** A row of the music page. The names are the server's. */
+enum class MusicShelf(val kind: String, val count: Int = 20) {
+    TopAlbums("topAlbums", 10), TopSongs("topSongs", 10), Played("played"), Added("added"), Rediscover("rediscover")
+}
+
+suspend fun Server.musicShelf(libraryId: String, shelf: MusicShelf): List<Item> =
+    ifThere { items("Lumiere/Music/Shelf", mapOf("ParentId" to libraryId, "Kind" to shelf.kind, "Limit" to "${shelf.count}")) }.orEmpty()
+
+/** What a radio is built from, as the server is asked for it. */
+sealed class MusicStation(val by: String, val value: String) {
+    /** A song, an album or an artist. */
+    class Like(id: String) : MusicStation("Seed", id)
+    class Decade(year: Int) : MusicStation("Decade", "$year")
+    /** What is played and starred. */
+    data object You : MusicStation("Station", "you")
+    data object Unplayed : MusicStation("Station", "unplayed")
+    data object Library : MusicStation("Station", "library")
+}
+
+/** Songs that go with [station], in the order to play them. The last hundred to leave out are enough, and keep the address short. */
+suspend fun Server.radio(libraryId: String, station: MusicStation, except: List<String> = emptyList(), limit: Int = 50): List<Item> =
+    ifThere { items("Lumiere/Music/Radio", mapOf("ParentId" to libraryId, station.by to station.value,
+        "Exclude" to except.takeLast(100).joinToString(",").ifEmpty { null }, "Limit" to "$limit")) }.orEmpty()
+
+/** A song's level in LUFS, or null while it isn't known. The Mac measures it the first time, and keeps it. */
+suspend fun Server.loudness(itemId: String): Double? =
+    tryTo { json("Lumiere/Items/$itemId/Loudness").optDouble("Lufs") }.getOrNull()?.takeIf { it.isFinite() }
+
 /** A music library's genres; each carries one of its albums in [Item.albumId], for its card. */
 suspend fun Server.musicGenres(userId: String, libraryId: String) =
     items("MusicGenres", mapOf("userId" to userId, "ParentId" to libraryId, "Limit" to "500"))

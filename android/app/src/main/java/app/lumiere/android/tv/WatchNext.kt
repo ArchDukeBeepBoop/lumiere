@@ -28,13 +28,15 @@ object WatchNext {
         val shown = titles.take(10)
         val now = shown.map { it.id to it.positionTicks }
         if (now == published) return
-        withContext(Dispatchers.IO) {
+        // Refused or interrupted, the next one writes it again: what should have left the row would stay on it.
+        published = null
+        val written = withContext(Dispatchers.IO) {
             runCatching {
                 context.contentResolver.clear()
                 shown.forEach { context.contentResolver.insert(WatchNextPrograms.CONTENT_URI, program(context, it).toContentValues()) }
-            }
+            }.isSuccess
         }
-        published = now
+        if (written) published = now
     }
 
     private fun ContentResolver.clear() {

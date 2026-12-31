@@ -7,7 +7,7 @@ import LumiereKit
 func registerAudioOffsetTests(_ t: TestRunner) async {
     t.suite("Audio offsets") { t in
         t.test("an offset is remembered per file, and zero forgets it") {
-            let defaults = UserDefaults(suiteName: "audio-offset-test-\(UUID().uuidString)")!
+            let defaults = scratchDefaults()
             AudioOffsets.save(0.3, itemId: "a", defaults: defaults)
             t.expectEqual(AudioOffsets.saved(itemId: "a", defaults: defaults), 0.3)
             t.expectEqual(AudioOffsets.saved(itemId: "b", defaults: defaults), 0)

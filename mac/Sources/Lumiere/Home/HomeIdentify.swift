@@ -52,13 +52,8 @@ struct HomeIdentifySheet: ViewModifier {
                     onDone: { changed in
                         entry = nil
                         guard changed else { return }
-                        // Refresh first, then reload: the server scrapes the new
-                        // match asynchronously, and re-reading the cache without
-                        // asking for the refresh shows the old title straight back.
                         Task {
-                            await app.refreshMetadata(
-                                itemId: subjectId, replaceEverything: false
-                            )
+                            await app.reread(subjectId, after: "after Identify")
                             await reload()
                         }
                     }

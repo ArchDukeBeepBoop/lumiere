@@ -4,9 +4,9 @@ import Foundation
 ///
 /// The output is meant for people, not programs, but it is the only place the
 /// state, the pid and the last exit status are all available without
-/// privileges. Only those three lines are read, and anything unexpected reads
-/// as "not running", which is the safe direction: the app then checks the port
-/// before doing anything.
+/// privileges. Only a few lines are read, and anything unexpected reads as "not
+/// running", which is the safe direction: the app then checks the port before
+/// doing anything.
 public struct LaunchdJob: Equatable, Sendable {
     public var running: Bool
     public var pid: Int?
@@ -14,12 +14,16 @@ public struct LaunchdJob: Equatable, Sendable {
     public var lastExit: Int?
     /// launchd tried to start it and could not: "job state = spawn failed".
     public var spawnFailed: Bool
+    /// The server it runs, by its path.
+    public var program: String?
 
-    public init(running: Bool, pid: Int? = nil, lastExit: Int? = nil, spawnFailed: Bool = false) {
+    public init(running: Bool, pid: Int? = nil, lastExit: Int? = nil, spawnFailed: Bool = false,
+                program: String? = nil) {
         self.running = running
         self.pid = pid
         self.lastExit = lastExit
         self.spawnFailed = spawnFailed
+        self.program = program
     }
 
     /// Loaded, but launchd will not start it until it is loaded anew: every spawn
@@ -50,6 +54,8 @@ public struct LaunchdJob: Equatable, Sendable {
                 job.lastExit = Int(value.prefix { $0.isNumber })
             } else if line.hasPrefix("job state = ") {
                 job.spawnFailed = line.dropFirst("job state = ".count) == "spawn failed"
+            } else if line.hasPrefix("program = ") {
+                job.program = String(line.dropFirst("program = ".count))
             }
         }
         return job

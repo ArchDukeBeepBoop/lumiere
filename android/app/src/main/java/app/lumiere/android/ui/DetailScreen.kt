@@ -54,9 +54,9 @@ import app.lumiere.android.Screen
 import app.lumiere.android.act
 import app.lumiere.android.api.Item
 import app.lumiere.android.api.Server
+import app.lumiere.android.downloads.save
 import app.lumiere.android.list
 import app.lumiere.android.playSeries
-import app.lumiere.android.save
 import coil.compose.AsyncImage
 
 /**
@@ -82,6 +82,7 @@ fun DetailScreen(state: AppState, id: String, season: String? = null) {
             if (item.people.isNotEmpty()) item("cast") { Cast(item.people, server) { state.push(Screen.Person(it.id, it.name)) } }
             titles("Bonus Content", page.extras, server, CardShape.Wide) { state.push(Screen.Player(it.id, 0.0)) }
             titles("Related", page.similar, server) { state.push(Screen.Detail(it.id)) }
+            item("tags") { Tags(state, item, Modifier.padding(horizontal = 16.dp, vertical = 14.dp)) }
             item("facts") { Facts(factsOf(item) + fileFactsOf(page.streams)) }
         }
         IosTopBar(shown, item.name, leading = { BackCircle(state, shown) }, trailing = {
@@ -101,7 +102,7 @@ private fun LazyListScope.titles(name: String, items: List<Item>, server: Server
 @Composable
 private fun NotHere(state: AppState, page: TitlePage) {
     val problem = page.problem
-    Box(Modifier.fillMaxSize().background(Palette.ground), Alignment.Center) {
+    Box(Modifier.fillMaxSize().pageGround(), Alignment.Center) {
         when {
             problem == null -> CircularProgressIndicator(color = Palette.textSecondary)
             page.gone -> NothingHere("This title isn't on the Mac any more. It was moved or removed.")
@@ -176,6 +177,7 @@ private fun Actions(state: AppState, page: TitlePage, item: Item) {
 private fun About(item: Item) {
     var open by remember(item.id) { mutableStateOf(false) }
     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp), Arrangement.spacedBy(10.dp)) {
+        NotAllThere(item)
         item.overview?.let {
             Text(it, Modifier.clickable { open = !open }, style = IosType.body, color = Palette.textPrimary.copy(alpha = 0.9f), maxLines = if (open) Int.MAX_VALUE else 3,
                 overflow = TextOverflow.Ellipsis)

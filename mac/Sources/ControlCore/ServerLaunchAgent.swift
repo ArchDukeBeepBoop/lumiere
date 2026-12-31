@@ -78,13 +78,15 @@ public enum ServerLaunchAgent {
     /// development build opened for a test or a memory measurement rewrote the
     /// agent to name `build/Lumiere.app`'s server, and the library was served
     /// from the build folder for 45 minutes until the next install put it back
-    /// (2026-12-04). The installed app always claims; so does any copy when the
-    /// agent is missing or names a server that is gone.
-    public static func mayClaim(thisBinary: String, existingBinary: String?,
+    /// (2026-12-04). What launchd is running counts as well as the file: a copy
+    /// opened with a home folder of its own finds no file, and took the running
+    /// server over (2026-12-27). The installed app always claims; so does any copy
+    /// when neither names an installed server that is still there.
+    public static func mayClaim(thisBinary: String, existingBinary: String?, loadedBinary: String?,
                                 exists: (String) -> Bool) -> Bool {
         if isInstalled(thisBinary) { return true }
-        guard let existingBinary, existingBinary != thisBinary else { return true }
-        return !(isInstalled(existingBinary) && exists(existingBinary))
+        return ![existingBinary, loadedBinary].compactMap { $0 }
+            .contains { $0 != thisBinary && isInstalled($0) && exists($0) }
     }
 
     static func isInstalled(_ path: String) -> Bool {

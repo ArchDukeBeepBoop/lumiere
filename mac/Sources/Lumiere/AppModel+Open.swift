@@ -35,10 +35,12 @@ extension AppModel {
                     } else {
                         ids += try await repository.openLocal([url])
                     }
-                    // Not in the room, and not with Remember Recent Files off: macOS's
-                    // Recent Items is outside the window. See `RoomExposure`.
+                    // Not in the room, not a private library's file, and not with Remember
+                    // Recent Files off: macOS's Recent Items is outside the window. See
+                    // `RoomExposure`.
                     if RoomExposure.recordsRecentFile(remembers: Preference.remembersRecentFiles.value,
-                                                      inRoom: isShowingPrivateLibraries) {
+                                                      inRoom: isShowingPrivateLibraries,
+                                                      mayName: await repository.mayName(file: url)) {
                         if url.isFileURL { NSDocumentController.shared.noteNewRecentDocumentURL(url) }
                         OpenRecents.note(url)
                     }

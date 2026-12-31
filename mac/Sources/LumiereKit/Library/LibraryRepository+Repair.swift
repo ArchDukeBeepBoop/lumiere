@@ -50,6 +50,7 @@ public extension LibraryRepository {
             let runTimeTicks: Int64?
         }
 
+        let privacy = privacyFilter() ?? "1"
         let rows: [Row] = try await database.writer.read { [serverId] db in
             let request = ItemRecord
                 .select(
@@ -61,6 +62,7 @@ public extension LibraryRepository {
                 .filter(Column("type") == JellyfinItem.ItemType.episode.rawValue)
                 .filter(Column("seriesId") != nil)
                 .filter(Column("path") != nil)
+                .filter(sql: privacy)
             return try Row.fetchAll(db, request)
         }
 

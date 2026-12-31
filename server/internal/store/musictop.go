@@ -9,14 +9,17 @@ import (
 
 // libraryScope is a library view and the folders behind it, as placeholders
 // and arguments for `library_id IN (...)`.
-func (s *Store) libraryScope(parentID string) (string, []any) {
-	folders, _ := s.resolveFolders(parentID)
+func (s *Store) libraryScope(parentID string) (string, []any, error) {
+	folders, err := s.resolveFolders(parentID)
+	if err != nil {
+		return "", nil, err
+	}
 	ids := append([]string{parentID}, folders...)
 	args := make([]any, len(ids))
 	for i, id := range ids {
 		args[i] = id
 	}
-	return placeholders(len(ids)), args
+	return placeholders(len(ids)), args, nil
 }
 
 // TopArtists is a library's artists, most played first — every play of a
@@ -29,7 +32,10 @@ func (s *Store) libraryScope(parentID string) (string, []any) {
 // (creditNames). It used to look for the name anywhere in the tag, which
 // counted "Hole" on "Black Hole Sun Band" and ranked "A feat. B" beside A.
 func (s *Store) TopArtists(parentID string, limit int) ([]string, error) {
-	in, scope := s.libraryScope(parentID)
+	in, scope, err := s.libraryScope(parentID)
+	if err != nil {
+		return nil, err
+	}
 	rows, err := s.DB.Query(`
 		SELECT COALESCE(t.album_artist, ''), COALESCE(t.artists, ''), COALESCE(u.play_count, 0)
 		FROM item t LEFT JOIN user_data u ON u.item_id = t.id
@@ -125,7 +131,10 @@ func rankArtists(tracks []creditedTrack, artists map[string]artistRow, limit int
 // GenreCovers picks an album for each music genre of a library, at random
 // each time, keyed by the genre in lower case: the picture on its card.
 func (s *Store) GenreCovers(parentID string) (map[string]string, error) {
-	in, scope := s.libraryScope(parentID)
+	in, scope, err := s.libraryScope(parentID)
+	if err != nil {
+		return nil, err
+	}
 	rows, err := s.DB.Query(`
 		SELECT lower(v.value), i.id FROM item i
 		CROSS JOIN item_value v ON v.item_id = i.id AND v.kind = 'genre'

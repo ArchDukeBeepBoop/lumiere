@@ -100,7 +100,7 @@ class AuditTest {
 
     /** Only ever shorter: a file that has been split is taken off the list. */
     @Test fun `no file grows past 300 lines`() {
-        val longer = mapOf("TheaterStage.kt" to 460, "Film.kt" to 331, "Prefs.kt" to 344)
+        val longer = mapOf("TheaterStage.kt" to 460, "Film.kt" to 331, "Prefs.kt" to 318)
         none("split it", (app + tests).map { it.name to it.readLines().size }.filter { (name, lines) -> lines > (longer[name] ?: 300) }.map { (name, lines) -> "$name ($lines)" })
     }
 }

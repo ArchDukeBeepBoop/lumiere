@@ -3,106 +3,38 @@ package scanner
 import (
 	"database/sql"
 	"log/slog"
-	"os"
-	"time"
 )
 
 // Split from repair.go for the 300-line rule.
 
-func restoreAddedDates(db *sql.DB, log *slog.Logger) error {
-	// Every row the scanner wrote, found by shape rather than by the hour a
-	// particular run happened to fall in: the first repair matched one ten-
-	// minute window and left the containers written either side of it, so seven
-	// decade-old shows stayed at the top of Recently Added.
-	//
-	// A container has no path of its own to ask, so its folder is used — which
-	// for a series is the path the scanner stored on it.
-	rows, err := db.Query(`
-		SELECT id, path, date_created FROM item
-		WHERE path IS NOT NULL AND path <> ''
-		  AND date_created > ? AND date_created < ?`,
-		scanEpoch, time.Now().UTC().Format(time.RFC3339))
-	if err != nil {
-		return err
-	}
-	type fix struct{ id, when string }
-	var fixes []fix
-	for rows.Next() {
-		var id, path, current string
-		if err := rows.Scan(&id, &path, &current); err != nil {
-			rows.Close()
-			return err
-		}
-		info, err := os.Stat(path)
-		if err != nil {
-			// The file is gone; its date is the least of that row's problems.
-			continue
-		}
-		// Already the file's own date: nothing to restore. Without this every
-		// scan "restored" the same 2,000-odd rows to the value they held.
-		if when := info.ModTime().UTC().Format(time.RFC3339); when != current {
-			fixes = append(fixes, fix{id, when})
-		}
-	}
-	rows.Close()
-	if err := rows.Err(); err != nil {
-		return err
-	}
-	// Containers the scanner wrote before it stored their folder have no path
-	// to ask, so they were skipped and kept the scan's clock — seven decade-old
-	// shows sitting at the top of Recently Added. A show arrived when its first
-	// episode did, which is both derivable and true.
-	// Children found by whichever link they carry. A "Season Unknown" holds
-	// episodes that name it as their season while naming a *different* row as
-	// their series, so joining on series_id alone left those seasons stamped
-	// with the scan's clock — and a season dated today puts its show back at
-	// the top of Recently Added.
-	containers, err := db.Query(`
-		SELECT parent.id, MIN(child.date_created)
-		FROM item parent
-		JOIN item child
-		  ON child.series_id = parent.id
-		  OR child.season_id = parent.id
-		  OR child.parent_id = parent.id
-		WHERE parent.type IN ('Series', 'Season')
-		  AND (parent.path IS NULL OR parent.path = '')
-		  AND parent.date_created > ?
-		  AND child.date_created IS NOT NULL
-		GROUP BY parent.id
-		HAVING parent.date_created <> MIN(child.date_created)`, scanEpoch)
-	if err != nil {
-		return err
-	}
-	for containers.Next() {
-		var id, when string
-		if err := containers.Scan(&id, &when); err != nil {
-			containers.Close()
-			return err
-		}
-		fixes = append(fixes, fix{id, when})
-	}
-	containers.Close()
-	if err := containers.Err(); err != nil {
-		return err
-	}
+// scanEpoch is the moment the scanner first ran here. A show or season dated
+// after it was made by the scanner, from its folder's date.
+const scanEpoch = "2026-09-09T02:00:00Z"
 
-	if len(fixes) == 0 {
-		return nil
-	}
-
-	tx, err := db.Begin()
+// datedByFirstEpisode makes a show or season as old as its first episode. Its folder's date is
+// the last time a file in it was replaced, which put shows made smaller back into Recently
+// Added. Files keep the date they were added with: see addedAt.
+func datedByFirstEpisode(db *sql.DB, log *slog.Logger) error {
+	res, err := db.Exec(`
+		WITH first AS MATERIALIZED (
+			SELECT parent.id, MIN(child.date_created) AS added
+			FROM item parent
+			-- By whichever link they carry: a "Season Unknown" holds episodes that
+			-- name another show as theirs.
+			JOIN item child ON child.series_id = parent.id OR child.season_id = parent.id OR child.parent_id = parent.id
+			WHERE parent.type IN ('Series', 'Season') AND parent.date_created > ?
+			  AND child.type = 'Episode' AND child.extra_type IS NULL AND child.date_created <> ''
+			GROUP BY parent.id
+			HAVING parent.date_created > MIN(child.date_created)
+		)
+		UPDATE item SET date_created = first.added FROM first WHERE item.id = first.id`, scanEpoch)
 	if err != nil {
 		return err
 	}
-	defer tx.Rollback()
-	for _, f := range fixes {
-		if _, err := tx.Exec(
-			`UPDATE item SET date_created = ? WHERE id = ?`, f.when, f.id); err != nil {
-			return err
-		}
+	if n, _ := res.RowsAffected(); n > 0 {
+		log.Info("repair: shows dated by their first episode", "rows", n)
 	}
-	log.Info("repair: restored added dates", "rows", len(fixes))
-	return tx.Commit()
+	return nil
 }
 
 // dropPhantomSeries removes a show the scanner invented for a film.
@@ -173,7 +105,7 @@ func dropPhantomSeries(db *sql.DB, log *slog.Logger) error {
 		if err := tx.Commit(); err != nil {
 			return err
 		}
-		log.Info("repair: dropped a series invented for a film", "name", p.name)
+		log.Info("repair: dropped a series invented for a film", "series", p.id)
 	}
 	return nil
 }

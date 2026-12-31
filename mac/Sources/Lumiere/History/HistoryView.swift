@@ -103,11 +103,13 @@ struct HistoryView: View {
             }
         }
         .listStyle(.inset(alternatesRowBackgrounds: true))
+        .keepsPlace("history", order: filter.rawValue, recording: query.isEmpty)
         .scrollContentBackground(.hidden)
         .contextMenu(forSelectionType: String.self) { ids in
             if ids.count == 1, let id = ids.first {
                 Button("Play") { app.nowPlayingItemId = id }
                 Button("Open") { NotificationCenter.default.post(name: .openDetail, object: id) }
+                ShowInFinderCommand(app: app, items: (entries ?? []).filter { $0.id == id }.map(\.item))
                 Divider()
             }
             Button(ids.count == 1 ? "Remove from History" : "Remove \(ids.count) from History") { ask(Array(ids)) }

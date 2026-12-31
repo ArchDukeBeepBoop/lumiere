@@ -54,6 +54,32 @@ class MomentTest {
     }
 }
 
+class ClipTest {
+    private val next = Item(id = "b", name = "B", type = "Video")
+
+    /** The Mac's rule since 28 December: a home video ends without a card over it. */
+    @Test fun `no card counts down over a home video, unless Settings asks for one`() {
+        assertNull(carded(next, isClip = true, offersAfterClips = false))
+        assertEquals(next, carded(next, isClip = true, offersAfterClips = true))
+        assertEquals("an episode is offered either way", next, carded(next, isClip = false, offersAfterClips = false))
+        assertNull(carded(null, isClip = false, offersAfterClips = true))
+    }
+
+    /** A rule nobody calls is no rule. */
+    @Test fun `the player asks it, and Play All still goes on`() {
+        val film = Sources.main("player/Film.kt")
+        assertTrue(film.contains("carded(next, isClip, prefs.nextAfterClips)"))
+        assertTrue(film.contains("prefs.playsNext && (!isOwn || prefs.nextAfterClips)"))
+    }
+
+    @Test fun `the captions button brings back the subtitles that were on`() {
+        val all = listOf("English (Signs & Songs)", "English", "French")
+        assertEquals("French", captionsOf(all, "French"))
+        assertEquals("the fullest when none were", "English", captionsOf(all, null))
+        assertNull(captionsOf(emptyList(), "French"))
+    }
+}
+
 class EndingTest {
     private val next = Item(id = "b", name = "B", type = "Episode")
     private fun end(follows: Item? = next, filmOnTv: Boolean = false, sleeping: Boolean = false, inARow: Int = 0, askAfter: Int = 3, hours: Int = 0) =
@@ -120,5 +146,15 @@ class EndingTest {
         val retries = Retries()
         assertEquals(listOf(true, true, true, true, false), List(5) { retries.again(100.0) })
         assertTrue("it got further, so it counts afresh", retries.again(130.0))
+    }
+
+    @Test fun `regression - the next episode's buttons are not crushed on a phone held sideways`() {
+        assertFalse("a phone sideways: the picture goes beside the words", standsUpright(411))
+        assertTrue("a television", standsUpright(540))
+    }
+
+    @Test fun `regression - the screen does not turn between two episodes`() {
+        val held = Sources.kotlin("main").filter { "ImmersiveLandscape()" in it.readText() }.map { it.name }.toSet()
+        assertEquals("each film has a player of its own, so none of them may hold the screen", setOf("App.kt", "Window.kt"), held)
     }
 }

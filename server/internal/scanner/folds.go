@@ -12,8 +12,8 @@ import (
 
 // foldEpisodeFilms turns films that are really episodes back into a show.
 //
-// The scanner filed `Private/Midori no Niwa/… Episode 2.mp4` as a film
-// called "Midori no Niwa": a file two levels deep with no season folder
+// The scanner filed `Shows/Slow River Post/… Episode 2.mp4` as a film
+// called "Slow River Post": a file two levels deep with no season folder
 // read as a movie in its own folder. televisionFolder fixes that for new
 // files; this fixes the rows already written. The rule is the library's:
 // a folder in a library declared as shows is a show, one file or forty.
@@ -63,7 +63,7 @@ func foldEpisodeFilms(db *sql.DB, log *slog.Logger) (int, error) {
 		series, year := CleanTitle(filepath.Base(dir))
 		layout := Layout{
 			Kind: KindEpisode, Series: series, SeriesPath: dir,
-			Season: season, Episode: episode, Title: series, Year: year,
+			Season: season, Episode: episode, Title: series, Year: year, Folder: dir,
 		}
 		if err := foldOne(db, f.id, f.path, f.library, layout); err != nil {
 			log.Info("repair: could not fold film into show", "path", f.path, "error", err)
@@ -98,13 +98,15 @@ func foldOne(db *sql.DB, id, path, libraryID string, layout Layout) error {
 		index = layout.Episode
 		name = fmt.Sprintf("Episode %d", layout.Episode)
 	}
-	_, err = tx.Exec(`
-		UPDATE item SET type = 'Episode', name = ?, sort_name = ?,
+	if _, err := tx.Exec(`
+		UPDATE item SET type = 'Episode',
 		    parent_id = ?, series_id = ?, parent_index_number = ?, index_number = ?,
 		    production_year = NULL
 		WHERE id = ?`,
-		name, name, seasonID, seriesID, layout.Season, index, id)
-	if err != nil {
+		seasonID, seriesID, layout.Season, index, id); err != nil {
+		return err
+	}
+	if err := rename(tx, id, name); err != nil {
 		return err
 	}
 	return tx.Commit()
@@ -138,6 +140,9 @@ func restoreSpecials(db *sql.DB, log *slog.Logger) (int, error) {
 			return 0, err
 		}
 		candidates = append(candidates, r)
+	}
+	if err := rows.Err(); err != nil {
+		return 0, err
 	}
 	rows.Close()
 
@@ -188,6 +193,9 @@ func RelinkSeasonExtras(db *sql.DB, roots []Root, log *slog.Logger) (int, error)
 			return 0, err
 		}
 		files = append(files, f)
+	}
+	if err := rows.Err(); err != nil {
+		return 0, err
 	}
 	rows.Close()
 

@@ -4,6 +4,10 @@ import (
 	"database/sql"
 	"fmt"
 	"os"
+	"path/filepath"
+	"strings"
+
+	"lumiere-server/internal/safefs"
 )
 
 // ensureSeries finds or creates the show a scanned episode belongs to.
@@ -91,8 +95,14 @@ func yearApart(a, b string) bool {
 	return errA == nil && errB == nil
 }
 
-// ensureSeason does the same for the season beneath it.
+// ensureSeason does the same for the season beneath it: the one kept for the file's folder,
+// the one of that name, the one of that number whose own folder is gone or was never known,
+// or a new one. By name alone a season somebody had renamed was made again beside it, and of
+// two called "Season 1" either could take the file.
 func ensureSeason(tx *sql.Tx, libraryID, seriesID string, layout Layout) (string, error) {
+	if id, err := seasonOfFolder(tx, seriesID, layout); id != "" || err != nil {
+		return id, err
+	}
 	name := "Season Unknown"
 	switch {
 	case layout.Season == 0:
@@ -112,6 +122,9 @@ func ensureSeason(tx *sql.Tx, libraryID, seriesID string, layout Layout) (string
 	if err != sql.ErrNoRows {
 		return "", err
 	}
+	if id, err := seasonOfNumber(tx, seriesID, layout); id != "" || err != nil {
+		return id, err
+	}
 
 	id = ItemID("season:" + seriesID + ":" + name)
 	var index any
@@ -127,4 +140,47 @@ func ensureSeason(tx *sql.Tx, libraryID, seriesID string, layout Layout) (string
 		id, name, name, libraryID, seriesID, seriesID, index,
 		folderDate(layout.SeriesPath))
 	return id, err
+}
+
+// seasonOfFolder is the season kept for the folder a file is in, or for one above it: its
+// number is the file's, or it has none, like "Book One - Water".
+func seasonOfFolder(tx *sql.Tx, seriesID string, layout Layout) (string, error) {
+	if layout.SeriesPath == "" {
+		return "", nil
+	}
+	for dir := layout.Folder; strings.HasPrefix(dir, layout.SeriesPath+"/"); dir = filepath.Dir(dir) {
+		var id string
+		err := tx.QueryRow(`SELECT id FROM item WHERE type = 'Season' AND parent_id = ? AND path = ?
+			AND (index_number IS NULL OR index_number = ?) LIMIT 1`, seriesID, dir, layout.Season).Scan(&id)
+		if err != sql.ErrNoRows {
+			return id, err
+		}
+	}
+	return "", nil
+}
+
+// seasonOfNumber is the season of that number under another name. For a file in a folder of its
+// own under the show, not one whose folder is there: that is another part of the season, or
+// another cut.
+func seasonOfNumber(tx *sql.Tx, seriesID string, layout Layout) (string, error) {
+	if layout.Season < 0 {
+		return "", nil
+	}
+	apart := layout.Folder != "" && layout.Folder != layout.SeriesPath
+	rows, err := tx.Query(`SELECT id, COALESCE(path, '') FROM item
+		WHERE type = 'Season' AND parent_id = ? AND index_number = ? ORDER BY date_created, id`, seriesID, layout.Season)
+	if err != nil {
+		return "", err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id, path string
+		if err := rows.Scan(&id, &path); err != nil {
+			return "", err
+		}
+		if !apart || path == "" || safefs.Gone(path) {
+			return id, nil
+		}
+	}
+	return "", rows.Err()
 }

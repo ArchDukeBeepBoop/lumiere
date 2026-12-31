@@ -123,7 +123,9 @@ func (s *Store) AddLibraryFolder(libraryID, path string) error {
 	}
 	defer tx.Rollback()
 	var n int
-	tx.QueryRow(`SELECT count(*) FROM item WHERE id = ? AND type = 'CollectionFolder'`, libraryID).Scan(&n)
+	if err := tx.QueryRow(`SELECT count(*) FROM item WHERE id = ? AND type = 'CollectionFolder'`, libraryID).Scan(&n); err != nil {
+		return err
+	}
 	if n == 0 {
 		return ErrNoItem
 	}
@@ -140,7 +142,9 @@ func addFolder(tx *sql.Tx, viewID, path string) error {
 	}
 	// One folder, one library: the files inside carry a single library_id.
 	var taken int
-	tx.QueryRow(`SELECT count(*) FROM library_folder lf JOIN item f ON f.id = lf.folder_id WHERE f.path = ?`, path).Scan(&taken)
+	if err := tx.QueryRow(`SELECT count(*) FROM library_folder lf JOIN item f ON f.id = lf.folder_id WHERE f.path = ?`, path).Scan(&taken); err != nil {
+		return err
+	}
 	if taken > 0 {
 		return ErrBadLibrary
 	}
@@ -202,8 +206,14 @@ func (s *Store) RemoveLibrary(libraryID string) error {
 	var folders []string
 	for rows.Next() {
 		var f string
-		rows.Scan(&f)
+		if err := rows.Scan(&f); err != nil {
+			rows.Close()
+			return err
+		}
 		folders = append(folders, f)
+	}
+	if err := rows.Err(); err != nil {
+		return err
 	}
 	rows.Close()
 	for _, f := range folders {
@@ -225,15 +235,9 @@ func dropFolder(tx *sql.Tx, viewID, folderID string) error {
 	if n, _ := res.RowsAffected(); n == 0 {
 		return ErrNoItem
 	}
-	for _, stmt := range []string{
-		`DELETE FROM image WHERE item_id IN (SELECT id FROM item WHERE library_id = ?)`,
-		`DELETE FROM stream WHERE item_id IN (SELECT id FROM item WHERE library_id = ?)`,
-		`DELETE FROM item_value WHERE item_id IN (SELECT id FROM item WHERE library_id = ?)`,
-		`DELETE FROM item WHERE library_id = ?`,
-	} {
-		if _, err := tx.Exec(stmt, folderID); err != nil {
-			return err
-		}
+	if err := forgetWhere(tx, `item_id IN (SELECT id FROM item WHERE library_id = ?)`, folderID); err != nil {
+		return err
 	}
-	return nil
+	_, err = tx.Exec(`DELETE FROM item WHERE library_id = ?`, folderID)
+	return err
 }

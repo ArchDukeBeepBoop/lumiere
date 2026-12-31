@@ -79,7 +79,7 @@ func (s *Store) CorrectProviderTitles() (shifted, generic int, err error) {
 			if verdict == TitleMatches {
 				continue
 			}
-			if _, err := tx.Exec(`INSERT OR REPLACE INTO item_value (item_id, kind, value) VALUES (?, 'name:before-file-title', ?)`, e.id, e.name); err != nil {
+			if err := SetValue(tx, e.id, "name:before-file-title", e.name); err != nil {
 				return 0, 0, err
 			}
 			if _, err := tx.Exec(`UPDATE item SET name = ?, sort_name = ? WHERE id = ?`, e.own, e.own, e.id); err != nil {

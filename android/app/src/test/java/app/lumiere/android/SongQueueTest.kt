@@ -49,4 +49,16 @@ class SongQueueTest {
     @Test fun `an order made by hand is the order a later shuffle ends in`() {
         assertEquals("eabcd", queue.move(4, 0).shuffled(Random(1)).inOrder().order)
     }
+
+    /** Music that keeps going adds to the end, and never the same song twice. */
+    @Test fun `similar songs come after everything, shuffled or not`() {
+        fun song(id: String) = Item(id = id, name = id, type = "Audio")
+        val more = listOf("b", "x", "y").map(::song)
+        val queue = SongQueue(listOf("a", "b", "c").map(::song), 1)
+        assertEquals(listOf("a", "b", "c", "x", "y"), queue.append(more).songs.map { it.id })
+        assertEquals("b", queue.append(more).current?.id)
+        val mixed = queue.shuffled(Random(3)).append(more)
+        assertEquals(listOf("x", "y"), mixed.songs.takeLast(2).map { it.id })
+        assertEquals("in order again, they are still last", listOf("a", "b", "c", "x", "y"), mixed.inOrder().songs.map { it.id })
+    }
 }

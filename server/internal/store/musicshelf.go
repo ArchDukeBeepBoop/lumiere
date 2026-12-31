@@ -28,7 +28,10 @@ type shelfTrack struct {
 // MusicShelf is a row of a music library, as ids in order. day changes what
 // "rediscover" picks, so the row holds still for a day.
 func (s *Store) MusicShelf(parentID, kind, day string, limit int) ([]string, error) {
-	in, scope := s.libraryScope(parentID)
+	in, scope, err := s.libraryScope(parentID)
+	if err != nil {
+		return nil, err
+	}
 	rows, err := s.DB.Query(`
 		SELECT t.id, COALESCE(t.parent_id, ''), t.name, COALESCE(u.last_played, ''),
 		       COALESCE(u.play_count, 0), COALESCE(u.is_favorite, 0)

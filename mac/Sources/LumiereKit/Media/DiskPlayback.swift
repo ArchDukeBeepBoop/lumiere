@@ -23,6 +23,6 @@ public enum DiskPlayback {
         isReadable: (String) -> Bool = { FileManager.default.isReadableFile(atPath: $0) }
     ) -> URL? {
         guard enabled, directPlay, let path, !path.isEmpty, isReadable(path) else { return nil }
-        return URL(fileURLWithPath: path)
+        return URL(fileURLWithPath: path, isDirectory: false)
     }
 }

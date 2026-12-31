@@ -14,7 +14,7 @@ func backupListingTests() {
     let away = BackupListing.read(backupDir: here, mirrorPath: "/Volumes/not-here/Backups", dataDir: data)
     expect(away.mirror?.attached == false && away.backups.count == 1, "a disk that is away is said to be away")
     let control = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("Lumiere/Control")
-    for name in ["BackupRows", "BackupBrowser", "BackupRestorer", "ServerSettingsView", "PictureFolder", "ServerProcess", "ServerProcess+Agent"] {
+    for name in ["MenuView", "BackupBrowser", "BackupRestorer", "MacServerPage", "PictureFolder", "ServerProcess", "ServerProcess+Agent"] {
         let text = (try? String(contentsOf: control.appendingPathComponent(name + ".swift"), encoding: .utf8)) ?? ""
         for waits in ["contentsOfDirectory", "OldCopies.list", "resourceValues", "fileURLWithPath: mirror", "fileURLWithPath: folder"] {
             expect(!text.isEmpty && !text.contains(waits), "\(name) does not wait on a disk: \(waits)")

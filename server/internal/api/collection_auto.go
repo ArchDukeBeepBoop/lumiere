@@ -3,9 +3,9 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"path/filepath"
-	"strings"
 	"time"
 
 	"lumiere-server/internal/metadata"
@@ -18,27 +18,39 @@ import (
 // in it, and so in its room.
 
 // dress names a collection after its film series and gives it the series'
-// synopsis, poster and backdrop. A name set by hand (lock:name) is kept.
-func (h CollectionSuggestHandler) dress(ctx context.Context, tmdb *metadata.TMDB, id, series string) {
+// synopsis, poster and backdrop. What was set by hand is kept: a name or a synopsis for
+// good, a picture unless everything is to be replaced.
+func (h CollectionSuggestHandler) dress(ctx context.Context, tmdb *metadata.TMDB, id, series string, over metadata.Over) error {
 	info, err := tmdb.Collection(ctx, series)
 	if err != nil {
 		h.Log.Info("collections: series not read", "tmdb", series, "error", err)
-		return
+		return err
 	}
-	if info.Name != "" && h.Store.ItemValue(id, "lock:name") == "" {
+	if info.Name != "" && !h.Store.IsLocked(id, "name") {
 		h.Store.DB.Exec(`UPDATE item SET name = ?, sort_name = ? WHERE id = ?`, info.Name, info.Name, id)
 	}
-	if info.Overview != "" {
+	if info.Overview != "" && !h.Store.IsLocked(id, "overview") {
 		h.Store.DB.Exec(`UPDATE item SET overview = ? WHERE id = ?`, info.Overview, id)
 	}
 	e := &metadata.Enricher{Store: h.Store, TMDB: tmdb, ImageDir: h.imageDir(), Log: h.Log}
+	fetch := e.FetchImage
+	if over == metadata.Everything {
+		fetch = e.ReplaceImage
+	}
+	var failed error
 	if info.PosterPath != "" {
-		e.FetchImage(id, "Primary", "w780"+info.PosterPath)
-		h.Store.SetItemValue(id, "art:mosaic", "") // a real poster replaces a made one
+		// A real poster replaces a made one, once it is there.
+		if failed = fetch(id, "Primary", "w780"+info.PosterPath); failed == nil {
+			failed = h.Store.SetItemValue(id, "art:mosaic", "")
+		}
 	}
 	if info.BackdropPath != "" {
-		e.FetchImage(id, "Backdrop", "w1280"+info.BackdropPath)
+		failed = errors.Join(failed, fetch(id, "Backdrop", "w1280"+info.BackdropPath))
 	}
+	if failed != nil {
+		h.Log.Info("collections: artwork not fetched", "id", id, "error", failed)
+	}
+	return failed
 }
 
 func (h CollectionSuggestHandler) imageDir() string {
@@ -72,7 +84,10 @@ func (h CollectionSuggestHandler) Scan(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 2*time.Minute)
 	defer cancel()
-	series := h.Store.ItemValue(id, "tmdb_collection")
+	series, err := h.Store.ItemValue(id, "tmdb_collection")
+	if unread(w, h.Log, err) {
+		return
+	}
 	if series == "" {
 		series = h.majoritySeries(id)
 	}
@@ -86,7 +101,7 @@ func (h CollectionSuggestHandler) Scan(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	h.Store.SetItemValue(id, "tmdb_collection", series)
-	h.dress(ctx, tmdb, id, series)
+	h.dress(ctx, tmdb, id, series, metadata.Automatic)
 	added := h.FillFromSeries(ctx, false)
 	writeJSON(w, http.StatusOK, map[string]any{"Found": true, "Added": added})
 }
@@ -132,7 +147,8 @@ func (h CollectionSuggestHandler) Discover(w http.ResponseWriter, r *http.Reques
 		if info, err := tmdb.Collection(ctx, m.ID); err == nil {
 			d.Parts = len(info.Parts)
 			for _, p := range info.Parts {
-				for _, id := range h.Store.ItemsWithTmdb(p.ID) {
+				here, _ := h.Store.FilmsWithTmdb(p.ID)
+				for _, id := range here {
 					d.Held = append(d.Held, heldFilm{Id: id, Library: LibraryView(h.Store.ItemLibrary(id))})
 				}
 			}
@@ -176,11 +192,6 @@ func (h CollectionSuggestHandler) CreateFromSeries(w http.ResponseWriter, r *htt
 		return
 	}
 	h.Store.SetItemValue(id, "tmdb_collection", series)
-	h.dress(ctx, tmdb, id, series)
+	h.dress(ctx, tmdb, id, series, metadata.Automatic)
 	writeJSON(w, http.StatusOK, map[string]string{"Id": id})
-}
-
-func (h CollectionSuggestHandler) privateViews() []string {
-	raw, _ := h.Store.Meta(metaPrivateLibraries)
-	return strings.Split(raw, ",")
 }

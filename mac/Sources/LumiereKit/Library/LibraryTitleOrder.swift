@@ -1,7 +1,7 @@
 import Foundation
 
 /// Which name a library's titles go by, and which sits under it — chosen per
-/// library in Settings › Look › Title Order.
+/// library in Settings › Library › Title Order.
 ///
 /// A scraped library is usually best by its metadata title. A library whose
 /// folders are named the way their owner knows them, with romaji under them,
@@ -95,10 +95,13 @@ public enum LibraryTitleOrder: String, CaseIterable, Identifiable, Sendable {
     }
 
     /// A show's or a season's folder, a film's file name without extension.
+    ///
+    /// Read as text. A file URL asks the disk whether the path is a folder, and
+    /// every card drawn asked: 8 ms each, or a frozen window with the disk asleep.
     public static func folderName(_ item: ItemRecord) -> String? {
         guard let path = item.path, !path.isEmpty else { return nil }
-        let url = URL(fileURLWithPath: path)
-        let name = item.isFolder ? url.lastPathComponent : url.deletingPathExtension().lastPathComponent
+        let last = (path as NSString).lastPathComponent
+        let name = item.isFolder ? last : (last as NSString).deletingPathExtension
         return name.isEmpty ? nil : name
     }
 }

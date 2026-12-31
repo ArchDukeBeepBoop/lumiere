@@ -75,11 +75,9 @@ final class ServerProcess {
 
     /// Starts the server — or takes over the one already answering on 8098.
     ///
-    /// Never a second. On 2026-11-09 this app lost track of a healthy server
-    /// and started another, which could not bind the port, exited, was
-    /// restarted, and was given up on after five tries — while the first went
-    /// on serving, unseen. A server that answers is adopted instead. Start
-    /// Fresh skips the check: it is a restart with a flag, never an adoption.
+    /// Never a second, which could not bind the port and was given up on while the
+    /// first went on serving, unseen (2026-11-09). A server that answers is adopted.
+    /// Start Fresh skips the check: it is a restart with a flag, never an adoption.
     func start(fresh: Bool = false) {
         guard state != .running, state != .starting, process?.isRunning != true else { return }
         if mode == .agent {
@@ -177,17 +175,18 @@ final class ServerProcess {
     }
 
     /// Stops the server and waits for it to be gone, so its database file
-    /// is closed before anything replaces it.
-    func stopAndWait() async {
+    /// is closed before anything replaces it. False when something still answers.
+    @discardableResult
+    func stopAndWait() async -> Bool {
         if mode == .agent {
-            await agentStopAndWait()
-            return
+            guard await agentStopAndWait() else { return false }
+        } else {
+            let running = process
+            stop()
+            for _ in 0..<100 where running?.isRunning == true { try? await Task.sleep(for: .milliseconds(100)) }
+            if running?.isRunning == true { return false }
         }
-        let running = process
-        stop()
-        for _ in 0..<100 where running?.isRunning == true {
-            try? await Task.sleep(for: .milliseconds(100))
-        }
+        return await !isLive()
     }
 
     /// Poll until the server answers, so "running" means *serving* rather than

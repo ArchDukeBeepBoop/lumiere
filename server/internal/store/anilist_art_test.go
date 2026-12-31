@@ -31,11 +31,11 @@ func TestAniListRecheckPutsBackOnlyTheUnmatchedOnce(t *testing.T) {
 
 func TestAniListArtIsOnUnlessTurnedOff(t *testing.T) {
 	s := testStore(t)
-	if !s.AniListArtOn() {
+	if on, err := s.AniListArtOn(); !on || err != nil {
 		t.Fatal("on by default")
 	}
 	s.SetMeta(MetaAniListArt, "off")
-	if s.AniListArtOn() {
+	if on, _ := s.AniListArtOn(); on {
 		t.Fatal("off when turned off")
 	}
 }

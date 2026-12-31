@@ -65,6 +65,7 @@ struct CardPoster: View {
         .coverHeldBack(libraryId: face.item.libraryId, isHovering: face.isHovering)
         .overlay(alignment: .bottom) { if showsProgress { progress } }
         .overlay(alignment: .topLeading) { unwatched }
+        .incompleteMark(face.item)
         .clipped()
     }
 

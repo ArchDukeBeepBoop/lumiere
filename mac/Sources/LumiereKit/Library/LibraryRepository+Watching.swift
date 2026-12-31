@@ -79,10 +79,11 @@ public extension LibraryRepository {
     func applyLocalProgress(
         itemId: String, positionSeconds: Double, played: Bool? = nil, announce: Bool = true
     ) async throws {
+        guard let ticks = Ticks.from(seconds: positionSeconds) else { return }
         try await database.writer.write { db in
             var record = try UserDataRecord.fetchOne(db, key: itemId)
                 ?? UserDataRecord(itemId: itemId, from: nil, updatedAt: Date())
-            record.playbackPositionTicks = Int64(positionSeconds * 10_000_000)
+            record.playbackPositionTicks = ticks
             if let played { record.played = played }
             record.updatedAt = Date()
             // So Continue Watching reorders the moment you stop, rather than at the

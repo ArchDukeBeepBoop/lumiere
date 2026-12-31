@@ -21,7 +21,7 @@ extension DetailView {
     /// keyed to whichever item was right-clicked. Labels match the shared menu.
     func seasonActions(_ season: LibraryEntry, model: DetailModel) -> MetadataActions? {
         guard let app, app.client != nil else { return nil }
-        return MetadataActions(
+        var actions = MetadataActions(
             itemId: season.id,
             title: season.item.name,
             refresh: { replaceEverything in
@@ -70,7 +70,7 @@ extension DetailView {
             } : nil,
             removeFromLibrary: !Preference.allowsRemoval.value ? nil : {
                 if await app.repository?.removeFromLibrary(itemId: season.id) == true {
-                    app.report("\(season.item.name) removed. Restore it from Settings › Library.")
+                    app.report("\(season.item.name) removed. Restore it from Settings › Upkeep.")
                     await model.load()
                 }
             },
@@ -84,6 +84,8 @@ extension DetailView {
                 }
             }
         )
+        actions.showInFinder = app.showInFinder([season.item])
+        return actions
     }
 
     /// What right-clicking a Related poster offers.
@@ -132,6 +134,7 @@ extension DetailView {
         // Identify… on related titles too: a similar title or an extra matched
         // to the wrong listing was fixable only by opening it first.
         if entry.isIdentifiable { actions.identify = { identifySeason = entry } }
+        actions.showInFinder = app.showInFinder([entry.item])
         return actions
     }
 }

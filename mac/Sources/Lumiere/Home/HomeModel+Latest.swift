@@ -32,7 +32,7 @@ extension HomeModel {
     /// and miss another. Asking for more of the same ordered query cannot.
     func latestTiles(
         libraryId: String?, hidden: Set<String>, excludingLibraries: Set<String> = []
-    ) async -> [LibraryEntry] {
+    ) async -> [LibraryEntry]? {
         await Self.latestTiles(
             repository: repository, libraryId: libraryId,
             hidden: hidden, target: Self.shelfLength,
@@ -44,22 +44,11 @@ extension HomeModel {
     /// libraries' own order, empty shelves left out.
     static func latestShelves(
         libraries: [LibraryRecord], repository: LibraryRepository, hidden: Set<String>
-    ) async -> [(LibraryRecord, [LibraryEntry])] {
-        let filled = await withTaskGroup(of: (Int, [LibraryEntry]).self) { group in
-            for (index, library) in libraries.enumerated() {
-                group.addTask {
-                    (index, await latestTiles(repository: repository, libraryId: library.id,
-                                              hidden: hidden, target: shelfLength))
-                }
-            }
-            var byIndex: [Int: [LibraryEntry]] = [:]
-            for await (index, entries) in group { byIndex[index] = entries }
-            return byIndex
+    ) async -> [(LibraryRecord, [LibraryEntry]?)] {
+        let filled = await libraries.sideBySide {
+            await latestTiles(repository: repository, libraryId: $0.id, hidden: hidden, target: shelfLength)
         }
-        return libraries.enumerated().compactMap { index, library in
-            guard let entries = filled[index], !entries.isEmpty else { return nil }
-            return (library, entries)
-        }
+        return zip(libraries, filled).filter { $1?.isEmpty != true }
     }
 
     /// Which libraries the whole-library Recently Added row leaves out. The
@@ -86,15 +75,17 @@ extension HomeModel {
         hidden: Set<String>,
         target: Int,
         excludingLibraries: Set<String> = []
-    ) async -> [LibraryEntry] {
+    ) async -> [LibraryEntry]? {
         var slots: [LatestShelf.Slot] = []
 
         for limit in LatestShelf.fillSteps {
-            let raw = (try? await repository.entries(
+            let read = try? await repository.entries(
                 types: shelfTypes,
                 sort: .latestContent, descending: true,
                 libraryId: libraryId, limit: limit
-            )) ?? []
+            )
+            // Nothing read at all is no answer, and the caller keeps what it shows.
+            guard let raw = read ?? (slots.isEmpty ? nil : []) else { return nil }
 
             // A failed step keeps what the last one found rather than replacing it.
             // Assigning unconditionally meant a transient error on the *second*

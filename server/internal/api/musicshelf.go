@@ -85,6 +85,9 @@ var measuring sync.Mutex
 // first time and kept. 404 when it can't be told, which is not "0".
 func (h ItemsHandler) Loudness(w http.ResponseWriter, r *http.Request) {
 	item, err := h.Store.ItemByID(store.NormalizeID(r.PathValue("id")))
+	if unread(w, h.Log, err) {
+		return
+	}
 	if err != nil || item.Type != "Audio" || item.Path == "" {
 		http.NotFound(w, r)
 		return
@@ -94,9 +97,13 @@ func (h ItemsHandler) Loudness(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	measuring.Lock()
-	defer measuring.Unlock()
+	// A known song doesn't wait for another to be measured.
 	lufs, known, err := h.Store.Loudness(item.ID, info.Size())
+	if err == nil && !known {
+		measuring.Lock()
+		defer measuring.Unlock()
+		lufs, known, err = h.Store.Loudness(item.ID, info.Size())
+	}
 	if err == nil && !known {
 		ffmpeg := media.FindFFmpeg()
 		if ffmpeg == "" || r.Context().Err() != nil {

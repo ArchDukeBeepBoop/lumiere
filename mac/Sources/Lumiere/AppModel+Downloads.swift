@@ -11,7 +11,10 @@ extension AppModel {
     func refreshDownloads() async {
         guard let downloads else { return }
         // A failed read keeps what is shown: no answer is not nothing.
-        if let fresh = try? await downloads.records() { downloadRecords = fresh }
+        guard let fresh = try? await downloads.records() else { return }
+        let gone = await DownloadManager.missing(fresh)
+        if gone != missingDownloads { missingDownloads = gone }
+        downloadRecords = fresh
     }
 
     func download(itemId: String) async {

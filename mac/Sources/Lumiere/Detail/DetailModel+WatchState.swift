@@ -13,8 +13,19 @@ extension DetailModel {
     func toggleWatched() async {
         guard let entry else { return }
         let newValue = !entry.isPlayed
-        await repository.setPlayed(itemId: itemId, played: newValue)
-        self.entry = try? await repository.entry(id: itemId)
+        let saved = await repository.setPlayed(itemId: itemId, played: newValue)
+        await reread { if saved { $0.played = newValue; $0.unplayedItemCount = nil } }
+    }
+
+    /// The title as the cache now has it. One opened from a server list may have no row
+    /// here: the page then keeps what it shows, with the change on it.
+    private func reread(_ change: (inout UserDataRecord) -> Void) async {
+        if let fresh = try? await repository.entry(id: itemId) { return entry = fresh }
+        guard var shown = entry else { return }
+        var state = shown.userData ?? UserDataRecord(itemId: itemId, from: nil, updatedAt: Date())
+        change(&state)
+        shown.userData = state
+        entry = shown
     }
 
     /// Marks every title in this collection, then re-reads the members, whose
@@ -27,8 +38,8 @@ extension DetailModel {
     func toggleFavourite() async {
         guard let entry else { return }
         let newValue = !(entry.userData?.isFavorite ?? false)
-        await repository.setFavorite(itemId: itemId, favorite: newValue)
-        self.entry = try? await repository.entry(id: itemId)
+        let saved = await repository.setFavorite(itemId: itemId, favorite: newValue)
+        await reread { if saved { $0.isFavorite = newValue } }
     }
 
     /// Marks one member of a collection watched, from the shelf's own menu.
@@ -62,6 +73,7 @@ extension DetailModel {
         selectedSeasonId = seasonId
         episodes = []
         await loadEpisodes()
+        guard seasonId == selectedSeasonId else { return }
         // A season switch from the picker is a deliberate browse, not a resume —
         // lead with that season's first unwatched episode rather than leaving the
         // previous season's hero on screen with a now-empty strip around it.

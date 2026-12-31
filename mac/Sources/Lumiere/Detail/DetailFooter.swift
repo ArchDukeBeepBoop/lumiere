@@ -12,6 +12,7 @@ struct DetailFooter: View {
     let item: ItemRecord
     let source: MediaSource?
     let capabilities: SystemCapabilities
+    var app: AppModel?
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: Theme.Space.lg) {
@@ -21,12 +22,17 @@ struct DetailFooter: View {
                         ? " · found loose in the show's folder, so filed under Extras" : ""))
                     .font(Theme.Font.caption)
                     .foregroundStyle(Theme.Palette.textMuted)
-                Text(filename)
-                    .font(Theme.Font.caption)
-                    .foregroundStyle(Theme.Palette.textSecondary)
-                    .lineLimit(1)
-                    .truncationMode(.middle)
-                    .textSelection(.enabled)
+                HStack(alignment: .firstTextBaseline, spacing: Theme.Space.md) {
+                    Text(filename)
+                        .foregroundStyle(Theme.Palette.textSecondary)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                        .textSelection(.enabled)
+                    ShowInFinderCommand(app: app, items: [shownFile])
+                        .buttonStyle(.link)
+                        .fixedSize()
+                }
+                .font(Theme.Font.caption)
             }
 
             Spacer(minLength: Theme.Space.lg)
@@ -53,6 +59,13 @@ struct DetailFooter: View {
                 .fill(Theme.Palette.border)
                 .frame(height: 1)
         }
+    }
+
+    /// The copy that is picked, where a title has several.
+    private var shownFile: ItemRecord {
+        var shown = item
+        if let path = source?.path, !path.isEmpty { shown.path = path }
+        return shown
     }
 
     /// Always the real filename here, whatever the title style is set to. The

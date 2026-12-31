@@ -46,7 +46,10 @@ func (s *Store) MusicRadio(parentID string, seed RadioSeed, exclude []string, li
 }
 
 func (s *Store) radioTracks(parentID string) ([]radioTrack, error) {
-	in, scope := s.libraryScope(parentID)
+	in, scope, err := s.libraryScope(parentID)
+	if err != nil {
+		return nil, err
+	}
 	rows, err := s.DB.Query(`
 		SELECT t.id, COALESCE(t.parent_id, ''), t.name, COALESCE(NULLIF(t.album_artist, ''), t.artists, ''),
 		       COALESCE(t.production_year, 0), COALESCE(u.play_count, 0), COALESCE(u.is_favorite, 0),

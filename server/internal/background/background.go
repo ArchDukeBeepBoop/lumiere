@@ -62,13 +62,23 @@ func Stopping() bool { return ctx.Err() != nil }
 // Sleep pauses for d, or less if shutdown begins. False means stop.
 //
 // Every scheduled pass waits here between runs, so it is also where they wait
-// for a film to end: a pass due while something plays starts after it.
+// for a film to end, or for a pause from the menu: a pass due then starts after.
 func Sleep(d time.Duration) bool {
+	return rest(d) && WaitWhileWatching()
+}
+
+// SleepThroughPause waits for films but not for a pause: for what must not miss a day, the
+// backup, and for staying reachable at home.
+func SleepThroughPause(d time.Duration) bool {
+	return rest(d) && waitWhile(IsWatching)
+}
+
+func rest(d time.Duration) bool {
 	t := time.NewTimer(d)
 	defer t.Stop()
 	select {
 	case <-t.C:
-		return WaitWhileWatching()
+		return true
 	case <-ctx.Done():
 		return false
 	}

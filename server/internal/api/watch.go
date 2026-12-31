@@ -1,6 +1,7 @@
 package api
 
 import (
+	"cmp"
 	"encoding/json"
 	"log/slog"
 	"net/http"
@@ -57,8 +58,10 @@ func (h WatchHandler) Playing(stopped bool) http.HandlerFunc {
 		// The server's own work waits while this plays. See background.Playing.
 		if stopped {
 			background.Stopped(id)
+			background.StoppedOn(watchingFrom(r))
 		} else {
 			background.Playing(id)
+			background.PlayingOn(watchingFrom(r), deviceName(r))
 		}
 		if err := h.Store.RecordProgress(store.Progress{
 			ItemID:        id,
@@ -75,7 +78,13 @@ func (h WatchHandler) Playing(stopped bool) http.HandlerFunc {
 		if stopped {
 			h.Log.Info("playback stopped", "item", id,
 				"position_seconds", report.PositionTicks/10_000_000)
-			if h.Store.FinishIfWatched(id, report.PositionTicks) {
+			finished, err := h.Store.FinishIfWatched(id, report.PositionTicks)
+			if err != nil {
+				h.Log.Error("cannot mark watched", "error", err, "item", id)
+				writeJSON(w, http.StatusInternalServerError, errorBody{"could not record that it was watched"})
+				return
+			}
+			if finished {
 				h.Log.Info("marked watched: stopped past the watched point", "item", id)
 			}
 		}
@@ -135,4 +144,20 @@ func (h WatchHandler) mutate(write func(string) error, what string) http.Handler
 		}
 		writeJSON(w, http.StatusOK, out)
 	}
+}
+
+// watchingFrom tells one device from another. A report from one that sends no id is its
+// sign-in's.
+func watchingFrom(r *http.Request) string {
+	if id := CredentialsFrom(r.Header).DeviceID; id != "" {
+		return id
+	}
+	sess, _ := SessionFrom(r.Context())
+	return sess.DeviceID
+}
+
+// deviceName is the name the device gives itself, for Lumiere's menu.
+func deviceName(r *http.Request) string {
+	creds := CredentialsFrom(r.Header)
+	return cmp.Or(creds.Device, creds.Client, "A device")
 }

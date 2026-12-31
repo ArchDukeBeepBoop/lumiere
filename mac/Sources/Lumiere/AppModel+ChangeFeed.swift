@@ -28,6 +28,13 @@ extension AppModel {
         client.map { "changeToken.\($0.session.serverId)" }
     }
 
+    /// How far this Mac had read. Kept past a sign-out, the change number came back with an
+    /// empty copy, and nothing was read in full.
+    func forgetSyncPlaces() {
+        feedTokenKey.map { UserDefaults.standard.removeObject(forKey: $0) }
+        for library in libraries { UserDefaults.standard.removeObject(forKey: "driftGap.\(library.id)") }
+    }
+
     private var feedToken: Int64 {
         get { feedTokenKey.flatMap { Int64(UserDefaults.standard.string(forKey: $0) ?? "") } ?? 0 }
         set { feedTokenKey.map { UserDefaults.standard.set(String(newValue), forKey: $0) } }
@@ -50,7 +57,12 @@ extension AppModel {
                 await afterSync()
             }
         }
-        if !caughtUp {
+        if caughtUp {
+            // The change number says nothing about a library whose first read was cut short.
+            let wanted = syncSelection.libraries(from: libraries).map(\.id)
+            let unread = (try? await repository?.unreadLibraries(among: wanted)) ?? []
+            if !unread.isEmpty { await runSync() }
+        } else {
             // No usable token. On Lumiere's server, one full read earns one —
             // taken before the read begins, so nothing changed during it is
             // missed — and the feed carries on from there instead of reading
@@ -112,10 +124,12 @@ extension AppModel {
             }
         }
         watchForWake()
+        Task { await watchLibraryFolders() }
     }
 
     func cancelChangeFeed() {
         cancelDriftCheck()
+        stopWatchingLibraryFolders()
         Feed.task?.cancel()
         Feed.task = nil
         Feed.live = false

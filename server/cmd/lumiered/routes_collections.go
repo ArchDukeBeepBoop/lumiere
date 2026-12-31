@@ -13,8 +13,8 @@ import (
 )
 
 // Collections and playlists. See api.ContainerHandler and
-// api.CollectionSuggestHandler.
-func registerContainers(authed *http.ServeMux, db *store.Store, items api.ItemsHandler, dataDir string, log *slog.Logger) {
+// api.CollectionSuggestHandler. It answers what to do when the private libraries change.
+func registerContainers(authed *http.ServeMux, db *store.Store, items api.ItemsHandler, dataDir string, log *slog.Logger) (roomsChanged func()) {
 	containers := api.ContainerHandler{
 		Store: db, Items: items, Log: log,
 		ImageDir: filepath.Join(api.CacheRoot, "images"),
@@ -58,11 +58,14 @@ func registerContainers(authed *http.ServeMux, db *store.Store, items api.ItemsH
 	authed.HandleFunc("POST /Lumiere/Collections/Themes/Run", suggest.RunThemes)
 	// The storage page. See api/stats.go.
 	authed.HandleFunc("GET /Lumiere/Stats", suggest.Stats)
+	authed.HandleFunc("GET /Lumiere/Smaller", suggest.Smaller)
 	// What is trending, popular and well rated, and the rest a library is
 	// filtered by. See api/standings.go and api/facts.go.
-	standings := &api.StandingsHandler{Store: db, DataDir: dataDir, Log: log}
+	standings := &api.StandingsHandler{Store: db, DataDir: dataDir, Identity: items.Identity, Log: log}
 	background.Go("standings", standings.Keep)
 	authed.HandleFunc("GET /Lumiere/Facts", standings.Facts)
+	authed.HandleFunc("GET /Lumiere/Libraries/{id}/Titles", standings.Titles)
+	authed.HandleFunc("GET /Lumiere/Libraries/{id}/Choices", standings.Choices)
 	// Anime franchises from AniList. See api/collection_anilist.go.
 	authed.HandleFunc("GET /Lumiere/Collections/AniList", suggest.AniListStatus)
 	authed.HandleFunc("POST /Lumiere/Collections/AniList", suggest.SetAniListLibraries)
@@ -83,4 +86,5 @@ func registerContainers(authed *http.ServeMux, db *store.Store, items api.ItemsH
 	authed.HandleFunc("GET /Lumiere/SmartCollections/Choices", suggest.SmartChoices)
 	suggest.KeepFresh()
 	suggest.KeepSmartFresh()
+	return suggest.RoomsChanged
 }

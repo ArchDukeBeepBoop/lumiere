@@ -43,6 +43,8 @@ var changeTriggers = []string{
 	// A new poster is a changed item to anyone drawing it.
 	`CREATE TRIGGER IF NOT EXISTS change_image_insert AFTER INSERT ON image BEGIN
 	   INSERT INTO change_log (item_id) VALUES (NEW.item_id); END`,
+	`CREATE TRIGGER IF NOT EXISTS change_image_update AFTER UPDATE ON image WHEN OLD.tag IS NOT NEW.tag BEGIN
+	   INSERT INTO change_log (item_id) VALUES (NEW.item_id); END`,
 	`CREATE TRIGGER IF NOT EXISTS change_image_delete AFTER DELETE ON image BEGIN
 	   INSERT INTO change_log (item_id) VALUES (OLD.item_id); END`,
 	// A picture someone removed stays removed. Every automatic pass — the
@@ -107,7 +109,9 @@ func differs(db *sql.DB, table string, skip ...string) (string, error) {
 	var parts []string
 	for rows.Next() {
 		var col string
-		rows.Scan(&col)
+		if err := rows.Scan(&col); err != nil {
+			return "", err
+		}
 		skipped := false
 		for _, s := range skip {
 			skipped = skipped || s == col
@@ -138,10 +142,13 @@ type Changes struct {
 // LatestChange is the newest change number, 0 on an empty log.
 // Read from the AUTOINCREMENT counter, which never goes back — not from the
 // rows, which trimming removes.
-func (s *Store) LatestChange() int64 {
+func (s *Store) LatestChange() (int64, error) {
 	var n sql.NullInt64
-	s.DB.QueryRow(`SELECT seq FROM sqlite_sequence WHERE name = 'change_log'`).Scan(&n)
-	return n.Int64
+	err := s.DB.QueryRow(`SELECT seq FROM sqlite_sequence WHERE name = 'change_log'`).Scan(&n)
+	if err == sql.ErrNoRows {
+		err = nil
+	}
+	return n.Int64, err
 }
 
 const metaChangeFloor = "change_floor"
@@ -150,8 +157,15 @@ const metaChangeFloor = "change_floor"
 // order of their last change. An item changed and then removed is reported
 // removed; removed and then re-added (a file put back) is reported changed.
 func (s *Store) ChangesSince(since int64, limit int) (Changes, error) {
-	latest := s.LatestChange()
-	floorText, _ := s.Meta(metaChangeFloor)
+	// Not read is not "start over": every app would read the whole library again.
+	latest, err := s.LatestChange()
+	if err != nil {
+		return Changes{}, err
+	}
+	floorText, err := s.Meta(metaChangeFloor)
+	if err != nil {
+		return Changes{}, err
+	}
 	var floor int64
 	fmt.Sscan(floorText, &floor)
 	if since <= 0 || since < floor || since > latest {
@@ -201,15 +215,15 @@ func (s *Store) ChangesSince(since int64, limit int) (Changes, error) {
 // `wait`. A long poll: the server is on this Mac or the home network, so one
 // request held open costs nothing, and a change reaches the client within a
 // second rather than at its next poll.
-func (s *Store) WaitForChange(since int64, wait time.Duration, done <-chan struct{}) int64 {
+func (s *Store) WaitForChange(since int64, wait time.Duration, done <-chan struct{}) {
 	deadline := time.Now().Add(wait)
 	for {
-		if latest := s.LatestChange(); latest > since || time.Now().After(deadline) {
-			return latest
+		if latest, err := s.LatestChange(); err != nil || latest > since || time.Now().After(deadline) {
+			return
 		}
 		select {
 		case <-done:
-			return s.LatestChange()
+			return
 		case <-time.After(750 * time.Millisecond):
 		}
 	}
@@ -220,17 +234,23 @@ func (s *Store) WaitForChange(since int64, wait time.Duration, done <-chan struc
 func (s *Store) TrimChanges() error {
 	cutoff := time.Now().UTC().AddDate(0, 0, -30).Format(time.RFC3339)
 	var keepFrom sql.NullInt64
-	s.DB.QueryRow(`SELECT max(seq) - 500000 FROM change_log`).Scan(&keepFrom)
+	if err := s.DB.QueryRow(`SELECT max(seq) - 500000 FROM change_log`).Scan(&keepFrom); err != nil {
+		return err
+	}
 	res, err := s.DB.Exec(`DELETE FROM change_log WHERE at < ? OR seq <= ?`, cutoff, keepFrom.Int64)
 	if err != nil {
 		return err
 	}
 	if n, _ := res.RowsAffected(); n > 0 {
 		var min sql.NullInt64
-		s.DB.QueryRow(`SELECT min(seq) FROM change_log`).Scan(&min)
+		if err := s.DB.QueryRow(`SELECT min(seq) FROM change_log`).Scan(&min); err != nil {
+			return err
+		}
 		floor := min.Int64 - 1
 		if !min.Valid {
-			floor = s.LatestChange()
+			if floor, err = s.LatestChange(); err != nil {
+				return err
+			}
 		}
 		return s.SetMeta(metaChangeFloor, fmt.Sprint(floor))
 	}

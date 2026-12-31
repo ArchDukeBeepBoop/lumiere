@@ -39,34 +39,39 @@ type smartIdea struct {
 
 // SmartIdeas is GET /Lumiere/SmartCollections/Ideas.
 func (h CollectionSuggestHandler) SmartIdeas(w http.ResponseWriter, r *http.Request) {
-	if r.URL.Query().Get("Room") == "private" {
-		writeJSON(w, http.StatusOK, map[string]any{"Items": h.roomIdeas()})
+	rooms, err := h.Store.LibraryRooms()
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, errorBody{"could not read the libraries"})
 		return
 	}
-	private := h.privateFolders()
-	taken := map[string]bool{}
-	rows, _ := h.Store.DB.Query(`SELECT lower(name) FROM item WHERE type = 'BoxSet'`)
-	for rows != nil && rows.Next() {
-		var n string
-		rows.Scan(&n)
-		taken[n] = true
+	taken, err := h.collectionNames()
+	if unread(w, h.Log, err) {
+		return
 	}
-	if rows != nil {
-		rows.Close()
+	if inRoom(r) {
+		writeJSON(w, http.StatusOK, map[string]any{"Items": h.roomIdeas(rooms, taken)})
+		return
 	}
-	var ideas []smartIdea
+	ideas := []smartIdea{}
 	offer := func(name string, rules ...store.SmartRule) {
 		if taken[strings.ToLower(name)] {
 			return
 		}
 		set := store.SmartRules{Rules: rules}
-		members, err := h.Store.SmartMembers(set, private)
+		members, err := h.Store.SmartMembers(set, &rooms)
 		if err == nil && len(members) >= minIdea && len(members) <= maxIdea {
 			ideas = append(ideas, smartIdea{name, set, len(members)})
 		}
 	}
-	genres := h.topValues("genre", 14)
-	for _, country := range h.topValues("country", 8) {
+	genres, err := h.topValues(rooms, false, "genre", 14)
+	if unread(w, h.Log, err) {
+		return
+	}
+	countries, err := h.topValues(rooms, false, "country", 8)
+	if unread(w, h.Log, err) {
+		return
+	}
+	for _, country := range countries {
 		adjective, ok := demonyms[country]
 		if !ok {
 			continue
@@ -99,41 +104,62 @@ func (h CollectionSuggestHandler) SmartIdeas(w http.ResponseWriter, r *http.Requ
 	writeJSON(w, http.StatusOK, map[string]any{"Items": ideas[:min(30, len(ideas))]})
 }
 
-// SmartChoices is GET /Lumiere/SmartCollections/Choices: what each field
-// can be set to, from what the library actually holds.
+// SmartChoices is GET /Lumiere/SmartCollections/Choices[?Room=private]: what each field
+// can be set to, from what one room actually holds. A tag or a studio only the private
+// libraries have names them as surely as a title does.
 func (h CollectionSuggestHandler) SmartChoices(w http.ResponseWriter, r *http.Request) {
 	type library struct{ Id, Name string }
-	var libraries []library
-	libs, _ := h.Store.ListLibraries()
+	rooms, err := h.Store.LibraryRooms()
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, errorBody{"could not read the libraries"})
+		return
+	}
+	private := inRoom(r)
+	inside := map[string]bool{}
+	for folder, view := range rooms.View {
+		inside[view] = inside[view] || rooms.In(folder, private)
+	}
+	libraries := []library{}
+	libs, err := h.Store.ListLibraries()
+	if unread(w, h.Log, err) {
+		return
+	}
 	for _, l := range libs {
-		if l.Kind != "music" && l.Kind != "boxsets" && l.Kind != "playlists" {
+		if l.Kind != "music" && l.Kind != "boxsets" && l.Kind != "playlists" && inside[l.ID] {
 			libraries = append(libraries, library{l.ID, l.Name})
 		}
 	}
-	writeJSON(w, http.StatusOK, map[string]any{
-		"Fields":    store.SmartFields,
-		"Genres":    h.topValues("genre", 80),
-		"Countries": h.topValues("country", 80),
-		"Keywords":  h.topValues("tag", 400),
-		"Studios":   h.topValues("studio", 200),
-		"Libraries": libraries,
-	})
+	out := map[string]any{"Fields": store.SmartFields, "Libraries": libraries}
+	for _, list := range []struct {
+		name, kind string
+		limit      int
+	}{{"Genres", "genre", 80}, {"Countries", "country", 80}, {"Keywords", "tag", 400}, {"Studios", "studio", 200}} {
+		values, err := h.topValues(rooms, private, list.kind, list.limit)
+		if unread(w, h.Log, err) {
+			return
+		}
+		out[list.name] = values
+	}
+	writeJSON(w, http.StatusOK, out)
 }
 
-// topValues is a value kind's most common values on films and shows.
-func (h CollectionSuggestHandler) topValues(kind string, limit int) []string {
+// topValues is a value kind's most common values on one room's films and shows.
+func (h CollectionSuggestHandler) topValues(rooms store.LibraryRooms, private bool, kind string, limit int) ([]string, error) {
+	room, args := rooms.Clause("i.library_id", private)
 	rows, err := h.Store.DB.Query(`SELECT v.value FROM item_value v JOIN item i ON i.id = v.item_id
-		WHERE v.kind = ? AND i.type IN ('Movie', 'Series')
-		GROUP BY v.value ORDER BY count(*) DESC LIMIT ?`, kind, limit)
+		WHERE v.kind = ? AND i.type IN ('Movie', 'Series') AND `+room+`
+		GROUP BY v.value ORDER BY count(*) DESC LIMIT ?`, append(append([]any{kind}, args...), limit)...)
 	if err != nil {
-		return nil
+		return nil, err
 	}
 	defer rows.Close()
-	var out []string
+	out := []string{}
 	for rows.Next() {
 		var v string
-		rows.Scan(&v)
+		if err := rows.Scan(&v); err != nil {
+			return nil, err
+		}
 		out = append(out, v)
 	}
-	return out
+	return out, rows.Err()
 }

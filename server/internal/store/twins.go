@@ -17,20 +17,6 @@ import (
 // and whatever the twin had that it lacks is moved across before the twin
 // goes.
 
-// twinTables are the tables keyed by item id, with the columns after item_id
-// that complete each key, so a row moves only where the kept id has none.
-var twinTables = []struct{ table, keyCols string }{
-	{"user_data", ""},
-	{"image", "kind, idx"},
-	{"stream", "idx"},
-	{"item_value", "kind, value"},
-	{"person", "person_id, type, role"},
-	{"chapter", "idx"},
-	{"segment", "type, start_ticks"},
-	{"mkv_segment", ""},
-	{"mkv_link", "position"},
-}
-
 // MergeTwins folds every duplicate-path row into the one written first.
 // Returns how many rows were folded away.
 func (s *Store) MergeTwins() (int, error) {
@@ -88,6 +74,9 @@ func (s *Store) mergeTwinsAt(path string) (int, error) {
 		}
 		ids, names = append(ids, id), append(names, name)
 	}
+	if err := idRows.Err(); err != nil {
+		return 0, err
+	}
 	idRows.Close()
 	if len(ids) < 2 {
 		return 0, nil
@@ -113,6 +102,9 @@ func (s *Store) mergeTwinsAt(path string) (int, error) {
 		if _, err := tx.Exec(`UPDATE item SET parent_id = ? WHERE parent_id = ?`, keep, twin); err != nil {
 			return 0, err
 		}
+		if err := ReplaceMember(tx, twin, keep); err != nil {
+			return 0, err
+		}
 		if _, err := tx.Exec(`DELETE FROM item WHERE id = ?`, twin); err != nil {
 			return 0, err
 		}
@@ -124,7 +116,12 @@ func (s *Store) mergeTwinsAt(path string) (int, error) {
 // receiver lacks it; what the receiver already has, the giver's copy is a
 // duplicate and goes. Nothing keyed by the giver survives.
 func moveChildRows(tx *sql.Tx, from, to string) error {
-	for _, t := range twinTables {
+	// One match for each database: a second would leave no saying which is meant.
+	if _, err := tx.Exec(`DELETE FROM item_value WHERE item_id = ? AND kind LIKE 'provider:%'
+		AND EXISTS (SELECT 1 FROM item_value k WHERE k.item_id = ? AND k.kind = item_value.kind)`, from, to); err != nil {
+		return err
+	}
+	for _, t := range append([]titleTable{{"user_data", ""}}, titleTables...) {
 		absent := "NOT EXISTS (SELECT 1 FROM " + t.table + " k WHERE k.item_id = ?"
 		for _, c := range strings.Split(t.keyCols, ", ") {
 			if c != "" {
@@ -151,16 +148,21 @@ func moveChildRows(tx *sql.Tx, from, to string) error {
 // merging them left Jellyfin's series and seasons standing with nothing
 // under them — the home screen showed every new show twice, one of them
 // hollow. The hollow one's artwork and watch state move to the full one
-// where it lacks them; its seasons go with it.
+// where it lacks them; its seasons go with it. Two shows of one name matched to
+// different entries are two shows, and are left apart.
 func (s *Store) MergeEmptySeries() (int, error) {
 	rows, err := s.DB.Query(`
 		SELECT hollow.id, whole.id FROM item hollow
-		JOIN item whole ON whole.type = 'Series' AND whole.id <> hollow.id
+		-- CROSS: the hollow ones, few or none, are found first. Left to choose,
+		-- SQLite compared every show with every other, five seconds a scan.
+		CROSS JOIN item whole ON whole.type = 'Series' AND whole.id <> hollow.id
 		  AND whole.name = hollow.name
 		  AND COALESCE(whole.library_id, '') = COALESCE(hollow.library_id, '')
 		WHERE hollow.type = 'Series'
 		  AND NOT EXISTS (SELECT 1 FROM item e WHERE e.series_id = hollow.id AND e.type = 'Episode')
-		  AND EXISTS (SELECT 1 FROM item e WHERE e.series_id = whole.id AND e.type = 'Episode')`)
+		  AND EXISTS (SELECT 1 FROM item e WHERE e.series_id = whole.id AND e.type = 'Episode')
+		  AND NOT EXISTS (SELECT 1 FROM item_value a JOIN item_value b ON b.item_id = whole.id AND b.kind = a.kind
+		                  WHERE a.item_id = hollow.id AND a.kind = 'provider:Tmdb' AND a.value <> b.value)`)
 	if err != nil {
 		return 0, err
 	}
@@ -186,6 +188,10 @@ func (s *Store) MergeEmptySeries() (int, error) {
 			return merged, err
 		}
 		if err := moveChildRows(tx, p.hollow, p.full); err != nil {
+			tx.Rollback()
+			return merged, err
+		}
+		if err := ReplaceMember(tx, p.hollow, p.full); err != nil {
 			tx.Rollback()
 			return merged, err
 		}
@@ -223,6 +229,9 @@ func (s *Store) DropEmptySeries() (int, error) {
 		}
 		ids = append(ids, id)
 	}
+	if err := rows.Err(); err != nil {
+		return 0, err
+	}
 	rows.Close()
 	dropped := 0
 	for _, id := range ids {
@@ -252,15 +261,19 @@ func dropSeriesShell(tx *sql.Tx, seriesID string) error {
 	ids := []string{seriesID}
 	for seasons.Next() {
 		var id string
-		seasons.Scan(&id)
+		if err := seasons.Scan(&id); err != nil {
+			seasons.Close()
+			return err
+		}
 		ids = append(ids, id)
+	}
+	if err := seasons.Err(); err != nil {
+		return err
 	}
 	seasons.Close()
 	for _, id := range ids {
-		for _, t := range twinTables {
-			if _, err := tx.Exec("DELETE FROM "+t.table+" WHERE item_id = ?", id); err != nil {
-				return err
-			}
+		if err := Forget(tx, id); err != nil {
+			return err
 		}
 		if _, err := tx.Exec(`DELETE FROM item WHERE id = ?`, id); err != nil {
 			return err

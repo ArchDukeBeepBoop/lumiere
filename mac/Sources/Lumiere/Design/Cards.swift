@@ -125,6 +125,7 @@ struct PosterCard: View {
             .keyboardCard(id: entry.id, cornerRadius: corner)
         .overlay(alignment: .bottom) { progressBar }
         .overlay(alignment: .topTrailing) { unwatchedBadge }
+        .incompleteMark(entry.item)
         .overlay { refreshingVeil }
         // Clipped after the overlays, not before. The unwatched corner used to be
         // added on top of an already-clipped image, so its square edge overhung the

@@ -1,6 +1,5 @@
 package app.lumiere.android.tv
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -37,6 +36,7 @@ import app.lumiere.android.ui.TvSpace
 import app.lumiere.android.ui.TvType
 import app.lumiere.android.ui.Unanswered
 import app.lumiere.android.ui.answer
+import app.lumiere.android.ui.pageGround
 
 /** The most any one person is asked for at once. */
 private const val WORKS = 500
@@ -54,7 +54,7 @@ fun TvPersonScreen(state: AppState, id: String, name: String) {
     var at by remember { mutableStateOf<Int?>(null) }
     SteeredList(list, at, landing = 0.3f)
     SteeredPage {
-        LazyColumn(Modifier.fillMaxSize().background(Palette.ground), list, PaddingValues(top = 36.dp, bottom = 300.dp)) {
+        LazyColumn(Modifier.fillMaxSize().pageGround(), list, PaddingValues(top = 36.dp, bottom = 300.dp)) {
             item("person") {
                 Row(Modifier.padding(horizontal = TvSpace.margin), Arrangement.spacedBy(28.dp), Alignment.CenterVertically) {
                     Portrait(name, server.imageUrl(id, "Primary", person?.primaryTag, 320), Modifier.size(120.dp))

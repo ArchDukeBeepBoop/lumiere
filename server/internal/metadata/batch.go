@@ -24,7 +24,7 @@ func scanBatches(rows *sql.Rows) ([]SeasonBatch, error) {
 		batch, seen := batches[key]
 		if !seen {
 			batch = &SeasonBatch{
-				SeriesName: name, TmdbID: tmdbID, Season: season, Group: group,
+				SeriesName: name, NamedBy: id, TmdbID: tmdbID, Season: season, Group: group,
 				Episodes: map[int][]string{},
 			}
 			batches[key] = batch

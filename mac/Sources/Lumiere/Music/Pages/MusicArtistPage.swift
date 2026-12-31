@@ -33,6 +33,7 @@ struct MusicArtistPage: View {
             .padding(.horizontal, Theme.Space.shelfInset)
             .padding(.vertical, Theme.Space.xl)
         }
+        .keepsPlace()
         .task(id: "\(artistId)#\(context.version)") { await load() }
     }
 

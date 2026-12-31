@@ -43,10 +43,6 @@ struct PlayerTrackPanel: View {
     /// Sized by the caller from the player's own bounds. See `Theme.PlayerMetric`.
     var width: CGFloat = Theme.PlayerMetric.panelWidth
     var maxHeight: CGFloat = Theme.PlayerMetric.panelMaxHeight
-    /// For chapter pictures, from the scrubbing previews. Without them the
-    /// chapters are a list of names, as before.
-    var pipeline: ImagePipeline? = nil
-    var serverURL: URL? = nil
     /// Opens the deeper settings — timing, look, picture, sound. See `PlayerSidebar`.
     var onMoreSettings: (() -> Void)? = nil
 

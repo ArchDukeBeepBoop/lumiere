@@ -60,9 +60,9 @@ func UnfoldFolderFilms(db *sql.DB, roots []Root, log *slog.Logger) (int, error) 
 		parentID, err := ensureFolders(tx, f.library, root, f.path, 0)
 		if err == nil {
 			title, _ := CleanTitle(strings.TrimSuffix(filepath.Base(f.path), filepath.Ext(f.path)))
-			_, err = tx.Exec(`
-				UPDATE item SET type = 'Video', name = ?, sort_name = ?, parent_id = ?
-				WHERE id = ?`, title, title, parentID, f.id)
+			if _, err = tx.Exec(`UPDATE item SET type = 'Video', parent_id = ? WHERE id = ?`, parentID, f.id); err == nil {
+				err = rename(tx, f.id, title)
+			}
 		}
 		if err != nil {
 			tx.Rollback()

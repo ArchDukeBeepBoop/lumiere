@@ -52,7 +52,7 @@ func registerSharedStoreRoomTests(_ t: TestRunner) async {
         t.test("regression: every shared store is emptied on a room change, or says why not") {
             // Hold no library title, or are told of the room themselves.
             let exempt: Set<String> = [
-                "PlaylistImportPrompt", "OpenInbox", "MusicMiniPlayer", "HomeAmbient", "LibraryHealthWatch",
+                "PlaylistImportPrompt", "OpenInbox", "MusicMiniPlayer", "HomeAmbient",
                 "HoverReset", "DockTarget", "ServerStartup", "PictureInPicture",
                 "NowPlaying", "MusicNowPlaying", // inRoom
                 "DiskKeeper", // files to wake the disk with, never shown or logged

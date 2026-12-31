@@ -13,7 +13,11 @@ enum RoomShared {
         ComputerModel.shared.clearForRoomChange()
         RoomCollections.shared.clearForRoomChange()
         ContinueFranchise.shared.clearForRoomChange()
+        HealthDesk.shared.clearForRoomChange()
+        LibraryHealthWatch.shared.clearForRoomChange()
+        ClientState.shared.clearForRoomChange()
         PlayQueue.shared.clear()
+        QuickMove.recent.clear()
         PencilDrawings.shared.clear()
         RemovalCenter.shared.pending = nil
     }

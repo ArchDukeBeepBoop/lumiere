@@ -58,6 +58,14 @@ public enum FranchiseOrdering {
         return shows + similar.filter { !ids.contains($0.id) && $0.id != currentId }
     }
 
+    /// The parts to list of a long franchise: `most` of them, with the one being looked at in
+    /// the middle where it can be. All of them, where folding would hide only one or two.
+    public static func shown(of count: Int, around current: Int?, most: Int = 7) -> Range<Int> {
+        guard count > most + 2 else { return 0..<count }
+        let first = min(max((current ?? 0) - most / 2, 0), count - most)
+        return first..<(first + most)
+    }
+
     /// The premiere, else the first of January of its year.
     static func date(_ entry: LibraryEntry) -> Date? {
         if let premiere = entry.item.premiereDate { return premiere }

@@ -11,10 +11,10 @@ import (
 
 // The steps Repair runs, as of repairStepsVersion. A step added without raising
 // RepairVersion waits for the next scan: installed, and nothing changed.
-const repairStepsVersion = 11
+const repairStepsVersion = 13
 
-const repairSteps = "CorrectProviderTitles DropEmptySeries HealCollectionMembers MergeEmptySeries MergeTwins " +
-	"RenameSeasonsCalledLikeShow SeedMatchRefresh"
+const repairSteps = "CorrectProviderTitles DropEmptySeries FoldSeasons HealCollectionMembers MergeEmptySeries MergeTwins " +
+	"RenameSeasonsCalledLikeShow RenumberSeasons SeedMatchRefresh"
 
 func TestRegressionANewRepairStepRaisesTheVersion(t *testing.T) {
 	files, _ := filepath.Glob("*.go")
@@ -44,4 +44,4 @@ func TestRegressionANewRepairStepRaisesTheVersion(t *testing.T) {
 	}
 }
 
-const ownSteps = "dropGoneImages dropPhantomSeries foldEpisodeFilms followSeasonFolders mergeDuplicateSeries reclassifyExtras releaseForNaming renumberAbsoluteMisreads renumberMisreads renumberSeasonNumbered repair reseatBySeasonNumber restoreSpecials seatLooseEpisodes seatNamedSpecials step unblockEpisodeNames untangleShows"
+const ownSteps = "dropGoneImages dropPhantomSeries findLostShows foldEpisodeFilms followSeasonFolders mergeDuplicateSeries reclassifyExtras releaseForNaming renumberAbsoluteMisreads renumberMisreads renumberSeasonNumbered repair reseatBySeasonNumber restoreSpecials seatLooseEpisodes seatNamedSpecials settleSeasons step unblockEpisodeNames untangleShows"

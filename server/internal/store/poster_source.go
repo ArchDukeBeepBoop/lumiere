@@ -1,6 +1,8 @@
 package store
 
 import (
+	"database/sql"
+	"errors"
 	"path/filepath"
 	"strings"
 )
@@ -71,20 +73,37 @@ func PosterWins(current, incoming, prefer string) bool {
 	return false
 }
 
+// HandPicked says whether a picture was chosen by a person, and so is never
+// replaced by a change of match.
+func HandPicked(source string) bool {
+	return source == SourceIdentify || source == SourceChosen
+}
+
 // PosterPreference is the site whose poster wins; TMDB unless set.
-func (s *Store) PosterPreference() string {
-	if v, _ := s.Meta(MetaPosterPreference); v == SourceAniList {
-		return SourceAniList
+func (s *Store) PosterPreference() (string, error) {
+	v, err := s.Meta(MetaPosterPreference)
+	if err != nil || v == SourceAniList {
+		return v, err
 	}
-	return SourceTMDB
+	return SourceTMDB, nil
 }
 
 // CurrentPosterSource is where an item's poster came from, "" for none.
 func (s *Store) CurrentPosterSource(itemID string) string {
+	return s.PictureSource(itemID, "Primary")
+}
+
+// PictureSource is where an item's picture of one kind came from, "" for none. One that can't
+// be read counts as picked by hand, which nothing automatic replaces.
+func (s *Store) PictureSource(itemID, kind string) string {
 	var path, tag string
-	if s.DB.QueryRow(`SELECT path, tag FROM image WHERE item_id = ? AND kind = 'Primary' AND idx = 0`,
-		itemID).Scan(&path, &tag) != nil {
+	err := s.DB.QueryRow(`SELECT path, tag FROM image WHERE item_id = ? AND kind = ? AND idx = 0`,
+		itemID, kind).Scan(&path, &tag)
+	if errors.Is(err, sql.ErrNoRows) {
 		return ""
+	}
+	if err != nil {
+		return SourceChosen
 	}
 	return PosterSource(path, tag)
 }

@@ -90,7 +90,8 @@ extension PlayerModel {
     /// the scrubber already made between `scrub(to:)` and `seek(to:)`; the
     /// keyboard simply never got it.
     func nudge(by seconds: Double) async {
-        guard engine != nil else { return }
+        // No length yet is a film still opening: every step landed on its start.
+        guard engine != nil, duration > 0 else { return }
         let target = max(0, min(duration, position + seconds))
         position = target
         await scrub(to: target)
@@ -159,16 +160,7 @@ extension PlayerModel {
             if stopEngine { didStart = false }
             return
         }
-        // After the local write, for the reason above: this can block on a
-        // sleeping server too, and it used to sit in front of the save.
-        if markPlayed { try? await client.markPlayed(itemId: itemId, played: true) }
-
-        try? await client.reportPlaybackStopped(
-            itemId: itemId,
-            mediaSourceId: mediaSourceId,
-            playSessionId: playSessionId,
-            positionSeconds: finalPosition
-        )
+        await tellServer(finalPosition, markPlayed: markPlayed, mediaSourceId: mediaSourceId)
         // Still open at the end: closing the window later must save again,
         // in case you went back and watched on.
         if stopEngine { didStart = false }

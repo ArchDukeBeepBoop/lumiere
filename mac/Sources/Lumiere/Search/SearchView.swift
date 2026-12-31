@@ -143,6 +143,7 @@ struct SearchView: View {
                 .padding(.bottom, Theme.Space.xxl)
             }
         }
+        .keepsPlace(order: query)
         // Five sheets in one modifier, shared with every other surface that
         // shows tiles. See `EntryActions+Sheets`.
         .entryActions(entryState, in: entryContext)

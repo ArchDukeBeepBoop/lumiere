@@ -71,12 +71,10 @@ func (e *Enricher) Rematch(ctx context.Context, item Pending) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	// A film filed as a show has a film's id, which means something else here.
-	sameYear := item.Year > 0 && details.Year > 0 && item.Year-details.Year <= 1 && details.Year-item.Year <= 1
-	if !sameYear && !store.TitlesAgree(item.Name, details.Title) {
+	if !matchFits(item, details) {
 		return false, e.rematched(item.ID)
 	}
-	if how != store.MatchChanged && store.SameStory(old.Overview, details.Overview) {
+	if how == store.MatchChecked && store.SameStory(old.Overview, details.Overview) {
 		return false, e.rematched(item.ID)
 	}
 	credits, err := e.TMDB.Credits(ctx, series, item.TmdbID)
@@ -88,11 +86,22 @@ func (e *Enricher) Rematch(ctx context.Context, item Pending) (bool, error) {
 		return false, err
 	}
 
-	locked := map[string]bool{}
-	for _, field := range []string{"Overview", "Genres", "Studios", "Tags", "People"} {
-		locked[field] = e.Store.IsLocked(item.ID, field)
+	// What stays: a locked field, and on asking again whatever the match says nothing of.
+	stays := map[string]bool{}
+	for field, came := range map[string]bool{
+		"Overview": details.Overview != "", "Genres": len(details.Genres) > 0, "Studios": len(details.Studios) > 0,
+		"Tags": len(words) > 0, "People": len(credits) > 0, "CommunityRating": details.Rating > 0,
+		"OfficialRating": false, "OriginalTitle": false, "Taglines": false, "PremiereDate": false,
+		"ProductionYear": details.Year > 0, "ProductionLocations": len(details.Countries) > 0,
+	} {
+		stays[field] = (how == store.MatchAgain && !came) || e.Store.IsLocked(item.ID, field)
 	}
-	old.Genres, old.Studios = e.values(item.ID, "genre"), e.values(item.ID, "studio")
+	if old.Genres, err = e.Store.ItemValues(item.ID, "genre"); err != nil {
+		return false, err
+	}
+	if old.Studios, err = e.Store.ItemValues(item.ID, "studio"); err != nil {
+		return false, err
+	}
 	kept, err := json.Marshal(old)
 	if err != nil {
 		return false, err
@@ -109,7 +118,7 @@ func (e *Enricher) Rematch(ctx context.Context, item Pending) (bool, error) {
 		}
 	}
 	replace := func(field, kind string, values []string) {
-		if locked[field] {
+		if stays[field] {
 			return
 		}
 		exec(`DELETE FROM item_value WHERE item_id = ? AND kind = ?`, item.ID, kind)
@@ -119,17 +128,28 @@ func (e *Enricher) Rematch(ctx context.Context, item Pending) (bool, error) {
 	}
 	exec(`DELETE FROM item_value WHERE item_id = ? AND kind = 'match:before'`, item.ID)
 	exec(`INSERT INTO item_value (item_id, kind, value) VALUES (?, 'match:before', ?)`, item.ID, string(kept))
-	if !locked["Overview"] {
-		exec(`UPDATE item SET overview = ?, tagline = NULL WHERE id = ?`, nullString(details.Overview), item.ID)
+	for _, field := range []struct {
+		name, setting string
+		args          []any
+	}{
+		{"Overview", `overview = ?`, []any{nullString(details.Overview)}},
+		{"Taglines", `tagline = NULL`, nil},
+		{"CommunityRating", `community_rating = ?`, []any{nullRating(details.Rating)}},
+		{"OfficialRating", `official_rating = NULL`, nil},
+		{"OriginalTitle", `original_title = NULL`, nil},
+		{"ProductionYear", `production_year = COALESCE(?, production_year)`, []any{nullYear(details.Year)}},
+		// The old match's date, unless it is this one's year.
+		{"PremiereDate", `premiere_date = CASE WHEN substr(premiere_date, 1, 4) = ? THEN premiere_date END`,
+			[]any{strconv.Itoa(details.Year)}},
+	} {
+		if !stays[field.name] {
+			exec(`UPDATE item SET `+field.setting+` WHERE id = ?`, append(field.args, item.ID)...)
+		}
 	}
-	exec(`UPDATE item SET community_rating = ?, official_rating = NULL, original_title = NULL,
-		production_year = COALESCE(?, production_year) WHERE id = ?`, nullRating(details.Rating), nullYear(details.Year), item.ID)
-	// The old match's date, unless it is this one's year.
-	exec(`UPDATE item SET premiere_date = NULL WHERE id = ? AND substr(premiere_date, 1, 4) <> ?`, item.ID, strconv.Itoa(details.Year))
 	replace("Genres", "genre", details.Genres)
 	replace("Studios", "studio", details.Studios)
 	replace("Tags", "tag", words)
-	if !locked["People"] {
+	if !stays["People"] {
 		exec(`DELETE FROM person WHERE item_id = ?`, item.ID)
 		exec(`DELETE FROM item_value WHERE item_id = ? AND kind = 'credits:asked'`, item.ID)
 	}
@@ -137,14 +157,16 @@ func (e *Enricher) Rematch(ctx context.Context, item Pending) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	if err := writeCountries(tx, item.ID, details.Countries); err != nil {
-		return false, err
+	if !stays["ProductionLocations"] {
+		if err := writeCountries(tx, item.ID, details.Countries); err != nil {
+			return false, err
+		}
 	}
 	if err := tx.Commit(); err != nil {
 		return false, err
 	}
 	e.Log.Info("metadata: text follows the corrected match", "item", item.ID, "tmdb", item.TmdbID)
-	if locked["People"] {
+	if stays["People"] {
 		return true, nil
 	}
 	_, err = e.fileCredits(item, credits)
@@ -157,18 +179,9 @@ func (e *Enricher) rematched(itemID string) error {
 	return err
 }
 
-func (e *Enricher) values(itemID, kind string) []string {
-	rows, err := e.Store.DB.Query(`SELECT value FROM item_value WHERE item_id = ? AND kind = ? ORDER BY value`, itemID, kind)
-	if err != nil {
-		return nil
-	}
-	defer rows.Close()
-	var out []string
-	for rows.Next() {
-		var v string
-		if rows.Scan(&v) == nil {
-			out = append(out, v)
-		}
-	}
-	return out
+// matchFits says whether a match is this title at all: a film filed as a show has a film's
+// number, which means something else here.
+func matchFits(item Pending, details Details) bool {
+	sameYear := item.Year > 0 && details.Year > 0 && item.Year-details.Year <= 1 && details.Year-item.Year <= 1
+	return sameYear || store.TitlesAgree(item.Name, details.Title)
 }

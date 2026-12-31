@@ -99,7 +99,8 @@ public extension JellyfinClient {
         )
     }
 
-    /// Asks the server to re-scrape this item.
+    /// Asks the server to look this item up again. It answers when it is done, which for a
+    /// show of many seasons takes minutes.
     ///
     /// `replaceAllMetadata` is deliberately false by default: a refresh should fill
     /// gaps, not overwrite corrections the user has already made by hand.
@@ -116,7 +117,8 @@ public extension JellyfinClient {
                 URLQueryItem(name: "imageRefreshMode", value: "FullRefresh"),
                 URLQueryItem(name: "replaceAllMetadata", value: replaceAllMetadata ? "true" : "false"),
                 URLQueryItem(name: "replaceAllImages", value: replaceAllImages ? "true" : "false"),
-            ]
+            ],
+            timeout: 200
         )
     }
 

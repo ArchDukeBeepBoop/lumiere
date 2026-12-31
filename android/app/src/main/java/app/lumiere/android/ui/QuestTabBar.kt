@@ -22,19 +22,12 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.PlaylistPlay
 import androidx.compose.material.icons.filled.Collections
-import androidx.compose.material.icons.filled.Download
-import androidx.compose.material.icons.filled.Folder
-import androidx.compose.material.icons.filled.GraphicEq
+import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Home
-import androidx.compose.material.icons.filled.Lock
-import androidx.compose.material.icons.filled.LockOpen
 import androidx.compose.material.icons.filled.MoreHoriz
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.SkipNext
-import androidx.compose.material.icons.filled.Star
-import androidx.compose.material.icons.filled.ViewInAr
 import androidx.compose.material.icons.filled.Weekend
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -82,20 +75,21 @@ internal fun QuestTabBar(state: AppState, tabs: List<Tab>, top: Screen, modifier
     val activity = LocalActivity.current
     val main = tabs.map { Way(it.label, it.icon, it.owns(root), it.go) }
     val more = listOfNotNull(
-        Way("Favourites", Icons.Default.Star, root == Screen.Favourites) { state.tab(Screen.Favourites) },
-        state.libraries.firstOrNull { ImmersiveTag.isLibrary(it.name) }?.let { Way("Immersive", Icons.Default.ViewInAr, (root as? Screen.Library)?.view?.id == it.id) { state.tab(pageOf(it)) } },
-        Way("Collections", Icons.Default.Collections, root == Screen.Collections) { state.tab(Screen.Collections) },
-        Way("Playlists", Icons.AutoMirrored.Filled.PlaylistPlay, root is Screen.Playlist || root == Screen.Playlists) { state.tab(Screen.Playlists) },
-        Way("Downloaded", Icons.Default.Download, root == Screen.Downloads) { state.tab(Screen.Downloads) },
-        Way(ON_DEVICE, Icons.Default.Folder, root == Screen.OnThisPhone) { state.tab(Screen.OnThisPhone) },
-        Music.current?.let { Way("Now Playing", Icons.Default.GraphicEq) { state.push(Screen.NowPlaying) } },
+        Way("Favourites", Symbols.starOutline, root == Screen.Favourites) { state.tab(Screen.Favourites) },
+        state.libraries.firstOrNull { ImmersiveTag.isLibrary(it.name) }?.let { Way("Immersive", Marks.glasses, (root as? Screen.Library)?.view?.id == it.id) { state.tab(pageOf(it)) } },
+        Way("History", Marks.stub, root == Screen.History) { state.tab(Screen.History) },
+        Way("Collections", Marks.boxSet, root == Screen.Collections) { state.tab(Screen.Collections) },
+        Way("Playlists", Marks.runningOrder, root is Screen.Playlist || root == Screen.Playlists) { state.tab(Screen.Playlists) },
+        Way("Downloaded", Symbols.download, root == Screen.Downloads) { state.tab(Screen.Downloads) },
+        Way(ON_DEVICE, Marks.headset, root == Screen.OnThisPhone) { state.tab(Screen.OnThisPhone) },
+        Music.current?.let { Way("Now Playing", Marks.record) { state.push(Screen.NowPlaying) } },
         activity?.takeIf { state.privateLibraries.isNotEmpty() }?.let {
-            Way(if (state.roomOpen) "Leave Private Room" else "Private Room", if (state.roomOpen) Icons.Default.LockOpen else Icons.Default.Lock, state.roomOpen) {
+            Way(if (state.roomOpen) "Leave Private Room" else "Private Room", Marks.key, state.roomOpen) {
                 state.tab(Screen.Home)
                 state.toggleRoom(it)
             }
         },
-        Way("Settings", Icons.Default.Settings, root == Screen.Settings) { state.guarded { state.tab(Screen.Settings) } },
+        Way("Settings", Marks.sliders, root == Screen.Settings) { state.guarded { state.tab(Screen.Settings) } },
     )
     // The ground glows in the colour of the place that is open, and in the title's on a page further in.
     val section = if (top == root) (main + more).firstOrNull { it.on }?.label else null

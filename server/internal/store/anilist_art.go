@@ -19,15 +19,15 @@ const MetaAniListArt = "anilist_art"
 const MetaAniListRecheck = "anilist_recheck_v3"
 
 // AniListArtOn says whether AniList's pictures are used.
-func (s *Store) AniListArtOn() bool {
-	v, _ := s.Meta(MetaAniListArt)
-	return v != "off"
+func (s *Store) AniListArtOn() (bool, error) {
+	v, err := s.Meta(MetaAniListArt)
+	return err == nil && v != "off", err
 }
 
 // AniListRecheck puts the unmatched titles in these folders back in the
 // queue, once; returns how many.
 func (s *Store) AniListRecheck(folders []string) int {
-	if done, _ := s.Meta(MetaAniListRecheck); done != "" || len(folders) == 0 {
+	if done, err := s.Meta(MetaAniListRecheck); err != nil || done != "" || len(folders) == 0 {
 		return 0
 	}
 	args := []any{}
@@ -45,18 +45,21 @@ func (s *Store) AniListRecheck(folders []string) int {
 	return int(n)
 }
 
-// ImageTags is an item's pictures, kind → tag, first of each kind.
-func (s *Store) ImageTags(itemID string) map[string]string {
+// ImageTags is an item's pictures, kind → tag, first of each kind. An error is not "none":
+// the pictures it has would be replaced.
+func (s *Store) ImageTags(itemID string) (map[string]string, error) {
 	out := map[string]string{}
 	rows, err := s.DB.Query(`SELECT kind, tag FROM image WHERE item_id = ? AND idx = 0`, itemID)
 	if err != nil {
-		return out
+		return nil, err
 	}
 	defer rows.Close()
 	for rows.Next() {
 		var kind, tag string
-		rows.Scan(&kind, &tag)
+		if err := rows.Scan(&kind, &tag); err != nil {
+			return nil, err
+		}
 		out[kind] = tag
 	}
-	return out
+	return out, rows.Err()
 }

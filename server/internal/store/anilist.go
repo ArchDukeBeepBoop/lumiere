@@ -18,15 +18,22 @@ import (
 // private — anything else is a choice made in Settings.
 const MetaAniListLibraries = "anilist_libraries"
 
-// AniListLibraries returns the folder ids to look up, and the views they came
-// from.
-func (s *Store) AniListLibraries(privateViews []string) (folders []string, views []string) {
-	private := map[string]bool{}
-	for _, v := range privateViews {
-		private[v] = true
+// AniListLibraries returns the folder ids to look up, and the libraries chosen. A chosen one
+// whose lookups are switched off altogether has no folder here.
+func (s *Store) AniListLibraries() (folders []string, views []string, err error) {
+	rooms, err := s.LibraryRooms()
+	if err != nil {
+		return nil, nil, err
 	}
 	// Unset is the default; "none" is a choice of no libraries.
-	chosen, _ := s.Meta(MetaAniListLibraries)
+	chosen, err := s.Meta(MetaAniListLibraries)
+	if err != nil {
+		return nil, nil, err
+	}
+	skipped, err := s.Meta(MetaLookupSkipped)
+	if err != nil {
+		return nil, nil, err
+	}
 	picked := map[string]bool{}
 	for _, v := range strings.Split(chosen, ",") {
 		if v != "" {
@@ -37,27 +44,31 @@ func (s *Store) AniListLibraries(privateViews []string) (folders []string, views
 		JOIN library_folder lf ON lf.view_id = v.id
 		WHERE v.type = 'CollectionFolder' AND COALESCE(v.collection_type, '') IN ('tvshows', 'movies', '')`)
 	if err != nil {
-		return nil, nil
+		return nil, nil, err
 	}
 	defer rows.Close()
 	seen := map[string]bool{}
 	for rows.Next() {
 		var view, name, folder string
-		rows.Scan(&view, &name, &folder)
+		if err := rows.Scan(&view, &name, &folder); err != nil {
+			return nil, nil, err
+		}
 		use := picked[view] && chosen != "none"
 		if chosen == "" {
-			use = strings.Contains(strings.ToLower(name), "anime") && !private[view]
+			use = strings.Contains(strings.ToLower(name), "anime") && !rooms.Private[folder]
 		}
 		if !use {
 			continue
 		}
-		folders = append(folders, folder)
+		if !strings.Contains(","+skipped+",", ","+view+",") {
+			folders = append(folders, folder)
+		}
 		if !seen[view] {
 			seen[view] = true
 			views = append(views, view)
 		}
 	}
-	return folders, views
+	return folders, views, rows.Err()
 }
 
 // AniListCandidate is a film or show to find on AniList.
@@ -112,22 +123,40 @@ func (s *Store) SetAniListMatch(itemID string, anilistID int, romaji string) {
 	s.SetItemValue(itemID, "anilist:checked", "1")
 }
 
-// AniListMatched maps each matched AniList id to the local titles that are it.
-func (s *Store) AniListMatched() map[int][]string {
-	rows, err := s.DB.Query(`SELECT item_id, value FROM item_value WHERE kind = 'provider:AniList'`)
+// AniListMatched maps each matched AniList id to the shows and films here that are it.
+func (s *Store) AniListMatched() (map[int][]string, error) { return s.aniListMatched("") }
+
+// AniListMatchedIn is AniListMatched for the folders looked up. Once a library is switched
+// off, nothing is asked about its titles again.
+func (s *Store) AniListMatchedIn(folders []string) (map[int][]string, error) {
+	if len(folders) == 0 {
+		return map[int][]string{}, nil
+	}
+	args := make([]any, len(folders))
+	for i, f := range folders {
+		args[i] = f
+	}
+	return s.aniListMatched(" AND i.library_id IN ("+placeholders(len(folders))+")", args...)
+}
+
+func (s *Store) aniListMatched(where string, args ...any) (map[int][]string, error) {
+	rows, err := s.DB.Query(`SELECT v.item_id, v.value FROM item_value v JOIN item i ON i.id = v.item_id
+		WHERE v.kind = 'provider:AniList' AND i.type IN ('Series', 'Movie')`+where, args...)
 	if err != nil {
-		return nil
+		return nil, err
 	}
 	defer rows.Close()
 	out := map[int][]string{}
 	for rows.Next() {
 		var item, value string
-		rows.Scan(&item, &value)
-		if id, err := strconv.Atoi(value); err == nil {
+		if err := rows.Scan(&item, &value); err != nil {
+			return nil, err
+		}
+		if id, err := strconv.Atoi(value); err == nil && id > 0 {
 			out[id] = append(out[id], item)
 		}
 	}
-	return out
+	return out, rows.Err()
 }
 
 // AniListNode reads a cached entry.
@@ -146,27 +175,33 @@ func (s *Store) SaveAniListNode(n anilist.Node) {
 	s.SetMeta("anilist:"+strconv.Itoa(n.ID), string(data))
 }
 
-// CollectionWithValue is the collection carrying kind=value, or "".
-func (s *Store) CollectionWithValue(kind, value string) string {
-	var id string
-	s.DB.QueryRow(`SELECT b.id FROM item b JOIN item_value v ON v.item_id = b.id
-		WHERE b.type = 'BoxSet' AND v.kind = ? AND v.value = ? LIMIT 1`, kind, value).Scan(&id)
-	return id
+// CollectionWithValue is the collection carrying kind=value, "" for none.
+func (s *Store) CollectionWithValue(kind, value string) (string, error) {
+	return s.first(`SELECT b.id FROM item b JOIN item_value v ON v.item_id = b.id
+		WHERE b.type = 'BoxSet' AND v.kind = ? AND v.value = ? LIMIT 1`, kind, value)
 }
 
-// CoveredByCollection says whether a collection already stands for this
+// CoveredByCollection says whether a collection of the same room already stands for this
 // group: one with the same name (give or take "Collection"), or one holding
 // every member.
-func (s *Store) CoveredByCollection(name string, members []string) bool {
-	folded := anilist.Normalize(strings.TrimSuffix(strings.TrimSpace(name), " Collection"))
-	rows, err := s.DB.Query(`SELECT id, name FROM item WHERE type = 'BoxSet'`)
+func (s *Store) CoveredByCollection(name string, members []string, private bool) bool {
+	rooms, err := s.LibraryRooms()
 	if err != nil {
-		return false
+		return true
+	}
+	folded := anilist.Normalize(strings.TrimSuffix(strings.TrimSpace(name), " Collection"))
+	where, in := rooms.Clause("library_id", private)
+	rows, err := s.DB.Query(`SELECT id, name FROM item WHERE type = 'BoxSet' AND `+where, in...)
+	if err != nil {
+		return true // not known: no second collection is made
 	}
 	var ids []string
 	for rows.Next() {
 		var id, n string
-		rows.Scan(&id, &n)
+		if rows.Scan(&id, &n) != nil {
+			rows.Close()
+			return true
+		}
 		if anilist.Normalize(strings.TrimSuffix(n, " Collection")) == folded {
 			rows.Close()
 			return true
@@ -174,6 +209,9 @@ func (s *Store) CoveredByCollection(name string, members []string) bool {
 		ids = append(ids, id)
 	}
 	rows.Close()
+	if rows.Err() != nil {
+		return true
+	}
 	for _, id := range ids {
 		var held int
 		in := "?" + strings.Repeat(",?", len(members)-1)
@@ -181,21 +219,12 @@ func (s *Store) CoveredByCollection(name string, members []string) bool {
 		for _, m := range members {
 			args = append(args, m)
 		}
-		s.DB.QueryRow(`SELECT count(*) FROM link WHERE parent_id = ? AND child_id IN (`+in+`)`, args...).Scan(&held)
-		if held == len(members) {
+		err := s.DB.QueryRow(`SELECT count(*) FROM link WHERE parent_id = ? AND child_id IN (`+in+`)`, args...).Scan(&held)
+		if err != nil || held == len(members) {
 			return true
 		}
 	}
 	return false
-}
-
-// SetLinkOrder puts a collection's members in this order — a franchise as it
-// came out, a smart collection as its rules sort it. The app reads a
-// collection in its stored order unless told otherwise.
-func (s *Store) SetLinkOrder(id string, members []string) {
-	for i, m := range members {
-		s.DB.Exec(`UPDATE link SET position = ? WHERE parent_id = ? AND child_id = ?`, i, id, m)
-	}
 }
 
 // BareSeason is a season with no picture of its own.

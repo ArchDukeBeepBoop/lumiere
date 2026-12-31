@@ -17,10 +17,14 @@ import app.lumiere.android.cache.LibraryCache
 import app.lumiere.android.cache.WatchLedger
 import app.lumiere.android.cache.itemOrSaved
 import app.lumiere.android.downloads.Downloads
+import app.lumiere.android.downloads.KeptShows
+import app.lumiere.android.downloads.ShowKeeper
 import app.lumiere.android.music.Music
 import app.lumiere.android.tv.WatchNext
 import app.lumiere.android.ui.Idle
+import app.lumiere.android.ui.LibraryShelf
 import app.lumiere.android.ui.LocalChanges
+import app.lumiere.android.ui.Look
 import app.lumiere.android.ui.Notice
 import app.lumiere.android.ui.Question
 import app.lumiere.android.ui.RoomTheme
@@ -37,10 +41,11 @@ class AppState(context: Context, val scope: CoroutineScope) {
     private val prefs = context.getSharedPreferences("lumiere", Context.MODE_PRIVATE)
     private val saved = SavedSession(prefs)
     private val keeper = SignInKeeper(prefs)
-    val settings = Prefs.of(context)
+    val settings = Prefs.of(context).also(Look::by)
     /** Positions and watched marks kept here first, sent to the Mac after. */
     val ledger = WatchLedger.of(context)
     val downloads = Downloads.of(context)
+    val savedSearches = SavedSearches.of(context)
     /** The device's copy of the video libraries, and what keeps it current. */
     val cache = LibraryCache.of(context)
     val cacheSync = CacheSync.of(context)
@@ -90,6 +95,8 @@ class AppState(context: Context, val scope: CoroutineScope) {
     var upNextTop: Item? = null
     /** Each library's order and filters, kept while the app is open. */
     val libraryQueries = mutableMapOf<String, LibraryQuery>()
+    /** The library whose filters are open over the page. */
+    var filtering by mutableStateOf<LibraryShelf?>(null)
     /** The genres asked for so far, by the libraries they are of. See [genreCards]. */
     val knownGenres = mutableMapOf<Set<String>, List<GenreCard>>()
     /** Searches made inside the room: kept in memory only, gone when it shuts. */
@@ -128,10 +135,12 @@ class AppState(context: Context, val scope: CoroutineScope) {
         roomOpen = false
         timesShut++
         actionsFor = null
+        filtering = null
         Notice.clear()
         roomSearches = emptyList()
         RoomTheme.isOn = false
         RoomTheme.blursCovers = false
+        RoomTheme.inside = false
         Music.leaveRoom()
     }
 
@@ -220,8 +229,8 @@ class AppState(context: Context, val scope: CoroutineScope) {
 
     fun signedIn(session: Session, server: Server) {
         keeper.signedIn(System.currentTimeMillis())
-        // Someone else: the marks still waiting to be sent are the last person's.
-        if (prefs.getString("userId", null).let { it != null && it != session.userId }) ledger.forget()
+        // Someone else: the marks still waiting to be sent, and the searches kept, are the last person's.
+        if (prefs.getString("userId", null).let { it != null && it != session.userId }) { ledger.forget(); savedSearches.forget() }
         prefs.edit()
             .putString("server", session.serverUrl).putString("userId", session.userId)
             .putString("userName", session.userName).putString("token", session.token)
@@ -246,6 +255,9 @@ class AppState(context: Context, val scope: CoroutineScope) {
         cacheSync.forget()
         _macPrivate = null
         prefs.edit().remove("macPrivate").apply()
+        // Its next episodes would be asked for in the next account's name.
+        KeptShows.of(app).forgetAll()
+        ShowKeeper.schedule(app)
         closeRoom()
         Music.stop()
         libraryQueries.clear()
@@ -273,6 +285,7 @@ fun AppState.openRoom() {
 
 /** The open room as Settings has it. */
 fun AppState.roomLook() {
+    RoomTheme.inside = true
     RoomTheme.isOn = settings.roomUsesOwnTheme
     RoomTheme.blursCovers = if (isTv) settings.tvBlursCovers else settings.roomBlursCovers
 }

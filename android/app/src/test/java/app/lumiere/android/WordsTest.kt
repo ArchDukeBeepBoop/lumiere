@@ -8,6 +8,7 @@ import app.lumiere.android.api.pictureSize
 import app.lumiere.android.downloads.Arrival
 import app.lumiere.android.downloads.Download
 import app.lumiere.android.downloads.Downloads
+import app.lumiere.android.downloads.Here
 import app.lumiere.android.downloads.howItIs
 import app.lumiere.android.tv.inOrder
 import app.lumiere.android.tv.worksInRows
@@ -17,7 +18,6 @@ import app.lumiere.android.ui.PinTyped
 import app.lumiere.android.ui.byWhom
 import app.lumiere.android.ui.counted
 import app.lumiere.android.ui.driftAt
-import app.lumiere.android.ui.howItGoesOn
 import app.lumiere.android.ui.initials
 import app.lumiere.android.ui.playWords
 import app.lumiere.android.ui.sizeInWords
@@ -64,9 +64,6 @@ class WordsTest {
         assertEquals("with its name hidden", "Next · S1 · E4", upNextLine(episode.copy(name = "")))
         assertEquals("1994", upNextLine(film))
         assertEquals(listOf("Play", "Play S1 · E4", "Resume S1 · E4"), listOf(film, episode, under).map(::playWords))
-        assertEquals("Resume · 35 min left", howItGoesOn(under, listed = false))
-        assertEquals(listOf("Up Next", "Next Episode", "Start Watching", "Start Watching"),
-            listOf(howItGoesOn(film, true), howItGoesOn(episode, false), howItGoesOn(episode.copy(indexNumber = 1), false), howItGoesOn(film, false)))
     }
 
     @Test fun `what a title is`() {
@@ -89,15 +86,15 @@ class WordsTest {
     }
 
     @Test fun `how a download is getting on`() {
-        assertEquals(Arrival(Arrival.Stage.Coming, 0.25f), Downloads.arrival(DownloadManager.STATUS_RUNNING, 25, 100))
+        assertEquals(Arrival(Arrival.Stage.Coming, 0.25f, 25), Downloads.arrival(DownloadManager.STATUS_RUNNING, 25, 100))
         assertEquals("before its size is known", 0f, Downloads.arrival(DownloadManager.STATUS_RUNNING, 25, -1).share)
         assertTrue(Downloads.arrival(DownloadManager.STATUS_PAUSED, 25, 100).onItsWay)
         assertTrue(Downloads.arrival(DownloadManager.STATUS_PENDING, 0, -1).onItsWay)
         assertFalse(Downloads.arrival(DownloadManager.STATUS_FAILED, 25, 100).onItsWay)
         val download = Download("f", 1, File("not there"), film)
-        assertEquals("before the first look", "", howItIs(film, download, null))
-        assertEquals("Downloading · 25%", howItIs(film, download, Arrival(Arrival.Stage.Coming, 0.25f)))
-        assertEquals("Watched · 0 MB", howItIs(film.copy(played = true), download, Arrival(Arrival.Stage.Saved)))
+        assertEquals("Watched · 0 MB", howItIs(Here(download, film.copy(played = true), Arrival(Arrival.Stage.Saved))))
+        assertEquals("Waiting for Wi-Fi", Downloads.arrival(DownloadManager.STATUS_PAUSED, 25, 100, DownloadManager.PAUSED_QUEUED_FOR_WIFI).why)
+        assertEquals("This device ran out of room", Downloads.arrival(DownloadManager.STATUS_FAILED, 25, 100, DownloadManager.ERROR_INSUFFICIENT_SPACE).why)
         assertEquals(listOf("820 MB", "1.4 GB"), listOf(820_000_000L, 1_400_000_000L).map(::sizeInWords))
     }
 

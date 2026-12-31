@@ -17,18 +17,14 @@ const minRoomIdea = 5
 // inside that library and stays in the room (smartRoom). Most of the room is
 // videos with only a length and a date, so length and recency carry as much
 // as studio, genre and keyword do.
-func (h CollectionSuggestHandler) roomIdeas() []smartIdea {
-	taken := h.collectionNames()
+func (h CollectionSuggestHandler) roomIdeas(rooms store.LibraryRooms, taken map[string]bool) []smartIdea {
 	type candidate struct {
 		idea    smartIdea
 		library string
 		generic bool
 	}
 	var found []candidate
-	for _, view := range h.privateViews() {
-		if view = strings.TrimSpace(view); view == "" {
-			continue
-		}
+	for _, view := range rooms.PrivateViews() {
 		var library string
 		h.Store.DB.QueryRow(`SELECT name FROM item WHERE id = ?`, view).Scan(&library)
 		in := store.SmartRule{Field: "library", Op: "is", Value: view}
@@ -72,7 +68,7 @@ func (h CollectionSuggestHandler) roomIdeas() []smartIdea {
 	for _, c := range found {
 		seen[strings.ToLower(c.idea.Name)]++
 	}
-	var ideas []smartIdea
+	ideas := []smartIdea{}
 	for _, c := range found {
 		if c.generic || seen[strings.ToLower(c.idea.Name)] > 1 {
 			c.idea.Name += " · " + c.library
@@ -87,19 +83,21 @@ func (h CollectionSuggestHandler) roomIdeas() []smartIdea {
 
 // collectionNames are the collections that exist, lowercased, so an idea is
 // never offered twice.
-func (h CollectionSuggestHandler) collectionNames() map[string]bool {
+func (h CollectionSuggestHandler) collectionNames() (map[string]bool, error) {
 	taken := map[string]bool{}
 	rows, err := h.Store.DB.Query(`SELECT lower(name) FROM item WHERE type = 'BoxSet'`)
 	if err != nil {
-		return taken
+		return nil, err
 	}
 	defer rows.Close()
 	for rows.Next() {
 		var n string
-		rows.Scan(&n)
+		if err := rows.Scan(&n); err != nil {
+			return nil, err
+		}
 		taken[n] = true
 	}
-	return taken
+	return taken, rows.Err()
 }
 
 // libraryValues is a value kind's most common values within one library.

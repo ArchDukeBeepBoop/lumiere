@@ -29,6 +29,13 @@ func registerNoTrickplayTests(_ t: TestRunner) {
             let sent = String(decoding: try JSONEncoder().encode(schedule), as: UTF8.self)
             t.expect(sent.contains(#""AlwaysWorks":true"#), "the setting is not sent: \(sent)")
         }
+        t.test("regression: Settings does not offer a folder for previews") {
+            let file = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+                .appendingPathComponent("Sources/Lumiere/Control/MacServerPage.swift")
+            let text = try String(contentsOf: file, encoding: .utf8)
+            t.expect(text.contains("\"Choose where the server keeps its pictures.\""))
+            t.expect(!text.contains("preview"))
+        }
         t.test("the app asks for the server that takes a frame on request") {
             // Use Frame from File needs level 8's route; an older server is told
             // so rather than failing a menu item silently.

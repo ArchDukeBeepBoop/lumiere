@@ -5,6 +5,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"lumiere-server/internal/media"
 )
 
 // Where a misfiled episode belongs, and moving it there.
@@ -59,11 +61,12 @@ func MoveWithSidecars(path, folder string) ([]Move, error) {
 		}
 		from := filepath.Join(dir, e.Name())
 		to := filepath.Join(folder, e.Name())
-		if _, err := os.Stat(to); err == nil {
-			return moves, fmt.Errorf("%s is already in %s", e.Name(), filepath.Base(folder))
-		}
-		if err := os.Rename(from, to); err != nil {
+		taken, err := media.MoveNew(from, to)
+		if err != nil {
 			return moves, err
+		}
+		if taken {
+			return moves, fmt.Errorf("%s is already in %s", e.Name(), filepath.Base(folder))
 		}
 		moves = append(moves, Move{From: from, To: to})
 	}

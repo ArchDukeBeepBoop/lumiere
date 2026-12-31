@@ -17,6 +17,9 @@ final class ComputerModel {
     private(set) var reached: [URL: FilePlace] = [:]
     private(set) var looks: [URL: FileLook] = [:]
     private(set) var problem: String?
+    private(set) var drives: [URL] = []
+    /// What macOS calls each folder and drive, in the Mac's own language.
+    private var names: [URL: String] = [:]
     private(set) var isReading = false
     var selection: Set<URL> = []
     var search = ""
@@ -58,7 +61,8 @@ final class ComputerModel {
         items = []
         search = ""
         selection = selecting.map { [$0] } ?? []
-        UserDefaults.standard.set(folder?.path ?? "", forKey: Self.placeKey)
+        // A folder of the room's is kept in memory only.
+        if !RoomChrome.isOpen { UserDefaults.standard.set(folder?.path ?? "", forKey: Self.placeKey) }
     }
 
     /// Back selects the folder come from, as Finder does.
@@ -74,13 +78,34 @@ final class ComputerModel {
 
     // MARK: - Reading
 
+    func name(of url: URL) -> String { names[url] ?? url.lastPathComponent }
+
+    func readNames(_ urls: [URL]) async {
+        let unnamed = urls.filter { names[$0] == nil }
+        guard !unnamed.isEmpty else { return }
+        let fresh = await DiskQueue.read { unnamed.map { FileManager.default.displayName(atPath: $0.path) } }
+        for (url, name) in zip(unnamed, fresh) { names[url] = name }
+    }
+
+    /// The drives connected now.
+    func readDrives() async {
+        let fresh = await DiskQueue.read {
+            (FileManager.default.mountedVolumeURLs(includingResourceValuesForKeys: nil, options: [.skipHiddenVolumes]) ?? [])
+                .filter { $0.path.hasPrefix("/Volumes/") }
+                .sorted { $0.path.localizedStandardCompare($1.path) == .orderedAscending }
+        }
+        await readNames(fresh)
+        if drives != fresh { drives = fresh }
+    }
+
     func read(app: AppModel, repository: LibraryRepository) async {
         if !restored {
             restored = true
             sort = [KeyPathComparator(\.date, order: .reverse)]
             let path = UserDefaults.standard.string(forKey: Self.placeKey) ?? ""
-            if !path.isEmpty, FileManager.default.fileExists(atPath: path) {
-                go(to: .folder(URL(fileURLWithPath: path)), remembering: false)
+            // Unless a place was chosen while the disk was answering.
+            if !path.isEmpty, await DiskQueue.exists(path), place == .recent, trail.isEmpty {
+                go(to: .folder(URL(fileURLWithPath: path, isDirectory: true)), remembering: false)
             }
         }
         pass += 1
@@ -105,7 +130,8 @@ final class ComputerModel {
     private func rows(_ repository: LibraryRepository) async throws -> [BrowseItem] {
         let words = search
         guard let folder else {
-            let all = await Self.recentRows(OpenRecents.all, dates: OpenRecents.dates)
+            let all = try await repository.withoutPrivateFiles(
+                Self.recentRows(OpenRecents.all, dates: OpenRecents.dates))
             return isSearching ? all.filter { $0.name.localizedStandardContains(words) } : all
         }
         if isSearching {
@@ -113,7 +139,10 @@ final class ComputerModel {
             let found = await withTaskCancellationHandler { await work.value } onCancel: { work.cancel() }
             return try await repository.withoutPrivateFiles(found)
         }
-        let all = try await Task.detached(priority: .userInitiated) { try FolderListing.list(folder) }.value
+        // The room's own folder, come to from outside it: what is new in it has no row yet.
+        guard try await repository.withoutPrivateFiles([BrowseItem(url: folder, name: "", isFolder: true)]).count == 1
+        else { throw PrivateFolder() }
+        let all = try await DiskQueue.read { try FolderListing.list(folder) }
         let hidden = try await repository.privateNames(in: folder)
         return all.filter { !hidden.contains($0.name) }
     }
@@ -124,7 +153,7 @@ final class ComputerModel {
     }
 
     nonisolated private static func recentRows(_ urls: [URL], dates: [String: Date]) async -> [BrowseItem] {
-        await Task.detached(priority: .userInitiated) {
+        await DiskQueue.read {
             urls.map { url in
                 let opened = dates[url.absoluteString] ?? .distantPast
                 guard url.isFileURL else {
@@ -135,7 +164,7 @@ final class ComputerModel {
                 row.date = opened
                 return row
             }
-        }.value
+        }
     }
 
     /// Reads each file's length and quality, in the order shown, while the
@@ -169,7 +198,10 @@ final class ComputerModel {
         return item
     }
 
+    private struct PrivateFolder: Error {}
+
     private static func problem(_ error: Error, at folder: URL?) -> String {
+        if error is PrivateFolder { return "This folder belongs to the private room. Open the room to see it." }
         let name = folder?.lastPathComponent ?? "This place"
         switch (error as? CocoaError)?.code {
         case .fileReadNoPermission?:
@@ -191,6 +223,7 @@ final class ComputerModel {
         selection = []
         search = ""
         trail = []
+        names = [:]
         problem = nil
         restored = false
     }

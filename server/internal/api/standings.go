@@ -19,10 +19,11 @@ import (
 // up this month and this year; everything else of TMDB. Only the ids of
 // matched titles are sent, and none from a library kept off the web.
 type StandingsHandler struct {
-	Store   *store.Store
-	DataDir string
-	Log     *slog.Logger
-	facts   factsCache
+	Store    *store.Store
+	DataDir  string
+	Identity Identity
+	Log      *slog.Logger
+	facts    factsCache
 }
 
 const (

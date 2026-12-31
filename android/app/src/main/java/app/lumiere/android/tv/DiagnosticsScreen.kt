@@ -1,6 +1,5 @@
 package app.lumiere.android.tv
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
@@ -21,6 +20,7 @@ import app.lumiere.android.AppState
 import app.lumiere.android.Diagnostics
 import app.lumiere.android.ui.Palette
 import app.lumiere.android.ui.focusCard
+import app.lumiere.android.ui.pageGround
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -29,7 +29,7 @@ import kotlinx.coroutines.withContext
 fun DiagnosticsScreen(state: AppState) {
     var lines by remember { mutableStateOf(listOf("Reading…")) }
     LaunchedEffect(Unit) { lines = withContext(Dispatchers.IO) { Diagnostics.report().lines() } }
-    LazyColumn(Modifier.fillMaxSize().background(Palette.ground).padding(32.dp)) {
+    LazyColumn(Modifier.fillMaxSize().pageGround().padding(32.dp)) {
         item { Text("Diagnostics", style = MaterialTheme.typography.headlineLarge) }
         items(lines) { l ->
             Text(l, fontFamily = FontFamily.Monospace, fontSize = 12.sp, color = Palette.textSecondary,

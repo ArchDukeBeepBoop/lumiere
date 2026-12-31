@@ -12,4 +12,10 @@ class ReleaseRulesTest {
         val rules = app.readLines().map { it.trim() }.filterNot { it.startsWith("#") }
         assertTrue("proguard-rules.pro must keep androidx.media3.effect", rules.any { it.startsWith("-keep class androidx.media3.effect.**") })
     }
+
+    /** regression: a build on top of an earlier one left the settings without a field, and an app so built stops as it opens. */
+    @Test fun `regression - what is published is compiled whole`() {
+        val script = File(app.absoluteFile.parentFile.parentFile, "Scripts/publish.sh").readText()
+        assertTrue(script.contains("ReleaseKotlin\" --rerun \"$" + "TASK\""))
+    }
 }

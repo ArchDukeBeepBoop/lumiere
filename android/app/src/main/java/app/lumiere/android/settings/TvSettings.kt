@@ -61,6 +61,7 @@ import app.lumiere.android.ui.WayIn
 import app.lumiere.android.ui.entered
 import app.lumiere.android.ui.holdsRemote
 import app.lumiere.android.ui.ignoreHeldOk
+import app.lumiere.android.ui.pageGround
 import app.lumiere.android.ui.pillTint
 import app.lumiere.android.ui.takesTaps
 import app.lumiere.android.ui.wayIn
@@ -81,10 +82,11 @@ fun TvSettings(state: AppState) {
     LaunchedEffect(Unit) { state.server?.let { if (!Updater.busy) Updater.check(it) } }
     LaunchedEffect(picking) { if (picking == null) OnPage.back() }
 
-    Row(Modifier.fillMaxSize().background(Palette.ground).padding(40.dp), Arrangement.spacedBy(32.dp)) {
+    Row(Modifier.fillMaxSize().pageGround().padding(40.dp), Arrangement.spacedBy(32.dp)) {
         SectionList(sections, at.takeIf { search.isBlank() }, here, search, { search = it; picking = null }) { at = it; search = ""; picking = null }
         Box(Modifier.fillMaxSize().clip(PANEL).background(Palette.surface.copy(alpha = 0.45f)).padding(16.dp)) {
-            val shown = if (search.isBlank()) sections[at].options else sections.flatMap { it.options }.filter { it.title.contains(search, true) || it.note.contains(search, true) }
+            var opened by remember { mutableStateOf(emptySet<Int>()) }
+            val (shown, more) = if (search.isBlank()) sections[at].split(at in opened, state.settings) else sections.find(search) to 0
             val list = rememberSaveable(at, search, saver = LazyListState.Saver) { LazyListState() }
             // The first that can be pressed: some only say something.
             val lands = shown.indexOfFirst { it !is Opt.Custom }
@@ -92,6 +94,7 @@ fun TvSettings(state: AppState) {
                 // Out of sight under the choices, and still there, so the remote has its row to come back to.
                 LazyColumn(Modifier.graphicsLayer { alpha = if (picking == null) 1f else 0f }.entered(first), list, verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     itemsIndexed(shown, { _, o -> o.title }) { i, o -> OptionRow(o, if (i == lands) Modifier.wayIn(first) else Modifier) { picking = it } }
+                    if (more > 0) item("more") { TvPill({ opened = opened + at }, Modifier.fillMaxWidth()) { Text("Show $more more", style = MaterialTheme.typography.titleMedium) } }
                 }
             }
             if (shown.isEmpty()) Text("No setting has that in its name.", Modifier.padding(12.dp), style = MaterialTheme.typography.bodyMedium)
@@ -131,7 +134,7 @@ private fun OptionRow(o: Opt, modifier: Modifier, open: (Opt.Pick) -> Unit) {
         }
         return
     }
-    val (title, note) = o.words()
+    val (title, note) = o.shown()
     TvPill({ when (o) { is Opt.Toggle -> o.turn(); is Opt.Pick -> open(o); is Opt.Action -> o.run(); is Opt.Custom -> Unit } },
         modifier.fillMaxWidth(), selected = true, shape = RoundedCornerShape(18.dp), focusedScale = 1.01f) {
         Column(Modifier.weight(1f).padding(end = 16.dp)) {

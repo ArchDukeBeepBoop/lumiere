@@ -1,10 +1,9 @@
 package api
 
 import (
-	"io"
+	"lumiere-server/internal/metadata"
 	"net/http"
 	"os"
-	"path/filepath"
 
 	"lumiere-server/internal/store"
 )
@@ -24,7 +23,10 @@ func (h ArtworkHandler) CopyFrom(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var path string
-	h.Store.DB.QueryRow(`SELECT path FROM image WHERE item_id = ? AND kind = ? AND idx = 0`, source, kind).Scan(&path)
+	err := h.Store.DB.QueryRow(`SELECT path FROM image WHERE item_id = ? AND kind = ? AND idx = 0`, source, kind).Scan(&path)
+	if unread(w, h.Log, err) {
+		return
+	}
 	if path == "" {
 		writeJSON(w, http.StatusNotFound, errorBody{"that title has no such picture"})
 		return
@@ -35,12 +37,17 @@ func (h ArtworkHandler) CopyFrom(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer f.Close()
-	body, err := io.ReadAll(io.LimitReader(f, 25<<20))
+	body, err := readWhole(f, mostPicture)
 	if err != nil || len(body) == 0 {
 		writeJSON(w, http.StatusInternalServerError, errorBody{"could not read that picture"})
 		return
 	}
-	if err := h.store(itemID, kind, body, filepath.Ext(path)); err != nil {
+	picture, err := metadata.PictureOf(body)
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, errorBody{"that file is not a picture any more"})
+		return
+	}
+	if err := h.store(itemID, kind, picture); err != nil {
 		h.Log.Warn("artwork: copy failed", "item", itemID, "source", source, "error", err)
 		writeJSON(w, http.StatusInternalServerError, errorBody{"could not save the picture"})
 		return

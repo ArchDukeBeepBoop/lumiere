@@ -174,6 +174,7 @@ struct HeroHomeView: View {
         // Nothing scrolls the page for you: the banner holds its room from the
         // first frame, so its arriving moves nothing. See `HeroSpace`.
         .polishedScrolling()
+        .keepsPlace("home:hero")
         // Five sheets in one modifier, shared with every other surface that
         // shows tiles. See `EntryActions+Sheets`.
         .entryActions(entryState, in: entryContext)

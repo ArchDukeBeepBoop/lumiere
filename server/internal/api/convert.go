@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"os/exec"
 	"strconv"
+	"strings"
 
 	"lumiere-server/internal/media"
 	"lumiere-server/internal/store"
@@ -28,6 +29,9 @@ type ConvertHandler struct {
 
 func (h ConvertHandler) AAC(w http.ResponseWriter, r *http.Request) {
 	item, err := h.Store.ItemByID(store.NormalizeID(r.PathValue("id")))
+	if unread(w, h.Log, err) {
+		return
+	}
 	if err != nil || item.Path == "" {
 		http.NotFound(w, r)
 		return
@@ -48,6 +52,8 @@ func (h ConvertHandler) AAC(w http.ResponseWriter, r *http.Request) {
 		"-c", "copy", "-c:a", "aac", "-b:a", "384k", "-threads", "2",
 		"-f", "matroska", "pipe:1"}
 	cmd := exec.CommandContext(r.Context(), "nice", args...)
+	var said strings.Builder
+	cmd.Stderr = &said
 	out, err := cmd.StdoutPipe()
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, errorBody{"could not start"})
@@ -76,5 +82,7 @@ func (h ConvertHandler) AAC(w http.ResponseWriter, r *http.Request) {
 			break
 		}
 	}
-	cmd.Wait()
+	if err := cmd.Wait(); err != nil && r.Context().Err() == nil {
+		h.Log.Warn("converting audio stopped early", "item", item.ID, "error", err, "said", fmt.Sprintf("%.300s", said.String()))
+	}
 }

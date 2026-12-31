@@ -1,3 +1,4 @@
+import AVFoundation
 import Foundation
 import LumiereKit
 import TestKit
@@ -32,6 +33,62 @@ func registerMusicListeningTests(_ t: TestRunner) {
             for step in ["isFullscreen = false", "music.clear()", "MusicMiniPlayer.shared.expand()", "removeObject(forKey: Self.queueKey)"] {
                 t.expect(close.contains(step), "closing skips \(step)")
             }
+        }
+        // regression: a film started over music took over the music's hold, and the screen went dark.
+        t.test("regression: a film over music keeps the screen on") {
+            let play = source("Sources/Lumiere/AppModel+Playback.swift")
+            t.expect(play.contains("playbackActivity == nil || playbackKeepsScreen != keepsScreen"))
+        }
+        // regression: macOS goes past a song that will not load without a word. The bar was then one
+        // title behind, and with the server away the music "played" in silence and held back the sync.
+        t.test("regression: the queue follows the song the player has, past one that will not load") {
+            let queue = ["a", "broken", "b", "a"]
+            t.expectEqual(QueuePlace.moved(to: "b", in: queue, from: 1), 2)
+            t.expectEqual(QueuePlace.moved(to: "a", in: queue, from: 2), 3, "the one ahead, not the first of that name")
+            t.expect(QueuePlace.moved(to: "b", in: queue, from: 2) == nil, "there already")
+            t.expect(QueuePlace.moved(to: "gone", in: queue, from: 0) == nil)
+            t.expect(QueuePlace.moved(to: "a", in: [], from: 0) == nil)
+            let engine = source("Sources/Lumiere/Music/MusicPlayerModel+Engine.swift")
+            for step in ["player.publisher(for: \\.currentItem)", "QueuePlace.moved(to: song", "return ranDry()",
+                         "song == self.current?.id"] {
+                t.expect(engine.contains(step), step)
+            }
+            t.expect(source("Sources/Lumiere/AppModel+Music.swift").contains("music.onTrouble = "), "and it is said on screen")
+        }
+        // regression: a song whose data ran out for a moment (a disk waking, the server starting
+        // again) stopped for good, and the bar went on saying it played. Films had it too.
+        t.test("regression: what runs out of data waits for more, and goes on by itself") {
+            let player = AVPlayer()
+            player.automaticallyWaitsToMinimizeStalling = false
+            player.waitForData(movedFrom: nil, to: 1200)
+            player.waitForData(movedFrom: 0, to: 1200)
+            t.expect(!player.automaticallyWaitsToMinimizeStalling, "landing where it was left is not playing yet")
+            player.waitForData(movedFrom: 1200, to: 1200.25)
+            t.expect(player.automaticallyWaitsToMinimizeStalling, "once it moves, a gap is waited out")
+            let music = source("Sources/Lumiere/Music/MusicPlayerModel+Listening.swift")
+            let film = source("Sources/LumierePlayer/AVPlayerEngine.swift")
+            t.expect(music.contains("player?.waitForData(movedFrom: lastTick, to: seconds)"))
+            t.expect(film.contains("self.player.waitForData(movedFrom: self.lastTick, to: seconds)"))
+            for (name, text) in [("music", source("Sources/Lumiere/Music/MusicPlayerModel+Engine.swift")), ("film", film)] {
+                t.expect(text.contains("player.automaticallyWaitsToMinimizeStalling = false"), "each new \(name) begins at once")
+            }
+        }
+        // regression: with the server gone partway through a song, the bar said it played for as long
+        // as anyone looked, nothing was said, and the sync was held back.
+        t.test("regression: a song that stands still is said, and paused after two minutes") {
+            var song = StuckSong()
+            t.expect((0..<200).allSatisfy { song.look(at: Double($0) * 2) == nil }, "a song that moves is left alone")
+            var steps: [Int: StuckSong.Step] = [:]
+            for look in 1...100 { if let step = song.look(at: 398) { steps[look] = step } }
+            t.expectEqual(steps, [4: .say, 60: .pause])
+            t.expectEqual(StuckSong.interval * 60, 120, "two minutes, as it says")
+            song = StuckSong()
+            for look in 0..<3 { t.expect(song.look(at: 7) == nil, "look \(look)") }
+            t.expect(song.look(at: 8) == nil && song.look(at: 8) == nil, "moving on starts the count again")
+            t.expect(source("Sources/Lumiere/Music/MusicPlayerModel.swift").contains("            watchForSilence()"))
+            let stop = source("Sources/Lumiere/Music/MusicPlayerModel+Listening.swift")
+                .components(separatedBy: "private func stopWaiting()").last?.components(separatedBy: "\n    }").first ?? ""
+            for step in ["pause()", "teardown()", "seek(to: place)", "onTrouble?("] { t.expect(stop.contains(step), step) }
         }
         t.test("loud songs come down to the target and quiet ones are left alone") {
             t.expect(abs(Loudness.gain(lufs: -8) - 0.501) < 0.01)

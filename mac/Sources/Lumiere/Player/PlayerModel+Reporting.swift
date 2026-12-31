@@ -39,6 +39,7 @@ extension PlayerModel {
         // A file on this Mac is the cache's alone; the server has never heard of it.
         guard plan.server, let mediaSourceId else { return }
 
+        let asked = Date()
         do {
             try await client.reportPlaybackProgress(
                 itemId: itemId,
@@ -49,21 +50,47 @@ extension PlayerModel {
             )
             // Anything queued for this title from an earlier offline stretch is now
             // older than what the server has just been told.
-            try? await repository.clearPendingPlayback(
-                itemId: itemId, sentTicks: Int64(position * 10_000_000)
-            )
+            try? await repository.clearPendingPlayback(itemId: itemId, recordedBy: asked)
         } catch {
             // This used to be a `try?`, and the silence was the bug. Watching
             // offline recorded a position in the cache and nowhere else — no other
             // Jellyfin client learned of it, and the next sync overwrote the local
             // row with the server's stale zero. See `PlaybackOutbox`.
-            guard ConnectionState.isUnreachable(error) else { return }
+            guard ConnectionState.mayNotHaveArrived(error) else { return }
             try? await repository.enqueuePlayback(
                 itemId: itemId,
                 positionSeconds: position,
                 played: false,
                 mediaSourceId: mediaSourceId
             )
+        }
+    }
+
+    /// The end of a viewing. Queued before it is sent: this can wait a minute on a sleeping
+    /// server, and the app may quit meanwhile.
+    func tellServer(_ finalPosition: Double, markPlayed: Bool, mediaSourceId: String) async {
+        if markPlayed {
+            await repository.enqueueWrite(itemId: itemId, kind: .played, value: true)
+        } else {
+            try? await repository.enqueuePlayback(
+                itemId: itemId, positionSeconds: finalPosition, played: false, mediaSourceId: mediaSourceId
+            )
+        }
+        let queued = Date()
+        do {
+            if markPlayed {
+                try await client.markPlayed(itemId: itemId, played: true)
+                await repository.settleWrite(itemId: itemId, kind: .played, by: queued)
+            }
+            try await client.reportPlaybackStopped(
+                itemId: itemId, mediaSourceId: mediaSourceId,
+                playSessionId: playSessionId, positionSeconds: finalPosition
+            )
+            try? await repository.clearPendingPlayback(itemId: itemId, recordedBy: queued)
+        } catch {
+            Diagnostics.log("[playback] the end of \(itemId) did not reach the server: \(error)")
+            guard ConnectionState.isRefusedForGood(error) else { return }
+            await repository.settleWrite(itemId: itemId, kind: .played, by: queued)
         }
     }
 

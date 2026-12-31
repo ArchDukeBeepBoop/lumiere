@@ -30,7 +30,7 @@ func TestAFrameOnRequestReplacesThePictureTheItemHad(t *testing.T) {
 	}
 	var path, tag string
 	db.QueryRow(`SELECT path, tag FROM image WHERE item_id = 'a' AND kind = 'Primary'`).Scan(&path, &tag)
-	if path != filepath.Join(dir, "frames", "a.jpg") || tag == "old" || tag == "" {
+	if path != filepath.Join(dir, "chosen", "a-primary.jpg") || tag == "old" || tag == "" {
 		t.Errorf("the picture was not replaced: path %q tag %q", path, tag)
 	}
 

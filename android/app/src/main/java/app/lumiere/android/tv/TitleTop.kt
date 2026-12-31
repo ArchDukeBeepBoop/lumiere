@@ -60,6 +60,7 @@ import app.lumiere.android.playSeries
 import app.lumiere.android.player.Playback
 import app.lumiere.android.resume
 import app.lumiere.android.ui.FactPills
+import app.lumiere.android.ui.NotAllThere
 import app.lumiere.android.ui.Palette
 import app.lumiere.android.ui.PlayCapsule
 import app.lumiere.android.ui.RoundButton
@@ -86,6 +87,7 @@ internal fun TitleTop(state: AppState, server: Server, page: TitlePage, item: It
             Name(item, server)
             FactPills(listOfNotNull(item.episodeLabel, item.year?.toString()).joinToString("  ·  ").ifEmpty { null }, item.length, item.officialRating,
                 listOfNotNull(item.genres.take(3).joinToString(", ").ifEmpty { null }, item.communityRating?.let(::stars)))
+            NotAllThere(item)
             item.overview?.let { Story(item, it) }
             Buttons(state, page, item, next, play)
         }

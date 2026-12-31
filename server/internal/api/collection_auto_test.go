@@ -21,7 +21,7 @@ func TestAutoCollectionsRoomByRoomAdoptingAndLeavingOut3D(t *testing.T) {
 		s.DB.Exec(`INSERT INTO item (id, type, name, is_folder) VALUES (?, 'CollectionFolder', ?, 1)`, l[0], l[2])
 		s.DB.Exec(`INSERT INTO library_folder (view_id, folder_id) VALUES (?, ?)`, l[0], l[1])
 	}
-	s.SetMeta(metaPrivateLibraries, "vPriv")
+	s.SetMeta(store.MetaPrivateLibraries, "vPriv")
 	film := func(id, name, lib, series string) {
 		s.DB.Exec(`INSERT INTO item (id, type, name, is_folder, library_id) VALUES (?, 'Movie', ?, 0, ?)`, id, name, lib)
 		s.SetItemValue(id, "provider:TmdbCollection", series)
@@ -61,7 +61,7 @@ func TestAutoCollectionsRoomByRoomAdoptingAndLeavingOut3D(t *testing.T) {
 	if alienLib == "fPriv" {
 		t.Error("a collection outside the room must not be filed in the private library")
 	}
-	if s.ItemValue("hand", "tmdb_collection") != "399" {
+	if valueOf(t, s, "hand", "tmdb_collection") != "399" {
 		t.Error("the adopted collection learns its series")
 	}
 	// Again: nothing new.

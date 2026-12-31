@@ -12,8 +12,8 @@ import (
 	"lumiere-server/internal/store"
 )
 
-// Where pictures and scrubbing previews live: the folder chosen in Lumiere
-// Control (-cache), else the data folder's own.
+// Where pictures live: the folder chosen in Settings (-cache), else the
+// data folder's own. Never one that is another server's.
 //
 // The chosen folder is usually on the media drive, which is unplugged when
 // the person is out. A folder that cannot be reached is never created — under
@@ -29,6 +29,9 @@ func useCacheFolder(db *store.Store, cfg *config.Config, log *slog.Logger) {
 	chosen := cfg.CacheDir
 	if chosen == "" {
 		chosen = own
+		if cfg.CacheUnknown {
+			chosen = db.CacheRoot(own)
+		}
 	}
 	reachable := chosen == own
 	if !reachable {
@@ -42,10 +45,20 @@ func useCacheFolder(db *store.Store, cfg *config.Config, log *slog.Logger) {
 		cfg.CacheDir, api.CacheRoot = own, own
 		return
 	}
-	cfg.CacheDir, api.CacheRoot = chosen, chosen
-	if before := db.CacheRoot(own); before != chosen {
-		background.Go("cache folder", func() { db.RelocateCache(before, chosen, log) })
+	if !store.OwnsPictures(chosen, cfg.DataDir) {
+		log.Warn("the chosen picture folder belongs to another server; using the data folder", "chosen", chosen)
+		chosen = own
 	}
+	cfg.CacheDir, api.CacheRoot = chosen, chosen
+	before := db.CacheRoot(own)
+	if err := store.ClaimPictures(chosen, cfg.DataDir); err != nil {
+		log.Warn("could not note whose the picture folder is", "error", err)
+	}
+	if before == chosen {
+		db.SetCacheRoot(chosen)
+		return
+	}
+	background.Go("cache folder", func() { db.RelocateCache(before, chosen, cfg.DataDir, log) })
 }
 
 // sweptImageCache is the resized-artwork cache, swept to its cap once at
@@ -59,7 +72,7 @@ func sweptImageCache(cfg config.Config, log *slog.Logger) *media.ImageCache {
 	// since the last run. Never before the port opens — with the cache on the
 	// media drive it is 99,000 files, and walking them on a drive still
 	// spinning up after login held startup for seven seconds, long enough for
-	// LumiereControl to call the server dead (2026-11-09).
+	// Lumiere to call the server dead (2026-11-09).
 	background.Go("cache folder", func() {
 		if err := imageCache.Prune(); err != nil {
 			log.Warn("could not sweep the image cache", "error", err)

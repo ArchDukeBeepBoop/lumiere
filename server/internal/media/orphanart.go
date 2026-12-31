@@ -37,12 +37,16 @@ func SweepOrphanArt(db *sql.DB, root string, log *slog.Logger) (int, int64) {
 	}
 	for rows.Next() {
 		var p string
-		if rows.Scan(&p) == nil {
-			referenced[filepath.Clean(p)] = true
+		// A record that can't be read may name any of the files.
+		if rows.Scan(&p) != nil {
+			rows.Close()
+			return 0, 0
 		}
+		referenced[filepath.Clean(p)] = true
 	}
 	rows.Close()
-	if len(referenced) == 0 {
+	// A list cut short would have the rest of the pictures deleted as unused.
+	if len(referenced) == 0 || rows.Err() != nil {
 		return 0, 0
 	}
 	cutoff := time.Now().Add(-24 * time.Hour)

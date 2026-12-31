@@ -2,22 +2,17 @@ import SwiftUI
 import LumiereKit
 
 /// Keeping the folder view's place: the folder open in each library, and how
-/// far down each folder was scrolled. See `FolderPlaceMemory`.
-@MainActor
-enum FolderPlace {
-    static var memory = FolderPlaceMemory()
-}
-
+/// far down each folder was scrolled. See `keepsPlace`.
 extension FolderBrowserView {
 
     /// The first time the view appears at the top of a library, it goes back
     /// to the folder it was last in; every move after that is remembered.
     func pathChanged(initial: Bool) {
         if initial {
-            let kept = FolderPlace.memory.path(library: libraryId)
+            let kept = PagePlace.memory.path(library: libraryId)
             if !kept.isEmpty { path = kept.map { (id: $0.id, name: $0.name) } }
         } else {
-            FolderPlace.memory.remember(path: path.map { .init(id: $0.id, name: $0.name) }, library: libraryId)
+            PagePlace.memory.remember(path: path.map { .init(id: $0.id, name: $0.name) }, library: libraryId)
         }
     }
 
@@ -25,58 +20,97 @@ extension FolderBrowserView {
         FolderPlaceMemory.key(library: libraryId, folder: currentId, layout: viewMode.rawValue)
     }
 
-    /// For a wall or list's scroll view: remembers the offset as it scrolls,
-    /// and puts it back when the folder's contents appear. Not while searching:
-    /// a filtered list's offset is not the folder's.
+    /// For a wall's or list's scroll view. Not while searching: a filtered
+    /// list's offset is not the folder's.
     func keepingPlace(_ scroll: some View) -> some View {
-        scroll
-            .scrollPosition($scrollPlace)
-            .onScrollGeometryChange(for: Double.self, of: { Double($0.contentOffset.y) }) { _, y in
-                guard restoredPlace == placeKey, shelfFilter.isEmpty else { return }
-                FolderPlace.memory.remember(offset: y, for: placeKey)
-            }
-            .onAppear {
-                let key = placeKey
-                if let y = FolderPlace.memory.offset(key), shelfFilter.isEmpty {
-                    scrollPlace.scrollTo(y: y)
-                } else {
-                    scrollPlace.scrollTo(edge: .top)
-                }
-                // After the jump lands, so the jump itself is not recorded as 0.
-                Task { @MainActor in restoredPlace = key }
-            }
+        scroll.keepsPlace(placeKey, recording: shelfFilter.isEmpty)
     }
-}
 
-/// A scroll view that keeps its own place under `key`, for views that have no
-/// single scroll position of the folder view's to share — each column pane,
-/// and the row of panes itself. The key changes as a pane shows another folder,
-/// and the place follows it.
-struct KeepsScrollPlace<Content: View>: View {
-    let key: String
-    let axis: Axis
-    /// Off while searching: a filtered list's offset is not the folder's.
-    let recording: Bool
-    @ViewBuilder let content: Content
+    // MARK: - Reading
 
-    @State private var position = ScrollPosition()
-    @State private var restored: String?
+    /// Reads the folder. The spinner, the search and the selection reset only
+    /// for a folder just opened: a video closing sends several changes, and each
+    /// used to replace the page with a spinner and leave it at the top.
+    func load() async {
+        let id = currentId
+        let isOpening = loadedId != id
+        if isOpening {
+            isLoading = true
+            shelfFilter = ""
+            // Acting on things you can no longer see is not a selection.
+            selection.end()
+        }
+        // A library's own id is a view id, and nothing is filed under it.
+        let fresh = try? await (path.isEmpty
+            ? repository.libraryRootChildren(libraryId: libraryId)
+            : repository.folderChildren(parentId: id))
+        guard id == currentId, !Task.isCancelled else { return }
+        guard let fresh else {
+            isLoading = false
+            // No answer is not an empty folder: what is on screen stays.
+            if isOpening { entries = [] }
+            app?.report("Couldn’t read this folder.")
+            return
+        }
+        // Before the folder is shown, or its tiles would change size a moment later.
+        await readContents(of: fresh)
+        guard id == currentId, !Task.isCancelled else { return }
+        isLoading = false
+        loadedId = id
+        if fresh != entries { entries = fresh }
+        let names = SharedName(fresh.filter { !$0.item.isFolder }.map(fileTitle))
+        if names != shared { shared = names }
+        // Only meaningful at the root: an empty subfolder really is empty.
+        neverSynced = fresh.isEmpty && path.isEmpty
+        await readSiblings()
+    }
 
-    var body: some View {
-        content
-            .scrollPosition($position)
-            .onScrollGeometryChange(for: Double.self, of: {
-                Double(axis == .vertical ? $0.contentOffset.y : $0.contentOffset.x)
-            }) { _, offset in
-                guard restored == key, recording else { return }
-                FolderPlace.memory.remember(offset: offset, for: key)
-            }
-            .onChange(of: key, initial: true) { _, key in
-                restored = nil
-                let kept = FolderPlace.memory.offset(key) ?? 0
-                if axis == .vertical { position.scrollTo(y: kept) } else { position.scrollTo(x: kept) }
-                // After the jump lands, so the jump itself is not recorded as 0.
-                Task { @MainActor in restored = key }
-            }
+    /// What each folder holds. A read that failed leaves what was known: the tile is then plain, not wrong.
+    func readContents(of listing: [LibraryEntry]) async {
+        let folders = listing.filter(\.item.isFolder)
+        guard !folders.isEmpty, let read = try? await repository.folderContents(libraryId: libraryId, of: folders) else { return }
+        var now = contents
+        for folder in folders { now[folder.id] = read[folder.id] }
+        if now != contents { contents = now }
+    }
+
+    private func readSiblings() async {
+        guard let open = path.last else { siblings = []; return }
+        let parent = path.count > 1 ? path[path.count - 2].id : libraryId
+        if siblings.contains(where: { $0.id == open.id }), columnCache[parent] == nil { return }
+        guard let beside = try? await columnRows(parent), path.last?.id == open.id else { return }
+        siblings = beside.filter(\.item.isFolder)
+    }
+
+    /// The folder before or after the open one, in the order the page above lists them.
+    func sibling(_ step: Int) -> LibraryEntry? {
+        let listed = arrangement.sorted(siblings, contents: contents, name: { displayName($0) })
+        guard let at = listed.firstIndex(where: { $0.id == path.last?.id }), listed.indices.contains(at + step) else { return nil }
+        return listed[at + step]
+    }
+
+    /// Everything in the open folder, at any depth.
+    var here: FolderContents {
+        FolderContents(folders: entries.filter(\.item.isFolder), files: entries.filter { !$0.item.isFolder }, inside: contents)
+    }
+
+    /// A video from here or below, picked by chance.
+    func playAny() async {
+        guard let all = try? await repository.filesBelow(libraryId: libraryId, folderId: currentId), let one = all.randomElement() else {
+            app?.report("Couldn’t read this folder.")
+            return
+        }
+        play(one)
+    }
+
+    /// Reads the open panes again in place. Emptying them left spinners: they
+    /// are only filled when the path changes.
+    func refreshColumns() async {
+        let open = columnParents
+        columnCache = columnCache.filter { open.contains($0.key) }
+        for parent in open where columnCache[parent] != nil {
+            guard let rows = try? await columnRows(parent) else { continue }
+            if columnCache[parent] != rows { columnCache[parent] = rows }
+        }
     }
 }

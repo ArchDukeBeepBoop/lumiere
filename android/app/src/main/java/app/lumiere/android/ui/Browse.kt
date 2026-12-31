@@ -1,6 +1,6 @@
 package app.lumiere.android.ui
 
-import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -14,6 +14,7 @@ import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -24,10 +25,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.unit.dp
 import app.lumiere.android.AppState
-import app.lumiere.android.Screen
 import app.lumiere.android.api.Item
 import app.lumiere.android.api.collections
-import app.lumiere.android.api.favourites
 import app.lumiere.android.api.playlistItems
 import app.lumiere.android.api.playlists
 import app.lumiere.android.api.worksOf
@@ -42,18 +41,19 @@ private const val WHOLE = 5_000
 
 /**
  * A titled grid of cards, read [page] at a time. [asked]: what is chosen on the page and changes the answer. [header], over
- * the cards, is given those read so far; it stays while another choice loads, so that the remote does.
+ * the cards, is given those read so far; it stays while another choice loads, so that the remote does. The TV's Library page
+ * leaves it out, unless the page is [headed] by it.
  */
 @Composable
 fun GridScreen(state: AppState, title: String, empty: String, shape: CardShape = CardShape.Poster, asked: Any? = null, page: Int = 60,
-               keep: (Item) -> Boolean = { true }, header: (@Composable (List<Item>) -> Unit)? = null,
+               keep: (Item) -> Boolean = { true }, headed: Boolean = false, header: (@Composable (List<Item>) -> Unit)? = null,
                load: suspend (start: Int, count: Int) -> List<Item>) {
     val server = state.server ?: return
     val form = LocalFormFactor.current
     val tv = form.isTv
     val inLibrary = LocalInTvLibrary.current
     val pages = kept("$title $asked ${state.privateLibraries}") { Pages(page, Item::id, keep = { keep(it) && !state.hides(it.libraryId) }, load = load) }
-    val head = header.takeUnless { inLibrary }
+    val head = header.takeUnless { inLibrary && !headed }
     val across = when {
         tv -> if (shape == CardShape.Wide) 4 else 6
         shape == CardShape.Wide -> (phoneColumns() - 1).coerceAtLeast(2)
@@ -62,9 +62,9 @@ fun GridScreen(state: AppState, title: String, empty: String, shape: CardShape =
     val grid = key(asked) { rememberLazyGridState() }
     var at by remember { mutableStateOf<Int?>(null) }
     ReadOn(pages, grid)
-    if (tv) SteeredGrid(grid, at, landing = 0.02f)
+    if (tv && !headed) SteeredGrid(grid, at, landing = 0.02f)
 
-    Column(Modifier.fillMaxSize().background(Palette.ground)) {
+    Column(Modifier.fillMaxSize().pageGround()) {
         if (!tv) IosLargeTitle(title)
         else if (!inLibrary) Text(title, style = TvType.title, modifier = Modifier.padding(start = TvSpace.margin, top = 28.dp, bottom = 14.dp))
         val side = if (tv) TvSpace.margin else form.gutter
@@ -83,20 +83,13 @@ fun GridScreen(state: AppState, title: String, empty: String, shape: CardShape =
                 line { Foot(pages, empty) }
             }
         }
-        if (tv) SteeredPage(cards) else cards()
-    }
-}
-
-@Composable
-fun FavouritesScreen(state: AppState) {
-    val server = state.server ?: return
-    val userId = state.session?.userId ?: return
-    GridScreen(state, "Favourites", "Nothing starred yet. Choose Favourite on a title or an album.", header = {
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            LChip(false, { state.push(Screen.Collections) }, { Text("Collections") })
-            LChip(false, { state.push(Screen.Playlists) }, { Text("Playlists") })
+        when {
+            !tv -> cards()
+            // Shelves taller than the screen are one line of the grid: it follows the remote within them.
+            headed -> CompositionLocalProvider(LocalBringIntoViewSpec provides rememberTvScroll(Follow.Reach), content = cards)
+            else -> SteeredPage(cards)
         }
-    }) { start, count -> server.favourites(userId, start, count) }
+    }
 }
 
 /** The Mac's collections. One of a single title is left out: it says no more than the title. */

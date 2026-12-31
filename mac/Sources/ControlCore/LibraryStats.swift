@@ -1,7 +1,7 @@
 import Foundation
 import SQLite3
 
-/// What the menu says about the library, read straight from the server's
+/// What the menu and the list of backups say about a library, read straight from the server's
 /// database — read-only, never written.
 ///
 /// Read here rather than asked of the server because every useful route on it
@@ -20,11 +20,6 @@ public struct LibraryStats: Equatable, Sendable {
     public var tracks = 0
     public var watched = 0
     public var inProgress = 0
-    /// Something reported playback in the last three minutes — the same window
-    /// the server uses to hold back scans and previews.
-    public var isPlaying = false
-    public var lastScan: Date?
-    public var backupsVerifiedAt: Date?
     public var backupCheckFailed = false
     /// Whether the server also answers on the home network, from its own
     /// settings. Read rather than probed: connecting to this Mac's LAN address
@@ -35,44 +30,54 @@ public struct LibraryStats: Equatable, Sendable {
     public init() {}
 
     /// Reads the stats, or nil if the database cannot be opened. Nil and an
-    /// empty library are different answers and the menu shows them differently.
-    public static func read(database: URL, now: Date = Date()) -> LibraryStats? {
-        var db: OpaquePointer?
-        let uri = "file:\(database.path.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? database.path)?mode=ro"
-        guard sqlite3_open_v2(uri, &db, SQLITE_OPEN_READONLY | SQLITE_OPEN_URI, nil) == SQLITE_OK
-        else {
-            sqlite3_close(db)
-            return nil
-        }
+    /// empty library are different answers. Without `counts` only the settings are read, which
+    /// is all the menu needs: the figures go through the whole library.
+    public static func read(database: URL, counts: Bool = true) -> LibraryStats? {
+        guard let db = reader(database) else { return nil }
         defer { sqlite3_close(db) }
-        // Short: a count that has to wait is a count the menu can skip.
-        sqlite3_busy_timeout(db, 300)
-
-        let hidden = privateFolders(db)
-        let visible = hidden.isEmpty ? "" :
-            " AND (library_id IS NULL OR library_id NOT IN (\(hidden.map { "'\($0)'" }.joined(separator: ","))))"
 
         var s = LibraryStats()
-        s.films = count(db, "SELECT COUNT(*) FROM item WHERE type = 'Movie' AND extra_type IS NULL" + visible)
-        s.shows = count(db, "SELECT COUNT(*) FROM item WHERE type = 'Series'" + visible)
-        s.episodes = count(db, "SELECT COUNT(*) FROM item WHERE type = 'Episode' AND extra_type IS NULL" + visible)
-        s.tracks = count(db, "SELECT COUNT(*) FROM item WHERE type = 'Audio'" + visible)
-        let watchedJoin = "FROM user_data u JOIN item i ON i.id = u.item_id WHERE 1=1"
-            + visible.replacingOccurrences(of: "library_id", with: "i.library_id")
-        s.watched = count(db, "SELECT COUNT(*) " + watchedJoin + " AND u.played = 1")
-        s.inProgress = count(db, "SELECT COUNT(*) " + watchedJoin
-                             + " AND u.played = 0 AND u.position_ticks > 0")
-
-        let since = iso(now.addingTimeInterval(-180))
-        s.isPlaying = count(db, "SELECT COUNT(*) FROM user_data WHERE source = 'local' AND updated_at > '\(since)'") > 0
-        s.lastScan = meta(db, "auto_scan_at").flatMap(parse)
-        s.backupsVerifiedAt = meta(db, "restore_check_at").flatMap(parse)
+        if counts { count(into: &s, db) }
         s.backupCheckFailed = !(meta(db, "restore_check_failed") ?? "").isEmpty
         if let raw = meta(db, "server_settings")?.data(using: .utf8),
            let settings = try? JSONSerialization.jsonObject(with: raw) as? [String: Any] {
             s.listensOnNetwork = settings["ListensOnNetwork"] as? Bool ?? false
         }
         return s
+    }
+
+    private static func count(into s: inout LibraryStats, _ db: OpaquePointer?) {
+        let hidden = privateFolders(db)
+        let visible = hidden.isEmpty ? "" :
+            " AND (library_id IS NULL OR library_id NOT IN (\(hidden.map { "'\($0)'" }.joined(separator: ","))))"
+        s.films = count(db, "SELECT COUNT(*) FROM item WHERE type = 'Movie' AND extra_type IS NULL" + visible)
+        s.shows = count(db, "SELECT COUNT(*) FROM item WHERE type = 'Series'" + visible)
+        s.episodes = count(db, "SELECT COUNT(*) FROM item WHERE type = 'Episode' AND extra_type IS NULL" + visible)
+        s.tracks = count(db, "SELECT COUNT(*) FROM item WHERE type = 'Audio'" + visible)
+        let watched = "SELECT COUNT(*) FROM user_data u JOIN item i ON i.id = u.item_id WHERE 1=1"
+            + visible.replacingOccurrences(of: "library_id", with: "i.library_id")
+        s.watched = count(db, watched + " AND u.played = 1")
+        s.inProgress = count(db, watched + " AND u.played = 0 AND u.position_ticks > 0")
+    }
+
+    /// The external volumes the library's folders are on. Nil when the database cannot be read.
+    public static func volumes(database: URL) -> [String]? {
+        guard let db = reader(database) else { return nil }
+        defer { sqlite3_close(db) }
+        return MediaDisk.volumes(of: strings(
+            db, "SELECT path FROM item WHERE id IN (SELECT folder_id FROM library_folder) ORDER BY path"))
+    }
+
+    static func reader(_ database: URL) -> OpaquePointer? {
+        var db: OpaquePointer?
+        let uri = "file:\(database.path.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? database.path)?mode=ro"
+        guard sqlite3_open_v2(uri, &db, SQLITE_OPEN_READONLY | SQLITE_OPEN_URI, nil) == SQLITE_OK else {
+            sqlite3_close(db)
+            return nil
+        }
+        // Short: a count that has to wait is a count the menu can skip.
+        sqlite3_busy_timeout(db, 300)
+        return db
     }
 
     /// Physical folders behind the private views. The setting names views; the

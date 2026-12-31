@@ -47,20 +47,20 @@ public extension LibraryRepository {
 
     /// Records that this position has not reached the server.
     ///
-    /// Called on the offline path only. Doing it unconditionally would mean a queue
-    /// that fills during ordinary online playback and has to be drained behind
-    /// reports the server has already accepted — the same work twice, and a window
-    /// where a crash replays a position the server knows better than.
+    /// While a file plays, on the offline path only: the server has already taken the
+    /// others. On closing, before the report goes out, since the app may quit while a
+    /// sleeping server keeps it waiting.
     func enqueuePlayback(
         itemId: String,
         positionSeconds: Double,
         played: Bool,
         mediaSourceId: String?
     ) async throws {
+        guard let ticks = Ticks.from(seconds: positionSeconds) else { return }
         try await database.writer.write { db in
             try PlaybackOutboxRecord(
                 itemId: itemId,
-                positionTicks: Int64(positionSeconds * 10_000_000),
+                positionTicks: ticks,
                 played: played,
                 mediaSourceId: mediaSourceId,
                 recordedAt: Date()
@@ -91,6 +91,17 @@ public extension LibraryRepository {
             try PlaybackOutboxRecord
                 .filter(Column("itemId") == itemId)
                 .filter(Column("positionTicks") == sentTicks)
+                .deleteAll(db)
+        }
+    }
+
+    /// Drops a place recorded before the server took a newer one for the same title.
+    /// Left behind, it was sent later and moved the film back.
+    func clearPendingPlayback(itemId: String, recordedBy moment: Date) async throws {
+        _ = try await database.writer.write { db in
+            try PlaybackOutboxRecord
+                .filter(Column("itemId") == itemId)
+                .filter(Column("recordedAt") <= moment)
                 .deleteAll(db)
         }
     }

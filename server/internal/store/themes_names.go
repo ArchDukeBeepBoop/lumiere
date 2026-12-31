@@ -37,7 +37,9 @@ func (s *Store) nameMatches(t Theme) (out []string, ok bool) {
 	defer rows.Close()
 	for rows.Next() {
 		var id, name, original string
-		rows.Scan(&id, &name, &original)
+		if rows.Scan(&id, &name, &original) != nil {
+			return nil, false
+		}
 		for _, w := range wanted {
 			if NameHolds(name, w) || NameHolds(original, w) {
 				out = append(out, id)

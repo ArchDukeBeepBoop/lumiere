@@ -11,7 +11,7 @@ struct DiscreetArtCard: View {
     @AppStorage(DiscreetArtPolicy.storageKey) private var stored = ""
 
     private var candidates: [LibraryRecord] {
-        app.libraries.filter(\.holdsPlayableVideo)
+        app.nameableLibraries.filter(\.holdsPlayableVideo)
     }
 
     var body: some View {

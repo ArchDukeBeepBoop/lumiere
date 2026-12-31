@@ -12,7 +12,7 @@ import app.lumiere.android.ui.Pages
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 
-enum class MusicTab { Albums, Artists, Genres, Songs, Playlists }
+enum class MusicTab { Listen, Albums, Artists, Genres, Songs, Playlists }
 
 /** Plays [songs], from [start]. Played in the private room, they stay unnamed outside the window. */
 fun AppState.listen(songs: List<Item>, start: Int = 0) = Music.play(app, server, songs, start, roomOpen)

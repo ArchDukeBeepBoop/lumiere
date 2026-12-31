@@ -237,4 +237,21 @@ func registerGridKeyboardTests(_ t: TestRunner) {
             )
         }
     }
+
+    t.suite("Pictures on their way back") { t in
+
+        func status(_ json: String) throws -> ServerMetadataStatus {
+            try JellyfinClient.decoder.decode(ServerMetadataStatus.self, from: Data(json.utf8))
+        }
+
+        t.test("says how many of them are there") {
+            let some = try status(#"{"Running":false,"Named":0,"Missed":0,"Pending":0,"HasKey":true,"PicturesLeft":75,"PicturesOf":100}"#)
+            t.expectEqual(some.picturesLine, "Bringing missing pictures back: 25 of 100.")
+        }
+
+        t.test("says nothing when none is missing, or the server is older") {
+            let none = try status(#"{"Running":false,"Named":0,"Missed":0,"Pending":0,"HasKey":true}"#)
+            t.expect(none.picturesLine == nil)
+        }
+    }
 }

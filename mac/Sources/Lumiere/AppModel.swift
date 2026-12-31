@@ -24,6 +24,8 @@ final class AppModel {
     /// Mirrored for the UI: reading an actor's property needs an await, and a view
     /// body cannot await.
     var downloadRecords: [DownloadRecord] = []
+    /// Finished ones whose files are gone. See `DownloadManager.missing`.
+    var missingDownloads: Set<String> = []
     var prefetchProgress: ArtworkPrefetcher.Progress?
     var artworkFetcher: ArtworkAutoFetcher?
     var artworkFetchProgress: ArtworkAutoFetcher.Progress?
@@ -42,6 +44,10 @@ final class AppModel {
     /// behind it. The shell owns the actual selection, so the menu posts an
     /// intention here and the shell picks it up.
     var pendingRoute: Route?
+    /// Where "Show in Folder View" leads. See `FolderJumping`.
+    var folderJump: FolderJump?
+    /// Where in Settings to open, when something other than Settings asks. See `openSettings`.
+    var settingsPlace: SettingsPlace?
 
     /// A one-line report of something that just failed.
     ///
@@ -70,6 +76,8 @@ final class AppModel {
     /// see AppModel+Privacy.swift for why that is the point rather than an
     /// oversight.
     var isShowingPrivateLibraries = false
+    /// This Mac was never told what is private and the server has not answered yet.
+    var isPrivateListUnknown = false
     /// Bumped whenever something changes what the home screen's queries return but
     /// not what it was asked to show. Revealing a private library is the case:
     /// every shelf has to be re-read, and nothing in the view's own inputs moved.
@@ -90,11 +98,9 @@ final class AppModel {
     /// So the launch timing is logged once, not on every home reload.
     var didNoteReady = false
 
-    /// When this model was built — as close to process start as the app can see.
-    /// Stored rather than a `static let`: a static initialises lazily on first
-    /// *access*, so reading it at the end of launch created it right then and the
-    /// elapsed time came out as -0.00s. The instrument measured itself.
-    let startedAt = Date()
+    /// When the window last opened: what the launch timing counts from. Not the
+    /// app's own start, which may be hours earlier in the menu bar.
+    var openedAt = Date()
     /// What the launch screen says it is doing, in the user's terms.
     var launchStatus = "Opening your library"
     var syncProgress: SyncProgress?
@@ -142,6 +148,8 @@ final class AppModel {
     var isCheckingConnection = false
     var reconnectAttempts = 0
     var justReconnected = false
+    /// The private list on its way to the server. See `tellServerWhatIsPrivate`.
+    var privateListTask: Task<Void, Never>?
 
     /// The item the player is showing, if any.
     ///
@@ -167,6 +175,7 @@ final class AppModel {
     /// Held while a video plays: App Nap off, timer coalescing off, display awake.
     /// Not private: AppModel+Playback.swift owns it.
     var playbackActivity: NSObjectProtocol?
+    var playbackKeepsScreen = false
 
     /// Set when an automatic sync was held back during playback; `true` if the one
     /// wanted was a full pass. Nil means nothing is waiting.
@@ -265,34 +274,6 @@ final class AppModel {
         _ = Spotlight.beginSession()
         launchStatus = "Reaching \(pending.session.serverName)"
         await launchStep("opening the cache") { await self.attach(pending) }
-        Task { if let warning = await ServerCompatibility.check(pending.session.serverURL) { report(warning) } }
-        // Before anything is read. A private library that is filtered out one query
-        // too late has already been on screen.
-        await launchStep("privacy") { await self.applyPrivacy() }
-        launchStatus = "Reading your library"
-        await launchStep("reading the libraries") { await self.loadCachedLibraries() }
-        if libraries.isEmpty { launchStatus = "Building your library for the first time" }
-        await launchStep("launch jobs") { await self.applyLaunchJobs() }
-        // Before the sync, which would otherwise pull the server's watch state down
-        // over anything watched while it was away. See `AppModel+Outbox`.
-        await launchStep("sending what was watched offline") { await self.flushPlaybackOutbox() }
-        // And after the home screen has its content. Both want the repository actor
-        // at exactly this moment and only one of them is being looked at. See
-        // `AppModel+Foreground`.
-        await waitForHomeLoad()
-        await catchUpAtLaunch()
-        watchRoomIdle()
-        await restoreMusicQueue()
-        startLibraryChangeListener()
-    }
-
-    func signedIn(_ client: JellyfinClient) async {
-        await attach(client)
-        await applyPrivacy()
-        await loadCachedLibraries()
-        // Signing in fresh takes a different path to relaunching, and a listener
-        // started on only one of them is the per-surface wiring this replaced.
-        startLibraryChangeListener()
-        await catchUpAtLaunch()
+        await openLibrary()
     }
 }

@@ -5,6 +5,7 @@ import (
 	"io"
 	"lumiere-server/internal/background"
 	"net/http"
+	"sort"
 	"strings"
 	"time"
 
@@ -20,17 +21,38 @@ type smartBody struct {
 	Rules store.SmartRules `json:"Rules"`
 }
 
-// privateFolders are the folders of private libraries, which a smart
-// collection leaves out unless a rule names one.
-func (h CollectionSuggestHandler) privateFolders() []string {
-	rooms := h.Store.LibraryRooms(h.privateViews())
-	var out []string
-	for folder, private := range rooms.Private {
-		if private {
-			out = append(out, folder)
-		}
+// membersOf is what the rules match for a collection of one room. The main room's never holds
+// a private title, whatever its rules name: the library a rule names can be made private later.
+func (h CollectionSuggestHandler) membersOf(rules store.SmartRules, private bool) ([]string, error) {
+	if private {
+		return h.Store.SmartMembers(rules, nil)
 	}
-	return out
+	rooms, err := h.Store.LibraryRooms()
+	if err != nil {
+		return nil, err
+	}
+	return h.Store.SmartMembers(rules, &rooms)
+}
+
+// isRooms is whether a collection is kept in the private room.
+func (h CollectionSuggestHandler) isRooms(id string) (bool, error) {
+	v, err := h.Store.ItemValue(id, "room:private")
+	return v == "1", err
+}
+
+// membersAsked are the titles a request's rules match, in the room the collection goes in; ok
+// is false when the request was answered.
+func (h CollectionSuggestHandler) membersAsked(w http.ResponseWriter, rules store.SmartRules) (members []string, library string, ok bool) {
+	library, err := h.smartRoom(rules)
+	if unread(w, h.Log, err) {
+		return nil, "", false
+	}
+	if err := rules.Check(); err != nil {
+		writeJSON(w, http.StatusBadRequest, errorBody{err.Error()})
+		return nil, "", false
+	}
+	members, err = h.membersOf(rules, library != "")
+	return members, library, !unread(w, h.Log, err)
 }
 
 // SmartList is GET /Lumiere/SmartCollections.
@@ -40,20 +62,31 @@ func (h CollectionSuggestHandler) SmartList(w http.ResponseWriter, r *http.Reque
 		Rules    store.SmartRules
 		Count    int
 	}
-	var out []entry
+	out := []entry{}
 	// Each room lists its own: a private collection's name is not shown
 	// outside the room, and the room does not list the rest.
-	inRoom := r.URL.Query().Get("Room") == "private"
-	for id, rules := range h.Store.SmartCollections() {
-		if h.Store.ItemValue(id, "room:private") == "1" != inRoom {
+	private := inRoom(r)
+	all, err := h.Store.SmartCollections()
+	if unread(w, h.Log, err) {
+		return
+	}
+	for id, rules := range all {
+		is, err := h.isRooms(id)
+		if unread(w, h.Log, err) {
+			return
+		}
+		if is != private {
 			continue
 		}
 		var name string
 		var count int
-		h.Store.DB.QueryRow(`SELECT name FROM item WHERE id = ?`, id).Scan(&name)
-		h.Store.DB.QueryRow(`SELECT count(*) FROM link WHERE parent_id = ?`, id).Scan(&count)
+		if unread(w, h.Log, h.Store.DB.QueryRow(`SELECT name, (SELECT count(*) FROM link WHERE parent_id = item.id)
+			FROM item WHERE id = ?`, id).Scan(&name, &count)) {
+			return
+		}
 		out = append(out, entry{id, name, rules, count})
 	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
 	writeJSON(w, http.StatusOK, map[string]any{"Items": out})
 }
 
@@ -65,16 +98,13 @@ func (h CollectionSuggestHandler) SmartPreview(w http.ResponseWriter, r *http.Re
 		writeJSON(w, http.StatusBadRequest, errorBody{"unreadable body"})
 		return
 	}
-	members, err := h.Store.SmartMembers(body.Rules, h.privateFolders())
-	if err != nil {
-		writeJSON(w, http.StatusBadRequest, errorBody{err.Error()})
+	members, _, ok := h.membersAsked(w, body.Rules)
+	if !ok {
 		return
 	}
-	var names []string
+	names := []string{}
 	for _, id := range members[:min(12, len(members))] {
-		var n string
-		h.Store.DB.QueryRow(`SELECT name FROM item WHERE id = ?`, id).Scan(&n)
-		names = append(names, n)
+		names = append(names, h.Store.ItemName(id))
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"Count": len(members), "Names": names})
 }
@@ -92,30 +122,48 @@ func (h CollectionSuggestHandler) SmartSave(w http.ResponseWriter, r *http.Reque
 		writeJSON(w, http.StatusBadRequest, errorBody{"a smart collection needs a name"})
 		return
 	}
-	members, err := h.Store.SmartMembers(body.Rules, h.privateFolders())
-	if err != nil {
-		writeJSON(w, http.StatusBadRequest, errorBody{err.Error()})
-		return
-	}
 	// Made in the room, kept in the room: without a rule naming one of its
 	// libraries the collection would land in the Collections library, outside.
-	if r.URL.Query().Get("Room") == "private" && h.smartRoom(body.Rules) == "" {
+	members, room, ok := h.membersAsked(w, body.Rules)
+	if !ok {
+		return
+	}
+	if inRoom(r) && room == "" {
 		writeJSON(w, http.StatusBadRequest, errorBody{"in the private room, add a rule naming one of its libraries"})
 		return
 	}
 	raw, _ := json.Marshal(body.Rules)
-	id := body.Id
+	id := store.NormalizeID(body.Id)
 	if id == "" {
-		id, err = h.Store.CreateCollectionIn(body.Name, h.smartRoom(body.Rules), members)
+		var err error
+		id, err = h.Store.CreateCollectionIn(body.Name, room, members)
 		if err != nil {
 			writeJSON(w, http.StatusInternalServerError, errorBody{"could not create"})
 			return
 		}
 	} else {
+		held, err := h.Store.IsContainer(id)
+		if unread(w, h.Log, err) {
+			return
+		}
+		if !held {
+			writeJSON(w, http.StatusNotFound, errorBody{"no such collection"})
+			return
+		}
+		is, err := h.isRooms(id)
+		if unread(w, h.Log, err) {
+			return
+		}
+		if is != (room != "") {
+			writeJSON(w, http.StatusConflict, errorBody{"these rules belong to the other room; make a new collection for them"})
+			return
+		}
 		h.Store.DB.Exec(`UPDATE item SET name = ?, sort_name = ? WHERE id = ? AND type = 'BoxSet'`, body.Name, body.Name, id)
-		h.Store.SyncLinks(id, members)
+		if _, _, err := h.Store.SyncLinks(id, members); unread(w, h.Log, err) {
+			return
+		}
 	}
-	h.Store.SetLinkOrder(id, members)
+	h.Store.OrderLinks(id, members)
 	h.Store.SetItemValue(id, "smart:rules", string(raw))
 	h.franchisePoster(id)
 	writeJSON(w, http.StatusOK, map[string]any{"Id": id, "Count": len(members)})
@@ -123,21 +171,22 @@ func (h CollectionSuggestHandler) SmartSave(w http.ResponseWriter, r *http.Reque
 
 // smartRoom is the private library a collection belongs in, when a rule
 // names one; "" is the Collections library.
-func (h CollectionSuggestHandler) smartRoom(rules store.SmartRules) string {
-	private := map[string]bool{}
-	for _, f := range h.privateFolders() {
-		private[f] = true
+func (h CollectionSuggestHandler) smartRoom(rules store.SmartRules) (string, error) {
+	rooms, err := h.Store.LibraryRooms()
+	if err != nil {
+		return "", err
 	}
 	for _, r := range rules.Rules {
-		if r.Field == "library" && r.Op == "is" {
-			var folder string
-			h.Store.DB.QueryRow(`SELECT folder_id FROM library_folder WHERE view_id = ? LIMIT 1`, r.Value).Scan(&folder)
-			if private[folder] {
-				return folder
+		if r.Field != "library" || r.Op != "is" {
+			continue
+		}
+		for _, folder := range rooms.PrivateFolders() {
+			if rooms.View[folder] == strings.TrimSpace(r.Value) {
+				return folder, nil
 			}
 		}
 	}
-	return ""
+	return "", nil
 }
 
 // KeepSmartFresh re-reads every smart collection's rules every ten minutes —
@@ -149,18 +198,33 @@ func (h CollectionSuggestHandler) KeepSmartFresh() {
 			if !background.Sleep(10 * time.Minute) {
 				return
 			}
-			private := h.privateFolders()
-			for id, rules := range h.Store.SmartCollections() {
-				members, err := h.Store.SmartMembers(rules, private)
-				if err != nil {
-					continue
-				}
-				a, r := h.Store.SyncLinks(id, members)
-				h.Store.SetLinkOrder(id, members)
-				if a+r > 0 {
-					h.franchisePoster(id)
-				}
-			}
+			h.FreshenSmart()
 		}
 	})
+}
+
+// FreshenSmart fills every smart collection with what its rules match now.
+func (h CollectionSuggestHandler) FreshenSmart() {
+	all, err := h.Store.SmartCollections()
+	if err != nil {
+		return
+	}
+	for id, rules := range all {
+		private, err := h.isRooms(id)
+		if err != nil {
+			continue
+		}
+		members, err := h.membersOf(rules, private)
+		if err != nil {
+			continue
+		}
+		a, r, err := h.Store.SyncLinks(id, members)
+		if err != nil {
+			continue
+		}
+		h.Store.OrderLinks(id, members)
+		if a+r > 0 {
+			h.franchisePoster(id)
+		}
+	}
 }

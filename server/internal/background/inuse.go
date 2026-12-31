@@ -15,7 +15,7 @@ import (
 // Director asked for the drive to cost next to nothing until Lumiere is used.
 //
 // Used is called for every signed-in request: the Mac app (whose change feed
-// stays connected while it is open), a phone, a TV. LumiereControl's health
+// stays connected while it is open), a phone, a TV. Lumiere's health
 // checks are not signed in, so the menu bar app does not count as use.
 var (
 	lastUse     atomic.Int64
@@ -32,8 +32,11 @@ const InUseWindow = 15 * time.Minute
 func Used() { lastUse.Store(now().UnixNano()) }
 
 // InUse says whether drive work may run: someone used Lumiere in the last
-// InUseWindow, or the owner turned resting off.
+// InUseWindow, or the owner turned resting off, and it is not paused.
 func InUse() bool {
+	if Paused() {
+		return false
+	}
 	if alwaysWorks.Load() {
 		return true
 	}

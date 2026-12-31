@@ -238,21 +238,14 @@ extension DetailModel {
         return seriesEntry
     }
 
-    /// Finds the franchise, if this is part of one.
-    ///
-    /// Best-effort and late: it reads every collection to find the one holding
-    /// this title, which is cheap on a library with forty collections and not
-    /// worth blocking the page for.
+    /// Finds the franchise, if this is part of one. Late, after the page has loaded.
     func loadFranchise() async {
-        // Not shown as an error — the page loaded — but logged: an empty strip,
-        // Seasons row and Related head look identical whether there is no
-        // franchise or the question failed.
         do {
             franchise = try await repository.franchise(for: itemId)
             if franchise == nil { Diagnostics.log("[franchise] \(itemId): none") }
         } catch {
-            franchise = nil
-            Diagnostics.log("[franchise] \(itemId): \(error)")
+            // No answer is not "none": what is shown stays. Logged, not shown: the page loaded.
+            if !(error is CancellationError) { Diagnostics.log("[franchise] \(itemId): \(error)") }
         }
     }
 }

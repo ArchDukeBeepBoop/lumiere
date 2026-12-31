@@ -36,7 +36,7 @@ func TestChoosingAnOrderReleasesTheShowForRenaming(t *testing.T) {
 	if err := e.SetEpisodeGroup("jl", "grp"); err != nil {
 		t.Fatal(err)
 	}
-	if got := e.EpisodeGroup("jl"); got != "grp" {
+	if got, _ := e.EpisodeGroup("jl"); got != "grp" {
 		t.Errorf("group = %q, want grp", got)
 	}
 	batches, err := e.PendingEpisodeArt(10)

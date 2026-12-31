@@ -22,7 +22,7 @@ extension HomeModel {
     ///
     /// Six months. Long enough that the votes stop being only the people who were
     /// waiting for it, short enough that a year-old title is eligible.
-    static let settlingPeriod: TimeInterval = 180 * 24 * 60 * 60
+    nonisolated static let settlingPeriod: TimeInterval = 180 * 24 * 60 * 60
 
     /// The item types each row ranks.
     ///
@@ -37,17 +37,14 @@ extension HomeModel {
     }
 
     func loadTop(generation: Int, libraries: [LibraryRecord]) async {
-        // Sequential rather than `async let`: the repository is an actor, so three
-        // concurrent calls serialise on it anyway and only cost three suspensions
-        // to arrive at the same place.
-        var loaded: [LibraryKinds.Kind: [LibraryEntry]] = [:]
-        for kind in LibraryKinds.Kind.allCases {
-            loaded[kind] = await topEntries(kind: kind, libraries: libraries)
-        }
+        async let films = topEntries(kind: .films, libraries: libraries)
+        async let series = topEntries(kind: .series, libraries: libraries)
+        async let anime = topEntries(kind: .anime, libraries: libraries)
+        let loaded = await (films: films, series: series, anime: anime)
         guard isCurrent(generation) else { return }
-        topFilms = loaded[.films] ?? []
-        topSeries = loaded[.series] ?? []
-        topAnime = loaded[.anime] ?? []
+        show(\.topFilms, loaded.films)
+        show(\.topSeries, loaded.series)
+        show(\.topAnime, loaded.anime)
     }
 
     /// Moves one row to the next slice of its pool.

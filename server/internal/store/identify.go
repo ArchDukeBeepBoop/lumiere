@@ -29,9 +29,13 @@ func (s *Store) ApplyIdentification(itemID string, id Identification) error {
 		return ErrNoItem
 	}
 
-	keepSeasonName(tx, itemID, &id) // see seasonnames.go
+	if err := keepSeasonName(tx, itemID, &id); err != nil {
+		return err
+	}
 	var oldTmdb string
-	tx.QueryRow(`SELECT COALESCE(max(value), '') FROM item_value WHERE item_id = ? AND kind = 'provider:Tmdb'`, itemID).Scan(&oldTmdb)
+	if err := tx.QueryRow(`SELECT COALESCE(max(value), '') FROM item_value WHERE item_id = ? AND kind = 'provider:Tmdb'`, itemID).Scan(&oldTmdb); err != nil {
+		return err
+	}
 
 	if id.Name != "" {
 		// sort_name follows the name. Leaving the old one behind would file the

@@ -54,7 +54,7 @@ final class BackupRestorer {
 
     /// How old the copies are, for the Restore row.
     var health: BackupHealth {
-        listing?.health(now: Date()) ?? BackupHealth(text: "Checking…", warning: false)
+        listing?.health(now: Date()) ?? BackupHealth(text: "Checking…", brief: "Checking…", warning: false)
     }
 
     /// Asks, then restores.
@@ -73,8 +73,9 @@ final class BackupRestorer {
         // once the library is back.
         let wasRunning = server.state == .running || server.state == .starting
             || server.libraryMissing
-        await server.stopAndWait()
         do {
+            // A server still running would go on writing to the library it has open.
+            guard await server.stopAndWait() else { throw BackupSwap.Failure.serverStillRunning }
             try BackupSwap.swap(in: backup.url, dataDir: Self.dataDir)
             message = "Restored from \(backup.date.formatted(date: .abbreviated, time: .shortened))."
         } catch {

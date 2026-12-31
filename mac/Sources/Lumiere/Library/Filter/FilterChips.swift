@@ -20,6 +20,7 @@ struct FilterChips: View {
             if let watch = filter.watch { chip(watch.title) { filter.watch = nil } }
             if let length = filter.length { chip(length.title) { filter.length = nil } }
             if filter.favouritesOnly { chip("Favourites") { filter.favouritesOnly = false } }
+            if filter.incompleteOnly { chip("Not all there") { filter.incompleteOnly = false } }
             Button("Clear All", action: clear)
                 .buttonStyle(.plain)
                 .font(Theme.Font.captionLarge)

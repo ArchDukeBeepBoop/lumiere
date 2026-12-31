@@ -37,6 +37,12 @@ internal fun secondsFor(offer: Offer?, isTv: Boolean, playsNext: Boolean, skipsB
     Offer.Again, null -> null
 }
 
+/** [next], where a card may offer it over the picture. A home video has no credits to talk over, so one just ends unless Settings asks for the card. */
+internal fun carded(next: Item?, isClip: Boolean, offersAfterClips: Boolean): Item? = next.takeIf { !isClip || offersAfterClips }
+
+/** The subtitles that the captions button turns on: those last shown, or the fullest there are. */
+internal fun captionsOf(labels: List<String>, last: String?): String? = labels.firstOrNull { it == last } ?: SubtitlePick.full(labels) { it }
+
 /** What happens when a title ends by itself. */
 internal sealed interface Ending {
     data object Leave : Ending

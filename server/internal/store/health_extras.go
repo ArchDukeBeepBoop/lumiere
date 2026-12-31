@@ -26,6 +26,9 @@ func (s *Store) unplacedExtras() (HealthIssue, error) {
 			films[filepath.Dir(path)]++
 		}
 	}
+	if err := rows.Err(); err != nil {
+		return issue, err
+	}
 	rows.Close()
 	for dir, n := range films {
 		if n == 1 {
@@ -34,7 +37,6 @@ func (s *Store) unplacedExtras() (HealthIssue, error) {
 	}
 	extras, err := s.DB.Query(`SELECT id, name, path FROM item WHERE extra_type IS NOT NULL
 		AND COALESCE(path, '') <> ''
-		AND NOT EXISTS (SELECT 1 FROM health_dismissed d WHERE d.kind = 'UnplacedExtras' AND d.key = item.id)
 		ORDER BY path`)
 	if err != nil {
 		return issue, err
@@ -55,10 +57,7 @@ func (s *Store) unplacedExtras() (HealthIssue, error) {
 		if claimed {
 			continue
 		}
-		issue.Count++
-		if len(issue.Samples) < healthSamples {
-			issue.Samples = append(issue.Samples, sample)
-		}
+		issue.Samples = append(issue.Samples, sample)
 	}
 	return issue, extras.Err()
 }

@@ -2,7 +2,6 @@ package store
 
 import (
 	"database/sql"
-	"encoding/json"
 	"time"
 )
 
@@ -44,6 +43,9 @@ func (s *Store) Descendants(id string) ([]string, error) {
 					next = append(next, child)
 				}
 			}
+			if err := rows.Err(); err != nil {
+				return nil, err
+			}
 			rows.Close()
 		}
 		frontier = next
@@ -63,10 +65,19 @@ func contains(list []string, s string) bool {
 // Remove takes an item and its descendants out of the library, keeping the
 // files. Returns how many rows moved.
 func (s *Store) Remove(id string) (int, error) {
+	// Everything in a library is beneath it.
+	if library, err := s.ids(`SELECT id FROM item WHERE id = ? AND type = 'CollectionFolder'`, id); err != nil || len(library) > 0 {
+		return 0, err
+	}
 	ids, err := s.Descendants(id)
 	if err != nil {
 		return 0, err
 	}
+	emptied, err := s.emptiedBy(ids)
+	if err != nil {
+		return 0, err
+	}
+	ids = append(ids, emptied...)
 	tx, err := s.DB.Begin()
 	if err != nil {
 		return 0, err
@@ -95,30 +106,19 @@ func (s *Store) Remove(id string) (int, error) {
 	return moved, tx.Commit()
 }
 
-// Restore puts a removed item — and whatever was removed with it in the same
-// act — back. Returns how many rows came back.
+// Restore puts a removed item back, with whatever was removed with it in the same act and
+// the show it belongs to. Returns how many rows came back.
 func (s *Store) Restore(id string) (int, error) {
-	var removedAt string
-	if err := s.DB.QueryRow(`SELECT removed_at FROM removed_item WHERE id = ?`, id).Scan(&removedAt); err != nil {
-		return 0, err
-	}
-	// Everything removed in the same second as this one: that is the cascade
-	// it came with, and half a show restored is worse than none.
-	rows, err := s.DB.Query(`SELECT id, row FROM removed_item WHERE removed_at = ?`, removedAt)
+	batch, err := s.removedWith(id)
 	if err != nil {
 		return 0, err
 	}
-	type removed struct{ id, row string }
-	var batch []removed
-	for rows.Next() {
-		var r removed
-		if err := rows.Scan(&r.id, &r.row); err != nil {
-			rows.Close()
-			return 0, err
-		}
-		batch = append(batch, r)
+	if len(batch) == 0 {
+		return 0, sql.ErrNoRows
 	}
-	rows.Close()
+	if batch, err = s.withContainers(batch); err != nil {
+		return 0, err
+	}
 
 	tx, err := s.DB.Begin()
 	if err != nil {
@@ -127,7 +127,7 @@ func (s *Store) Restore(id string) (int, error) {
 	defer tx.Rollback()
 	restored := 0
 	for _, r := range batch {
-		if err := insertRowJSON(tx, r.row); err != nil {
+		if err := insertRow(tx, "INSERT OR REPLACE", "item", r.fields); err != nil {
 			return 0, err
 		}
 		if _, err := tx.Exec(`DELETE FROM removed_item WHERE id = ?`, r.id); err != nil {
@@ -147,71 +147,43 @@ type RemovedItem struct {
 	RemovedAt string `json:"RemovedAt"`
 	// Members is how many rows went with it.
 	Members int `json:"Members"`
+	// Folder is the library folder it was in, for telling the rooms apart.
+	Folder string `json:"-"`
 }
 
 func (s *Store) Removed() ([]RemovedItem, error) {
-	rows, err := s.DB.Query(`SELECT id, removed_at, row FROM removed_item ORDER BY removed_at DESC, id`)
+	all, err := s.removedRows(`ORDER BY removed_at DESC, id`)
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
-	type raw struct {
-		id, at string
-		fields map[string]any
+	byID := map[string]removedRow{}
+	for _, r := range all {
+		byID[r.id] = r
 	}
-	var all []raw
-	for rows.Next() {
-		var r raw
-		var row string
-		if err := rows.Scan(&r.id, &r.at, &row); err != nil {
-			return nil, err
+	// Counted under the top of the cascade each went with.
+	members := map[string]int{}
+	for _, r := range all {
+		top := r
+		for {
+			up, ok := top.above(byID)
+			if !ok || up.at != r.at {
+				break
+			}
+			top = up
 		}
-		json.Unmarshal([]byte(row), &r.fields)
-		all = append(all, r)
-	}
-	// One entry per cascade: the row whose parent is not itself removed.
-	removedIDs := map[string]bool{}
-	for _, r := range all {
-		removedIDs[r.id] = true
-	}
-	counts := map[string]int{}
-	for _, r := range all {
-		counts[r.at]++
+		members[top.id]++
 	}
 	var out []RemovedItem
 	for _, r := range all {
-		parent, _ := r.fields["parent_id"].(string)
-		series, _ := r.fields["series_id"].(string)
-		if removedIDs[parent] || removedIDs[series] {
+		if _, under := r.above(byID); under {
 			continue
 		}
-		name, _ := r.fields["name"].(string)
-		kind, _ := r.fields["type"].(string)
-		path, _ := r.fields["path"].(string)
 		out = append(out, RemovedItem{
-			ID: r.id, Name: name, Type: kind, Path: path, RemovedAt: r.at, Members: counts[r.at],
+			ID: r.id, Name: r.text("name"), Type: r.text("type"), Path: r.text("path"), RemovedAt: r.at,
+			Members: members[r.id], Folder: r.text("library_id"),
 		})
 	}
 	return out, nil
-}
-
-// PathsUnder lists the files an item and its descendants point at, for the
-// Trash. Folders with a path — a series' own folder — are included so a
-// deleted show goes as one thing.
-func (s *Store) PathsUnder(id string) ([]string, []string, error) {
-	ids, err := s.Descendants(id)
-	if err != nil {
-		return nil, nil, err
-	}
-	var paths []string
-	for _, itemID := range ids {
-		var path sql.NullString
-		s.DB.QueryRow(`SELECT path FROM item WHERE id = ?`, itemID).Scan(&path)
-		if path.Valid && path.String != "" {
-			paths = append(paths, path.String)
-		}
-	}
-	return ids, paths, nil
 }
 
 // Purge drops rows and everything hanging off them. The files are the
@@ -223,23 +195,19 @@ func (s *Store) Purge(ids []string) error {
 	}
 	defer tx.Rollback()
 	for _, id := range ids {
-		for _, table := range []string{"image", "stream", "chapter", "segment", "item_value", "user_data"} {
-			if _, err := tx.Exec(`DELETE FROM `+table+` WHERE item_id = ?`, id); err != nil {
-				return err
-			}
+		if err := Forget(tx, id); err != nil {
+			return err
 		}
 		for _, q := range []string{
-			`DELETE FROM link WHERE child_id = ? OR parent_id = ?`,
+			`DELETE FROM user_data WHERE item_id = ?`,
+			`DELETE FROM play_session WHERE item_id = ?`,
+			`DELETE FROM link WHERE ? IN (child_id, parent_id)`,
+			`DELETE FROM item WHERE id = ?`,
+			`DELETE FROM removed_item WHERE id = ?`,
 		} {
-			if _, err := tx.Exec(q, id, id); err != nil {
+			if _, err := tx.Exec(q, id); err != nil {
 				return err
 			}
-		}
-		if _, err := tx.Exec(`DELETE FROM item WHERE id = ?`, id); err != nil {
-			return err
-		}
-		if _, err := tx.Exec(`DELETE FROM removed_item WHERE id = ?`, id); err != nil {
-			return err
 		}
 	}
 	return tx.Commit()
@@ -251,27 +219,13 @@ func rowJSON(tx *sql.Tx, id string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	defer rows.Close()
-	if !rows.Next() {
-		return "", nil
-	}
-	columns, _ := rows.Columns()
-	values := make([]any, len(columns))
-	pointers := make([]any, len(columns))
-	for i := range values {
-		pointers[i] = &values[i]
-	}
-	if err := rows.Scan(pointers...); err != nil {
+	// The copy kept of a removed item is made from this: nothing read is not an empty row.
+	read, err := jsonRows(rows)
+	if err != nil {
 		return "", err
 	}
-	fields := map[string]any{}
-	for i, column := range columns {
-		if b, ok := values[i].([]byte); ok {
-			fields[column] = string(b)
-		} else {
-			fields[column] = values[i]
-		}
+	if len(read) == 0 {
+		return "", sql.ErrNoRows
 	}
-	encoded, err := json.Marshal(fields)
-	return string(encoded), err
+	return read[0], nil
 }

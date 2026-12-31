@@ -9,7 +9,9 @@ import GRDB
 func makeRepository() throws -> (LibraryRepository, LibraryDatabase) {
     let database = try LibraryDatabase(inMemory: true)
     let session = JellyfinSession(
-        serverURL: URL(string: "http://demo.local")!,
+        // Refused at once. A name ending in .local is looked for all over the
+        // network, and one test here waited a minute for the answer.
+        serverURL: URL(string: "http://127.0.0.1:9")!,
         serverName: "Test", serverId: "s1",
         userId: "u1", userName: "test", deviceId: "d1"
     )

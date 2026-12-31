@@ -20,7 +20,7 @@ func TestACollectionTakesATitlesPosterAsItsOwn(t *testing.T) {
 	defer s.Close()
 	images := t.TempDir()
 	poster := filepath.Join(images, "show.jpg")
-	os.WriteFile(poster, []byte("show poster"), 0o644)
+	os.WriteFile(poster, []byte(aJPEG("show poster")), 0o644)
 	s.DB.Exec(`INSERT INTO item (id, type, name, is_folder) VALUES ('aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', 'BoxSet', 'Hoshi', 1), ('bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb', 'Series', 'Hoshi Twins', 1)`)
 	s.SetImage("bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", "Primary", poster, "t1", 0)
 	s.SetItemValue("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "art:mosaic", "anilist")
@@ -35,10 +35,10 @@ func TestACollectionTakesATitlesPosterAsItsOwn(t *testing.T) {
 	}
 	var path string
 	s.DB.QueryRow(`SELECT path FROM image WHERE item_id = 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa' AND kind = 'Primary'`).Scan(&path)
-	if data, _ := os.ReadFile(path); string(data) != "show poster" || path == poster {
+	if data, _ := os.ReadFile(path); string(data) != aJPEG("show poster") || path == poster {
 		t.Fatalf("the collection has its own copy: %q", path)
 	}
-	if s.ItemValue("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "art:mosaic") != "" {
+	if valueOf(t, s, "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "art:mosaic") != "" {
 		t.Fatal("a chosen picture is not the server's to repaint")
 	}
 	rec = httptest.NewRecorder()

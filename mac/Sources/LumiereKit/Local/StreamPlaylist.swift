@@ -102,12 +102,14 @@ public extension LibraryRepository {
         }
         let ids = rows.filter { !$0.isFolder }.map(\.id)
         let toSave = rows
+        let privateIds = try await everyPrivateLibrary()
         try await database.writer.write { db in
             try LibraryRecord(
                 id: LocalLibrary.openedLibraryId, serverId: LocalLibrary.serverId,
                 name: "Opened Files", collectionType: nil, sortIndex: 2_000, itemCount: 0
             ).save(db)
             for row in toSave { try row.save(db) }
+            try Self.sortOpenedFiles(db, privateIds: privateIds)
         }
         return ids
     }

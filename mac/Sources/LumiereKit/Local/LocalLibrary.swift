@@ -37,6 +37,15 @@ public enum LocalLibrary {
     /// are written under. See `LibraryRepository.openLocal`.
     public static let openedLibraryId = "locallib:opened"
 
+    /// The same, for files that belong to a private library. Hidden wherever a
+    /// private library is; see `PrivateFiles`.
+    public static let privateOpenedLibraryId = "locallib:opened-private"
+
+    /// Bookkeeping for opened files, never a library to browse or to choose.
+    public static func isOpenedFiles(_ libraryId: String) -> Bool {
+        libraryId == openedLibraryId || libraryId == privateOpenedLibraryId
+    }
+
     /// One spelling of a path, whichever way you arrived at it.
     ///
     /// macOS hands out two names for the same file constantly: `/var/...` and

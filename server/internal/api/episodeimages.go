@@ -1,17 +1,11 @@
 package api
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
+	"context"
 	"encoding/json"
 	"io"
 	"log/slog"
-	"lumiere-server/internal/safefs"
 	"net/http"
-	"os"
-	"path/filepath"
-	"strings"
-	"time"
 
 	"lumiere-server/internal/store"
 )
@@ -120,7 +114,7 @@ func (h EpisodeImagesHandler) Apply(w http.ResponseWriter, r *http.Request) {
 			skipped++
 			continue
 		}
-		if err := h.fetchStill(id, image.ImageUrl); err != nil {
+		if err := h.fetchStill(r.Context(), id, image.ImageUrl); err != nil {
 			// One still that will not download is not a failed run: a series is
 			// dozens of them and the rest are worth having.
 			h.Log.Info("episode still not fetched", "reason", err, "item", id)
@@ -136,50 +130,10 @@ func (h EpisodeImagesHandler) Apply(w http.ResponseWriter, r *http.Request) {
 
 // fetchStill downloads one episode still and files it as that episode's Primary
 // image.
-//
-// Shares identify's allowlist and redirect policy — `allowedArtworkURL` and the
-// check on every hop — because this is the same risk in the same shape: an
-// outbound request to a URL that arrived in a request body.
-func (h EpisodeImagesHandler) fetchStill(itemID, raw string) error {
-	u, err := allowedArtworkURL(raw)
+func (h EpisodeImagesHandler) fetchStill(ctx context.Context, itemID, raw string) error {
+	picture, err := fetchPicture(ctx, raw)
 	if err != nil {
 		return err
 	}
-
-	client := &http.Client{
-		Timeout: 20 * time.Second,
-		CheckRedirect: func(r *http.Request, via []*http.Request) error {
-			if !artworkHosts[strings.ToLower(r.URL.Hostname())] {
-				return errUnknownArtworkHost
-			}
-			return nil
-		},
-	}
-	resp, err := client.Get(u.String())
-	if err != nil {
-		return err
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		return errPosterUnavailable
-	}
-
-	// A still is smaller than a poster; the cap is the same because the point of
-	// it is that the size is somebody else's to choose.
-	body, err := io.ReadAll(io.LimitReader(resp.Body, 12<<20))
-	if err != nil {
-		return err
-	}
-
-	sum := sha256.Sum256(body)
-	tag := hex.EncodeToString(sum[:16])
-	dir := filepath.Join(h.ImageDir, "episodes")
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return err
-	}
-	path := filepath.Join(dir, itemID+"-primary"+extensionFor(resp.Header.Get("Content-Type")))
-	if err := safefs.WriteFile(dir, path, body, 0o600); err != nil {
-		return err
-	}
-	return h.Store.SetPrimaryImage(itemID, path, tag, len(body))
+	return keepPicture(h.Store, h.ImageDir, "episodes", itemID, picture)
 }

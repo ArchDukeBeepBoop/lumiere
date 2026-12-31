@@ -10,7 +10,7 @@ public extension LibraryRepository {
         // Each room offers its own: the room's playlists are never offered
         // outside it, and only they are offered inside.
         let room = Set((try await client.roomPlaylists()).map(\.id))
-        let inRoom = !roomLibraryIds.isEmpty
+        let inRoom = self.inRoom
         fetched = fetched.filter { room.contains($0.id) == inRoom }
         try await cache(items: fetched)
         return try await entriesById(fetched.map(\.id))
@@ -18,7 +18,7 @@ public extension LibraryRepository {
 
     @discardableResult
     func createPlaylist(name: String, itemIds: [String] = []) async throws -> String {
-        try await client.createPlaylist(name: name, itemIds: itemIds)
+        try await client.createPlaylist(name: name, itemIds: itemIds, inRoom: inRoom)
     }
 
     func addToPlaylist(playlistId: String, itemIds: [String]) async throws {
@@ -50,7 +50,7 @@ public extension LibraryRepository {
     func playlistEntries(id: String) async throws -> [LibraryEntry] {
         let fetched = try await client.playlistItems(playlistId: id).items
         try await cache(items: fetched)
-        let byId = Dictionary(uniqueKeysWithValues: try await entriesById(fetched.map(\.id)).map { ($0.id, $0) })
+        let byId = Dictionary(try await entriesById(fetched.map(\.id)).map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         return await visible(fetched.compactMap { byId[$0.id] })
     }
 }

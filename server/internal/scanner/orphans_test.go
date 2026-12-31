@@ -47,3 +47,23 @@ func TestFilesWithNoLibraryJoinOneOrGo(t *testing.T) {
 		t.Error("a file on a drive that is not mounted is left alone")
 	}
 }
+
+func TestRegressionAFolderItMayNotReadIsNotGone(t *testing.T) {
+	s, err := store.Open(filepath.Join(t.TempDir(), "data"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	root := t.TempDir()
+	locked := filepath.Join(root, "Show")
+	file := filepath.Join(locked, "a.mkv")
+	os.MkdirAll(locked, 0o755)
+	os.WriteFile(file, []byte("x"), 0o644)
+	os.Chmod(locked, 0)
+	defer os.Chmod(locked, 0o755)
+	s.DB.Exec(`INSERT INTO item (id, type, name, path, is_folder) VALUES ('a', 'Video', 'a', ?, 0)`, file)
+	_, removed := AdoptOrphanFiles(s, []Root{{LibraryID: "lib", Path: root, Name: "Anime"}}, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	if removed != 0 {
+		t.Error("a file in a folder this may not read went to Removed Items")
+	}
+}

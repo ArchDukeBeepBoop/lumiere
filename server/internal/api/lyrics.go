@@ -2,6 +2,7 @@ package api
 
 import (
 	"io"
+	"log/slog"
 	"lumiere-server/internal/safefs"
 	"net/http"
 	"os"
@@ -24,6 +25,7 @@ import (
 // have one. A .txt is read the same way, unsynced.
 type LyricsHandler struct {
 	Store *store.Store
+	Log   *slog.Logger
 }
 
 type lyricLine struct {
@@ -43,6 +45,9 @@ func lyricsFile(track string) (string, bool) {
 
 func (h LyricsHandler) Get(w http.ResponseWriter, r *http.Request) {
 	item, err := h.Store.ItemByID(store.NormalizeID(r.PathValue("id")))
+	if unread(w, h.Log, err) {
+		return
+	}
 	if err != nil || item.Path == "" {
 		http.NotFound(w, r)
 		return
@@ -65,6 +70,9 @@ func (h LyricsHandler) Get(w http.ResponseWriter, r *http.Request) {
 // what was sent, and a .lrc is kept a .lrc.
 func (h LyricsHandler) Post(w http.ResponseWriter, r *http.Request) {
 	item, err := h.Store.ItemByID(store.NormalizeID(r.PathValue("id")))
+	if unread(w, h.Log, err) {
+		return
+	}
 	if err != nil || item.Path == "" {
 		http.NotFound(w, r)
 		return

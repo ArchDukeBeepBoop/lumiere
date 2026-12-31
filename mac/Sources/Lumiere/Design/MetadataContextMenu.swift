@@ -87,12 +87,14 @@ struct MetadataActions {
     var deleteCollection: (() -> Void)?
     /// Downloaded only: the saved copy goes to the Trash. See `DownloadManager`.
     var removeDownload: (() async -> Void)?
+    /// A show only: how many of its next episodes are always on this Mac. See `KeptShow`.
+    var keepReady: ((Int) async -> Void)?
     /// Out of the library, file untouched, restorable from Settings. Nil where
     /// the owner has switched removal off — see `Preference.allowsRemoval`.
     var removeFromLibrary: (() async -> Void)?
     /// To the Trash. Nil under the same switch. Confirmed, always.
     var deleteToTrash: (() async -> Void)?
-    var showDetails: (() -> Void)?, showDetailsLabel = "Show Details", moveTo: (() -> Void)?  // See FolderCommands.
+    var showDetails: (() -> Void)?, showDetailsLabel = "Show Details", moveTo: (() -> Void)?, quickMove: QuickMove?, showInFolder: (() -> Void)?, showInFinder: (() -> Void)?  // See FolderCommands.
 }
 
 struct MetadataContextMenu: ViewModifier {
@@ -241,6 +243,10 @@ struct MetadataContextMenu: ViewModifier {
             Button("Delete Collection…", role: .destructive) {
                 deleteCollection()
             }
+        }
+        if let keepReady = actions.keepReady {
+            Divider()
+            KeepReadyMenu(id: actions.itemId, keep: keepReady)
         }
         if let removeDownload = actions.removeDownload {
             Divider()

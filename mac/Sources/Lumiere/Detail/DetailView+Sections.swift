@@ -275,6 +275,7 @@ extension DetailView {
                         }
                         Divider()
                     }
+                    ShowInFinderCommand(app: app, items: [entry.item])
                     Button("Move to Shelf…") { relabelingEntry = entry }
                     Divider()
                     Button("Remove from Collection…", role: .destructive) {

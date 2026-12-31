@@ -85,9 +85,9 @@ internal fun Controls(film: Film, transport: Transport) {
         when (val over = film.over) {
             is Over.Tabs -> TvTabs(film, over.tab)
             is Over.Menu -> TvMenu(film, over.kind)
-            Over.TrackSheet -> PhoneTrackSheet(film)
-            Over.Options -> PhoneQuickSheet(film)
+            Over.Options -> PhoneSettingsSheet(film)
             Over.Episodes -> EpisodeStrip(film)
+            Over.Devices -> PhoneDevicesSheet(film)
             else -> Questions(film)
         }
     }

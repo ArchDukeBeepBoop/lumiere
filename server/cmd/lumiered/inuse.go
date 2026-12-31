@@ -7,7 +7,7 @@ import (
 )
 
 // countsAsUse marks every signed-in request as use: the drive's background
-// work runs only while some Lumiere app is. LumiereControl's health checks are
+// work runs only while some Lumiere app is. Lumiere's health checks are
 // not signed in and never reach this. See background.InUse.
 func countsAsUse(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

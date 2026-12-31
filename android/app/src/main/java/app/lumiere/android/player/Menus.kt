@@ -4,6 +4,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import app.lumiere.android.Flavor
 import app.lumiere.android.PrefNames
+import app.lumiere.android.api.OtherDevice
+import app.lumiere.android.handoff.called
 
 /** One line of a menu over the film. */
 internal sealed interface Entry {
@@ -30,6 +32,15 @@ internal fun Film.menu(kind: String): List<Entry> = when (kind) {
     "Subtitles" -> subtitleMenu()
     "Audio" -> audioMenu()
     else -> moreMenu()
+}
+
+/** Goes on on another device from the second it is at. Held here until it is taken there. */
+internal fun Film.sendTo(to: OtherDevice) {
+    val id = item?.id ?: return
+    over = null
+    player.pause()
+    progress()
+    handOn.send(to, id, clock.now()) { if (state.top === asked) leave() }
 }
 
 private fun <T> options(label: String, choices: List<Pair<T, String>>, now: () -> T, set: (T) -> Unit): Entry =
@@ -71,6 +82,8 @@ private fun Film.moreMenu(): List<Entry> = buildList {
     add(Entry.Link("Sleep Timer", SleepTimer.label) {
         SleepTimer.CHOICES.map { v -> Entry.Choice(SleepTimer.name(v), v == SleepTimer.chosen) { SleepTimer.set(v) } }
     })
+    val others = handOn.devices
+    if (others.isNotEmpty()) add(Entry.Link("Continue On", null) { others.map { Entry.Action(it.called) { sendTo(it) } } })
     add(Entry.Caption("Diagnostics"))
     add(Entry.Link("Playback Info", null) { listOf(Entry.Custom { PlaybackInfo(player, it) }) })
 }

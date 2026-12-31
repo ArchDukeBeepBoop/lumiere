@@ -22,6 +22,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.unit.Dp
 import app.lumiere.android.Motion
 import kotlinx.coroutines.flow.first
 
@@ -71,9 +72,9 @@ fun Modifier.leftSideways(): Modifier = focusProperties {
     exit = { if (it == FocusDirection.Up || it == FocusDirection.Down) FocusRequester.Cancel else FocusRequester.Default }
 }.focusGroup()
 
-/** As wide as the page, past the margins of the list it stands in: a row turns out to the page's edges, and has the margin as its own. */
-fun Modifier.acrossThePage(): Modifier = layout { measurable, given ->
-    val margin = TvSpace.margin.roundToPx()
+/** As wide as the page, past the [margins] of the list it stands in: a row turns out to the page's edges, and has the margin as its own. */
+fun Modifier.acrossThePage(margins: Dp = TvSpace.margin): Modifier = layout { measurable, given ->
+    val margin = margins.roundToPx()
     val whole = measurable.measure(given.copy(minWidth = given.maxWidth + 2 * margin, maxWidth = given.maxWidth + 2 * margin))
     layout(given.maxWidth, whole.height) { whole.place(-margin, 0) }
 }

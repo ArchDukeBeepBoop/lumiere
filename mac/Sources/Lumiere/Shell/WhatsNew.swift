@@ -15,15 +15,15 @@ enum WhatsNew {
         let detail: String
     }
 
-    static let version = "1.6"
+    static let version = "1.7"
 
     static let items: [Item] = [
-        Item(icon: "ticket", title: "A card for every library",
-             detail: "Film tickets, manga volumes, animation cels, tapes and records. Choose each library’s card in Settings › Home."),
-        Item(icon: "square.grid.3x3", title: "See All, your way",
-             detail: "Filter a See All page by library, and make its cards larger or smaller."),
-        Item(icon: "externaldrive", title: "No waiting on a sleeping disk",
-             detail: "Lumiere keeps the media drive awake while you use it, so films start sooner and quitting is quick. Settings has the switch."),
+        Item(icon: "folder", title: "Folders that show what is in them",
+             detail: "Folder view fills the page. Move To files a video in one click, and moves made in Finder show here too."),
+        Item(icon: "arrow.down.circle", title: "Downloads for a trip",
+             detail: "Pack for a Trip fills the hours you have, and a show can keep its next episodes ready."),
+        Item(icon: "gearshape", title: "One menu, one Settings",
+             detail: "Every setting can be searched and undone. Close Lumiere from the menu bar and the server stays on."),
     ]
 
     static var current: String {

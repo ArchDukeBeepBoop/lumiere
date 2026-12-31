@@ -96,6 +96,17 @@ extension DetailHeroHeader {
         return DominantFact.seasonProgress(episodes: seasonEpisodes)
     }
 
+    /// Said before Play is pressed: a file that is not all there.
+    @ViewBuilder
+    var incompleteLine: some View {
+        if let note = hero.item.incompleteNote {
+            Label(note, systemImage: "exclamationmark.triangle.fill")
+                .font(Theme.Font.detailMeta)
+                .foregroundStyle(Theme.Palette.onArtworkText)
+                .lineLimit(1)
+        }
+    }
+
     /// One line, always. It is a caption for the logo above it, and a metadata
     /// line that wraps stops reading as one.
     var metadataLine: some View {

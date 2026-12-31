@@ -6,7 +6,7 @@ import LumiereKit
 /// What was opened lately, newest first, for the On This Computer page.
 ///
 /// Addresses only — files and streams — in this Mac's defaults, and only while
-/// Settings › On This Computer › Remember Recent Files is on. Turning it off
+/// Settings › Library › Remember Recent Files is on. Turning it off
 /// clears the list, so switching it off is also how to forget.
 @MainActor
 enum OpenRecents {
@@ -35,9 +35,27 @@ enum OpenRecents {
         NotificationCenter.default.post(name: .openRecentsChanged, object: nil)
     }
 
-    static func forget(_ url: URL) {
-        UserDefaults.standard.set(all.filter { $0 != url }.map(\.absoluteString), forKey: key)
+    static func forget(_ url: URL) { forget([url]) }
+
+    static func forget(_ urls: Set<URL>) {
+        guard !urls.isEmpty else { return }
+        UserDefaults.standard.set(all.filter { !urls.contains($0) }.map(\.absoluteString), forKey: key)
+        // The date names the file too.
+        let gone = Set(urls.map(\.absoluteString))
+        UserDefaults.standard.set(dates.filter { !gone.contains($0.key) }, forKey: datesKey)
         NotificationCenter.default.post(name: .openRecentsChanged, object: nil)
+    }
+
+    /// Files opened before their library was private, or before it was read. macOS's own
+    /// list can only be emptied whole, so what stays is told to it again.
+    static func forgetPrivate(_ repository: LibraryRepository) async {
+        let system = NSDocumentController.shared
+        let known = Set(all).union(system.recentDocumentURLs)
+        guard let hidden = try? await repository.privateFiles(among: Array(known)), !hidden.isEmpty else { return }
+        forget(hidden)
+        let kept = system.recentDocumentURLs.filter { !hidden.contains($0) }
+        system.clearRecentDocuments(nil)
+        for url in kept.reversed() { system.noteNewRecentDocumentURL(url) }
     }
 
     static func clear() {

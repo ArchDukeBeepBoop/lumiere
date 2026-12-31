@@ -39,15 +39,16 @@ extension LibraryRepository {
         )
         let now = Date()
         try await database.writer.write { db in
+            let held = try Held(response.items.map(\.id), in: db)
             for item in response.items {
                 // Guarded, and this is the bug that lost watch positions. An item
                 // arriving without UserData used to be written as a zeroed record —
                 // playbackPositionTicks 0, played false — so every focus of the
                 // window quietly erased where you were up to. Absent data means
                 // "nothing new to say", never "start from the beginning".
-                guard let userData = item.userData else { continue }
-                try UserDataRecord(itemId: item.id, from: userData, updatedAt: now)
-                    .save(db)
+                guard let userData = item.userData, !held.waiting.contains(item.id) else { continue }
+                try Self.keep(UserDataRecord(itemId: item.id, from: userData, updatedAt: now),
+                              over: held.userData[item.id], in: db)
             }
         }
     }

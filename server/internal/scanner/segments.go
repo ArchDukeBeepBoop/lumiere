@@ -4,6 +4,7 @@ import (
 	"log/slog"
 
 	"lumiere-server/internal/media"
+	"lumiere-server/internal/safefs"
 	"lumiere-server/internal/store"
 )
 
@@ -22,8 +23,11 @@ func IndexSegments(db *store.Store, limit int, log *slog.Logger) (int, error) {
 	for _, file := range pending {
 		seg, err := media.ReadSegment(file[1])
 		if err != nil {
+			if !safefs.Readable(file[1]) {
+				continue // out of reach just now; asked again at the next scan
+			}
 			// Recorded with no UID rather than skipped, or the same
-			// unreadable file would be retried every pass forever.
+			// broken file would be retried every pass forever.
 			seg = media.Segment{}
 		}
 		if err := db.RecordSegment(file[0], seg); err != nil {

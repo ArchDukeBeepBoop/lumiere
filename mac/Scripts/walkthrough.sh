@@ -91,7 +91,7 @@ for look in "standard solid" "paper liquid"; do
     # A show with no seasons: its episodes must be listed, not "none cached".
     shot "$1-$2-seasonless" LUMIERE_OPEN=series-6
     shot "$1-$2-settings" LUMIERE_ROUTE=settings
-    shot "$1-$2-health" LUMIERE_ROUTE=settings LUMIERE_SETTINGS=library "LUMIERE_SETTINGS_CARD=Library Health"
+    shot "$1-$2-health" LUMIERE_ROUTE=settings "LUMIERE_SETTINGS_PAGE=Library Health"
     # movie-2 is the demo's 4K HDR10 file, so this is the mpv path.
     SETTLE=${PLAYER_SETTLE:-80} shot "$1-$2-player-live" LUMIERE_PLAY=movie-2
 done

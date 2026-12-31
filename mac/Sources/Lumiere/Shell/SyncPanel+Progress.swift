@@ -17,7 +17,7 @@ struct SyncActiveCard: View {
             icon: "arrow.triangle.2.circlepath",
             subtitle: "Library \(progress.libraryIndex) of \(progress.libraryCount)"
         ) {
-            Text(progress.libraryName)
+            Text(app.shownLibraryName(progress.libraryName))
                 .font(Theme.Font.cardTitle)
                 .foregroundStyle(Theme.Palette.textPrimary)
 

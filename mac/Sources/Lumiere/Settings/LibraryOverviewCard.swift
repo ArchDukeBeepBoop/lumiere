@@ -19,7 +19,7 @@ struct LibraryOverviewCard: View {
                     row("Added this month", o.AddedThisMonth.formatted())
                     if let largest = o.Largest, !largest.isEmpty {
                         Text("Largest").font(Theme.Font.caption).foregroundStyle(Theme.Palette.textMuted)
-                        ForEach(largest, id: \.Name) { file in
+                        ForEach(Array(largest.enumerated()), id: \.offset) { _, file in
                             row(file.Name, ByteCountFormatter.string(fromByteCount: file.Bytes, countStyle: .file))
                         }
                     }
@@ -27,7 +27,7 @@ struct LibraryOverviewCard: View {
                     SettingsNote("Counting…")
                 }
             }
-            .task { overview = await client.libraryOverview() }
+            .task { overview = await client.libraryOverview(room: app.isShowingPrivateLibraries) }
         }
     }
 

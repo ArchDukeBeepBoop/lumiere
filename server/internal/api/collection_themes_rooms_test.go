@@ -21,7 +21,7 @@ func twoRoomStore(t *testing.T) (*store.Store, CollectionSuggestHandler) {
 		s.DB.Exec(`INSERT INTO item (id, type, name, is_folder) VALUES (?, 'CollectionFolder', ?, 1)`, l[0], l[0])
 		s.DB.Exec(`INSERT INTO library_folder (view_id, folder_id) VALUES (?, ?)`, l[0], l[1])
 	}
-	s.SetMeta(metaPrivateLibraries, "vPriv")
+	s.SetMeta(store.MetaPrivateLibraries, "vPriv")
 	return s, CollectionSuggestHandler{Store: s, Log: slog.New(slog.NewTextHandler(io.Discard, nil))}
 }
 
@@ -53,11 +53,11 @@ func TestRegressionEachRoomKeepsItsOwnThemes(t *testing.T) {
 	s.SaveThemesFor(true, private)
 
 	h.ThemeCollections(context.Background(), 0)
-	rooms := s.LibraryRooms([]string{"vPriv"})
-	if s.ThemeCollectionFor("time-loops", false, rooms) == "" {
+	rooms := roomsOf(t, s)
+	if themeIn(t, s, "time-loops", false, rooms) == "" {
 		t.Fatal("switching a theme off in the private room took it from the main room")
 	}
-	if s.ThemeCollectionFor("time-loops", true, rooms) != "" {
+	if themeIn(t, s, "time-loops", true, rooms) != "" {
 		t.Fatal("the private room's switch was ignored")
 	}
 	for _, theme := range s.Themes() {
@@ -107,8 +107,8 @@ func TestAThemeMatchesNamesAsWholeWordsWhenAsked(t *testing.T) {
 	s.SaveThemesFor(true, private)
 	h.ThemeCollections(context.Background(), 0)
 
-	rooms := s.LibraryRooms([]string{"vPriv"})
-	id := s.ThemeCollectionFor("custom-pilots", true, rooms)
+	rooms := roomsOf(t, s)
+	id := themeIn(t, s, "custom-pilots", true, rooms)
 	if id == "" {
 		t.Fatal("no collection from names")
 	}
@@ -132,7 +132,7 @@ func TestAThemeMatchesNamesAsWholeWordsWhenAsked(t *testing.T) {
 	}
 	s.SaveThemesFor(true, private)
 	h.ThemeCollections(context.Background(), 0)
-	if s.ThemeCollectionFor("custom-pilots", true, rooms) != "" {
+	if themeIn(t, s, "custom-pilots", true, rooms) != "" {
 		t.Fatal("names matched with MatchNames off")
 	}
 }
@@ -152,8 +152,8 @@ func TestARemovedThemeTakesItsCollectionInItsRoomOnly(t *testing.T) {
 		s.SaveThemesFor(private, append(list, theme))
 	}
 	h.ThemeCollections(context.Background(), 0)
-	rooms := s.LibraryRooms([]string{"vPriv"})
-	if s.ThemeCollectionFor("custom-pirates", false, rooms) == "" || s.ThemeCollectionFor("custom-pirates", true, rooms) == "" {
+	rooms := roomsOf(t, s)
+	if themeIn(t, s, "custom-pirates", false, rooms) == "" || themeIn(t, s, "custom-pirates", true, rooms) == "" {
 		t.Fatal("not built in both rooms")
 	}
 	list, _ := s.ThemesFor(true)
@@ -165,10 +165,10 @@ func TestARemovedThemeTakesItsCollectionInItsRoomOnly(t *testing.T) {
 	}
 	s.SaveThemesFor(true, kept)
 	h.ThemeCollections(context.Background(), 0)
-	if s.ThemeCollectionFor("custom-pirates", true, rooms) != "" {
+	if themeIn(t, s, "custom-pirates", true, rooms) != "" {
 		t.Fatal("removed from the private room, still there")
 	}
-	if s.ThemeCollectionFor("custom-pirates", false, rooms) == "" {
+	if themeIn(t, s, "custom-pirates", false, rooms) == "" {
 		t.Fatal("removing it in the private room took the main room's")
 	}
 }

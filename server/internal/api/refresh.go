@@ -34,9 +34,11 @@ type RefreshHandler struct {
 	running bool
 	// The folders the running scan was given.
 	reading []scanner.Root
+	// The running scan reads only what changed, and a whole one was asked for.
+	partial, wholeNext bool
 
 	// Tests put their own scan here.
-	run func(*store.Store, []scanner.Root, *slog.Logger)
+	run func(db *store.Store, changed, all []scanner.Root, log *slog.Logger)
 }
 
 func (h *RefreshHandler) Refresh(w http.ResponseWriter, r *http.Request) {
@@ -48,14 +50,21 @@ func (h *RefreshHandler) Refresh(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// StartScan begins a scan in the background unless one is running — the
-// Scan button and the scheduled scan both come through here, so the two can
-// never walk the disk at once.
-func (h *RefreshHandler) StartScan() error {
+// StartScan begins a scan of every library in the background unless one is
+// running — the Scan button and the scheduled scan both come through here, so
+// the two can never walk the disk at once. Asked for while a scan of only a few
+// libraries runs, it follows that one.
+func (h *RefreshHandler) StartScan() error { return h.start(nil) }
+
+// ScanChanged begins a scan of these libraries alone.
+func (h *RefreshHandler) ScanChanged(changed []scanner.Root) error { return h.start(changed) }
+
+func (h *RefreshHandler) start(changed []scanner.Root) error {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	if h.running {
-		h.Log.Info("scan already running")
+		h.wholeNext = h.wholeNext || h.partial && changed == nil
+		h.Log.Info("scan already running", "then all libraries", h.wholeNext)
 		return nil
 	}
 	roots, err := scanner.RootsFrom(h.Store)
@@ -65,12 +74,16 @@ func (h *RefreshHandler) StartScan() error {
 	if len(roots) == 0 {
 		return errNoRoots
 	}
-	h.running, h.reading = true, roots
+	if changed == nil {
+		changed = roots
+	}
+	h.running, h.reading, h.partial, h.wholeNext = true, roots, len(changed) < len(roots), false
 
 	// Returns at once. A scan is minutes of work; holding the request open
 	// would time out on the client long before it finished, and the status
 	// endpoint below is how progress is meant to be read.
 	background.Go("scan", func() {
+		defer background.Working("Looking for new files")()
 		over := false
 		// Only a scan that panicked is still marked running here; the mark
 		// may already be the next scan's.
@@ -84,20 +97,22 @@ func (h *RefreshHandler) StartScan() error {
 		}()
 		run := h.run
 		if run == nil {
-			run = scanner.Run
+			run = scanner.RunChanged
 		}
-		for ; roots != nil; roots = h.addedSince() {
-			run(h.Store, roots, h.Log)
+		run(h.Store, changed, roots, h.Log)
+		for roots = h.addedSince(); roots != nil; roots = h.addedSince() {
+			run(h.Store, roots, roots, h.Log)
 		}
 		over = true
 	})
-	h.Log.Info("scan started", "libraries", len(roots))
+	h.Log.Info("scan started", "libraries", len(changed))
 	return nil
 }
 
-// addedSince is every folder, when one was added while the scan ran: that scan
-// never knew of it. Nil when there is nothing more to read, and then the scan is
-// over in the same breath, so a folder added next starts one of its own.
+// addedSince is every folder, when one was added while the scan ran and it never
+// knew of it, or when a whole scan was asked for while it read a few. Nil when
+// there is nothing more to read, and then the scan is over in the same breath, so
+// a folder added next starts one of its own.
 func (h *RefreshHandler) addedSince() []scanner.Root {
 	h.mu.Lock()
 	defer h.mu.Unlock()
@@ -105,11 +120,16 @@ func (h *RefreshHandler) addedSince() []scanner.Root {
 	if err != nil {
 		h.Log.Error("scan: folders added meanwhile not read", "error", err)
 	}
+	if h.wholeNext && len(roots) > 0 {
+		h.reading, h.partial, h.wholeNext = roots, false, false
+		h.Log.Info("scan goes on: all libraries were asked for while it ran")
+		return roots
+	}
 	for _, root := range roots {
 		if !slices.ContainsFunc(h.reading, func(r scanner.Root) bool {
 			return r.LibraryID == root.LibraryID && r.Path == root.Path
 		}) {
-			h.reading = roots
+			h.reading, h.partial = roots, false
 			h.Log.Info("scan goes on: a folder was added while it ran", "library", root.Name)
 			return roots
 		}

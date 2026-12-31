@@ -80,8 +80,12 @@ func (s *Store) openingsRanked() ([]string, bool) {
 	if len(pop) == 0 {
 		return nil, false // never read, or unreadable: not "none are popular"
 	}
+	matched, err := s.AniListMatched()
+	if err != nil {
+		return nil, false
+	}
 	best := map[string]int{}
-	for id, items := range s.AniListMatched() {
+	for id, items := range matched {
 		p, ok := pop[id]
 		if !ok || !openingFormats[p.Format] {
 			continue

@@ -51,6 +51,7 @@ extension ServerBrowserView {
         Button("Play Next") { queue(entry) { $0.playNext($1) } }
         Button("Play Last") { queue(entry) { $0.playLast($1) } }
         Button("Start Radio") { Task { await app?.playRadio(.item(entry.id), named: entry.item.name) } }
+        if type != .musicArtist { ShowInFinderCommand(app: app, items: [entry.item]) }
         if type == .audio, isMusic {
             Divider()
             if path.last?.id != entry.item.parentId, entry.item.album != nil {

@@ -71,6 +71,10 @@ public enum Preference {
     public static let followsLinkedChapters = Key("followsLinkedChapters", default: true)
     /// A card of what changed, the first launch after an update. See `WhatsNew`.
     public static let showsWhatsNew = Key("showsWhatsNew", default: true)
+    /// Every row of Settings at once, none folded away.
+    public static let settingsShowsAll = Key("settingsShowsAll", default: false)
+    /// A symbol on videos whose file is not all there. See `IncompleteVideo`.
+    public static let marksIncompleteVideos = Key("marksIncompleteVideos", default: true)
     /// Top 10 rows ranked as the TV draws them: larger posters, each beside
     /// its number. Off, they are plain poster rows. See `RankedCard`.
     public static let ranksTopTen = Key("ranksTopTen", default: true)
@@ -152,6 +156,8 @@ public enum Preference {
     /// At the credits, the picture steps into a corner and the next episode
     /// takes the screen. Off: the small Next offer only.
     public static let showsUpNextStage = Key("showsUpNextStage", default: true)
+    /// The offer of the next video at the end of one from a library of folders.
+    public static let offersNextAfterClips = Key("offersNextAfterClips", default: false)
     /// Apple TV's audio switches, kept from film to film.
     public static let enhancesDialogue = Key("enhancesDialogue", default: false)
     public static let reducesLoudSounds = Key("reducesLoudSounds", default: false)
@@ -266,34 +272,5 @@ public enum Preference {
         public var value: Bool {
             UserDefaults.standard.object(forKey: name) as? Bool ?? defaultValue
         }
-    }
-}
-
-/// Which libraries never show a frame from the episode on a wide card.
-///
-/// Continue Watching draws a 16:9 card per item and fills it with the best
-/// wide picture it has: the show's backdrop, else the episode's own still.
-/// Where the show has no backdrop — common in a library no provider covers — that fallback
-/// is a frame from the video, on the front page, at 384 points wide. For those
-/// libraries the card should show the *show's* artwork or nothing: its
-/// backdrop, else its poster, never the frame.
-///
-/// Same shape as `RecentlyAddedPolicy`: libraries named private by default, any
-/// library by choice.
-public enum DiscreetArtPolicy {
-
-    public static let storageKey = "discreetArtLibraryChoices"
-
-    public static func excludedByDefault(_ library: LibraryRecord) -> Bool {
-        RecentlyAddedPolicy.isNamedPrivate(library.name)
-    }
-
-    /// The libraries whose wide cards use show artwork only.
-    public static func discreet(libraries: [LibraryRecord], stored: String?) -> Set<String> {
-        let chosen = RecentlyAddedPolicy.choices(from: stored)
-        return Set(libraries.filter { library in
-            if let choice = chosen[library.id] { return choice }
-            return excludedByDefault(library)
-        }.map(\.id))
     }
 }

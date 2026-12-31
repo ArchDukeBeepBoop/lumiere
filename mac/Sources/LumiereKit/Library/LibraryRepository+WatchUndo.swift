@@ -22,26 +22,13 @@ public extension LibraryRepository {
     func watchSnapshot(of rootId: String) async throws -> WatchSnapshot {
         try await database.writer.read { db in
             var states: [String: WatchSnapshot.State] = [:]
-            var frontier = [rootId]
-            var seen: Set<String> = [rootId]
-            while let parent = frontier.popLast() {
-                let children = try ItemRecord
-                    .filter(Column("parentId") == parent
-                        || Column("seasonId") == parent
-                        || Column("seriesId") == parent)
-                    .filter(Column("extraType") == nil)
-                    .fetchAll(db)
-                    .filter { seen.insert($0.id).inserted }
-                for child in children {
-                    frontier.append(child.id)
-                    guard UnplayedCount.counts(type: child.itemType, extraType: child.extraType)
-                    else { continue }
-                    let data = try UserDataRecord.fetchOne(db, key: child.id)
-                    states[child.id] = .init(
-                        played: data?.played ?? false,
-                        positionTicks: data?.playbackPositionTicks ?? 0
-                    )
-                }
+            for child in try Self.descendants(of: rootId, in: db)
+            where UnplayedCount.counts(type: child.itemType, extraType: child.extraType) {
+                let data = try UserDataRecord.fetchOne(db, key: child.id)
+                states[child.id] = .init(
+                    played: data?.played ?? false,
+                    positionTicks: data?.playbackPositionTicks ?? 0
+                )
             }
             return WatchSnapshot(rootId: rootId, states: states)
         }
@@ -53,24 +40,32 @@ public extension LibraryRepository {
     @discardableResult
     func restore(_ snapshot: WatchSnapshot) async -> Bool {
         let now = try? await watchSnapshot(of: snapshot.rootId)
+        // A tick still waiting never reached the server, and replaced older ones for the
+        // same episodes. So it is dropped, and everything watched is told again.
+        let tellsAll = await hasWaitingTick(itemId: snapshot.rootId)
+        if tellsAll { await settleWrite(itemId: snapshot.rootId, kind: .played, by: Date()) }
         var ok = true
-        for (id, was) in snapshot.states where now?.states[id] != was {
-            try? await applyLocalProgress(
-                itemId: id, positionSeconds: Double(was.positionTicks) / 10_000_000,
-                played: was.played, announce: false
-            )
-            do {
-                try await client.markPlayed(itemId: id, played: was.played)
-                if !was.played, was.positionTicks > 0 {
-                    // A resume position only reaches the server as a playback
-                    // report, the same way clearing one does.
-                    try? await client.reportPlaybackStopped(
-                        itemId: id, mediaSourceId: id, playSessionId: nil,
-                        positionSeconds: Double(was.positionTicks) / 10_000_000
-                    )
+        var isAway = false
+        for (id, was) in snapshot.states {
+            let seconds = Double(was.positionTicks) / 10_000_000
+            let differs = now?.states[id] != was
+            if differs {
+                try? await applyLocalProgress(itemId: id, positionSeconds: seconds, played: was.played, announce: false)
+            }
+            guard differs || (tellsAll && was != .init(played: false, positionTicks: 0)) else { continue }
+            if !isAway {
+                do {
+                    try await sendRestored(id, played: was.played, seconds: seconds)
+                    continue
+                } catch {
+                    guard ConnectionState.mayNotHaveArrived(error) else { ok = false; continue }
+                    // The rest would each wait out the same silence.
+                    isAway = true
                 }
-            } catch {
-                ok = false
+            }
+            await enqueueWrite(itemId: id, kind: .played, value: was.played)
+            if !was.played, seconds > 0 {
+                try? await enqueuePlayback(itemId: id, positionSeconds: seconds, played: false, mediaSourceId: id)
             }
         }
         try? await database.writer.write { db in
@@ -84,5 +79,13 @@ public extension LibraryRepository {
         await adoptServerWatchState(around: snapshot.rootId)
         LibraryChangeFeed.shared.note("watch state restored", itemId: snapshot.rootId)
         return ok
+    }
+
+    /// A resume position only reaches the server as a playback report, the same way
+    /// clearing one does.
+    private func sendRestored(_ id: String, played: Bool, seconds: Double) async throws {
+        try await client.markPlayed(itemId: id, played: played)
+        guard !played, seconds > 0 else { return }
+        try await client.reportPlaybackStopped(itemId: id, mediaSourceId: id, playSessionId: nil, positionSeconds: seconds)
     }
 }

@@ -21,7 +21,7 @@ extension MPVEngine {
         // A rejected option is why a video output silently does nothing. Never
         // discard the status. Except for scripting, which our build leaves out.
         if status < 0, !(status == MPV_ERROR_OPTION_NOT_FOUND.rawValue && ["osc", "ytdl", "load-scripts"].contains(name)) {
-            Diagnostics.log("[mpv] option \(name)=\(value) rejected: \(errorText(status))")
+            Diagnostics.log("[mpv] option \(name) rejected: \(errorText(status))")
         }
     }
 
@@ -40,7 +40,7 @@ extension MPVEngine {
             }
         }
         if status < 0 {
-            Diagnostics.log("[mpv] property \(name)=\(value) not sent: \(errorText(status))")
+            Diagnostics.log("[mpv] property \(name) not sent: \(errorText(status))")
         }
     }
 

@@ -8,6 +8,7 @@ import (
 	"lumiere-server/internal/background"
 	"net"
 	"net/http"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -30,8 +31,9 @@ type Network struct {
 	Log      *slog.Logger
 
 	mu        sync.Mutex
-	servers   []*http.Server
+	servers   map[string]*http.Server // by address
 	discovery net.PacketConn
+	addresses func() []string // Addresses, but for tests
 }
 
 // NetworkOnChange is set at start: Settings calls it when the switch moves.
@@ -64,10 +66,62 @@ func (n *Network) Apply(on bool) {
 	n.mu.Lock()
 	defer n.mu.Unlock()
 	n.stop()
-	if !on {
+	if on {
+		n.listen(n.here())
+	}
+}
+
+// Follow keeps to the address the Mac has. On another Wi-Fi, or given a new one by the router,
+// it was served on the old one until the server restarted.
+func (n *Network) Follow() {
+	background.Go("home network", func() {
+		for background.SleepThroughPause(30 * time.Second) {
+			n.follow()
+		}
+	})
+}
+
+// follow acts only when there is an address not served yet: one that is gone for a moment, as
+// the Mac wakes, comes back to the listener it had.
+func (n *Network) follow() {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	if n.servers == nil {
+		return // sharing is off
+	}
+	here, moved := n.here(), false
+	for _, ip := range here {
+		if n.servers[ip] == nil {
+			moved = true
+		}
+	}
+	if !moved {
 		return
 	}
-	for _, ip := range Addresses() {
+	for ip, server := range n.servers {
+		if !slices.Contains(here, ip) {
+			end(server)
+			delete(n.servers, ip)
+		}
+	}
+	n.listen(here)
+}
+
+func (n *Network) here() []string {
+	if n.addresses != nil {
+		return n.addresses()
+	}
+	return Addresses()
+}
+
+func (n *Network) listen(addresses []string) {
+	if n.servers == nil {
+		n.servers = map[string]*http.Server{}
+	}
+	for _, ip := range addresses {
+		if n.servers[ip] != nil {
+			continue
+		}
 		addr := net.JoinHostPort(ip, fmt.Sprint(n.Port))
 		listener, err := net.Listen("tcp", addr)
 		if err != nil {
@@ -79,9 +133,12 @@ func (n *Network) Apply(on bool) {
 			ReadHeaderTimeout: 10 * time.Second,
 			IdleTimeout:       120 * time.Second,
 		}
-		n.servers = append(n.servers, server)
+		n.servers[ip] = server
 		background.Go("home network", func() { server.Serve(listener) })
 		n.Log.Info("network: listening", "addr", addr)
+	}
+	if n.discovery != nil {
+		return
 	}
 	if conn, err := net.ListenPacket("udp4", ":7359"); err == nil {
 		n.discovery = conn
@@ -92,15 +149,26 @@ func (n *Network) Apply(on bool) {
 }
 
 func (n *Network) stop() {
-	for _, s := range n.servers {
-		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-		s.Shutdown(ctx)
-		cancel()
+	for _, server := range n.servers {
+		end(server)
 	}
 	n.servers = nil
 	if n.discovery != nil {
 		n.discovery.Close()
 		n.discovery = nil
+	}
+}
+
+// farewell is how long what is being sent has to finish.
+var farewell = 2 * time.Second
+
+// end closes a listener, and then what is still being sent: a film went on playing on a TV
+// after sharing was turned off.
+func end(server *http.Server) {
+	ctx, cancel := context.WithTimeout(context.Background(), farewell)
+	defer cancel()
+	if server.Shutdown(ctx) != nil {
+		server.Close()
 	}
 }
 
@@ -114,8 +182,7 @@ func (n *Network) answerDiscovery(conn net.PacketConn) {
 			return
 		}
 		udp, ok := from.(*net.UDPAddr)
-		if !ok || !udp.IP.IsPrivate() ||
-			!strings.Contains(strings.ToLower(string(buf[:size])), "who is jellyfinserver") {
+		if !ok || !mayFind(udp.IP, string(buf[:size])) {
 			continue
 		}
 		address := ""
@@ -132,6 +199,13 @@ func (n *Network) answerDiscovery(conn net.PacketConn) {
 		})
 		conn.WriteTo(reply, from)
 	}
+}
+
+// mayFind says whether a question on the discovery port is answered: from the home network,
+// and not from a blocked device.
+func mayFind(from net.IP, asked string) bool {
+	return from.IsPrivate() && !Blocked(from.String()) &&
+		strings.Contains(strings.ToLower(asked), "who is jellyfinserver")
 }
 
 func sameSubnet(local string, peer net.IP) bool {

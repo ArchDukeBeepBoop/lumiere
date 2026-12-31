@@ -6,6 +6,8 @@ import (
 	"encoding/hex"
 	"fmt"
 	"time"
+
+	"lumiere-server/internal/store"
 )
 
 // Credits: who is in it, and who made it.
@@ -111,7 +113,7 @@ func (e *Enricher) PendingCredits(limit int) ([]Pending, error) {
 		SELECT i.id, i.type, i.name, COALESCE(i.production_year, 0), v.value
 		FROM item i
 		JOIN item_value v ON v.item_id = i.id AND v.kind = 'provider:Tmdb'
-		WHERE i.type IN ('Movie', 'Series')
+		WHERE i.type IN ('Movie', 'Series') AND `+store.LookupAllowed("i")+`
 		  AND NOT EXISTS (SELECT 1 FROM person p WHERE p.item_id = i.id)
 		  AND NOT EXISTS (
 			SELECT 1 FROM item_value asked WHERE asked.item_id = i.id AND asked.kind = 'credits:asked'
@@ -180,7 +182,7 @@ func (e *Enricher) fileCredits(item Pending, credits []Credit) (int, error) {
 			continue
 		}
 		if err := e.fetchImage(personID, "Primary", "w185"+c.ProfilePath); err != nil {
-			e.Log.Info("metadata: portrait not fetched", "person", c.Name, "reason", err)
+			e.Log.Info("metadata: portrait not fetched", "person", personID, "reason", err)
 		}
 	}
 	return kept, nil

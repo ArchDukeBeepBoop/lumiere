@@ -9,23 +9,21 @@ import LumiereKit
 @MainActor
 func registerPlayerSidebarTests(_ t: TestRunner) {
 
-    // One fixed name, cleared on every use. A new name per test left a
-    // preferences file behind each time: 675 of them in ~/Library/Preferences.
-    func scratchDefaults() -> UserDefaults {
-        let name = "lumiere-tests-scratch"
-        let defaults = UserDefaults(suiteName: name)!
-        defaults.removePersistentDomain(forName: name)
-        return defaults
-    }
-
     t.suite("Scratch preferences") { t in
-        t.test("regression: every test reuses one scratch domain instead of leaving a file each") {
-            // A fresh name per test left 675 preferences files behind.
+        // regression: a fresh name per test left 675 preferences files behind, and 1,022 more
+        // once the rule was forgotten.
+        t.test("regression: a test's settings leave nothing in Preferences, and each starts empty") {
             let first = scratchDefaults()
             first.set(1, forKey: "probe")
-            let second = scratchDefaults()
-            t.expectNil(second.object(forKey: "probe"))
-            t.expectNil(first.object(forKey: "probe"), "the scratch domains were different ones")
+            t.expect(scratchDefaults().object(forKey: "probe") == nil)
+            t.expectEqual(first.integer(forKey: "probe"), 1)
+            let tests = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+            let files = (try? FileManager.default.contentsOfDirectory(at: tests, includingPropertiesForKeys: nil)) ?? []
+            t.expect(files.count > 100)
+            for file in files where file.lastPathComponent != "PlayerSidebarTests.swift" {
+                let text = (try? String(contentsOf: file, encoding: .utf8)) ?? ""
+                t.expect(!text.contains("UserDefaults(suiteName:"), "\(file.lastPathComponent): use scratchDefaults()")
+            }
         }
     }
 

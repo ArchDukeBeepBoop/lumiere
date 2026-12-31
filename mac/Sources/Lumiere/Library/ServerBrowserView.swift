@@ -201,7 +201,7 @@ struct ServerBrowserView: View {
             if let client = app?.client {
                 ArtworkPickerSheet(itemId: target.id, client: client) { changed in
                     artworkTarget = nil
-                    if changed { Task { await refreshMetadata(target, replaceEverything: false) } }
+                    if changed { Task { await app?.reread(target.id, after: "after a picture was chosen"); await load() } }
                 }
             }
         }
@@ -215,7 +215,7 @@ struct ServerBrowserView: View {
                     app.report(ConnectionState.message(for: error))
                 }
             } else if await repository.removeFromLibrary(itemId: target.entry.id) {
-                app.report("\(target.entry.item.name) removed. Restore it from Settings › Library.")
+                app.report("\(target.entry.item.name) removed. Restore it from Settings › Upkeep.")
             }
             await load()
         }

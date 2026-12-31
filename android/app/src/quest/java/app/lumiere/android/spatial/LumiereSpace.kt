@@ -4,6 +4,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Bundle
 import android.os.Handler
+import android.os.PowerManager
 import android.os.SystemClock
 import android.text.format.DateFormat
 import android.util.Log
@@ -60,6 +61,8 @@ class LumiereSpace : AppSystemActivity() {
     /** The player has been up: the theater closes once it's gone. */
     private var played = false
     private var opened = 0L
+    private var inFront = false
+    private val still = Stillness { Log.i("Lumiere", it) }
 
     override fun registerFeatures(): List<SpatialFeature> {
         val features = mutableListOf<SpatialFeature>(VRFeature(this), ComposeFeature())
@@ -148,6 +151,7 @@ class LumiereSpace : AppSystemActivity() {
             // The headset's session ends before this activity does.
             while (!isFinishing) {
                 runCatching { theater?.tick() }.onFailure { Log.w("Lumiere", "theater", it) }
+                runCatching { watchForStillness() }.onFailure { Log.w("Lumiere", "stillness", it) }
                 closeWhenDone()
                 delay(TICK_MS)
             }
@@ -205,12 +209,27 @@ class LumiereSpace : AppSystemActivity() {
         if (gone || never) { played = false; opened = Long.MAX_VALUE; finishAndRemoveTask() }
     }
 
-    /** Whoever wears the headset next is not shown a private film, nor the room it came from. Its place is kept, as on leaving any film. */
+    /** Not every headset tells: a Quest 3S has no sensor for being worn, so it is also taken off once it lies still (Stillness). */
     override fun onHMDUnmounted() {
         super.onHMDUnmounted()
+        closePrivate("taken off")
+    }
+
+    override fun onResume() { super.onResume(); inFront = true }
+    override fun onPause() { inFront = false; still.reset(); super.onPause() }
+
+    /** Watched only while the theater is in front: behind another app the view stands still by itself. */
+    private fun watchForStillness() {
+        if (!inFront || !Theater.isPrivate()) { still.reset(); return }
+        val head = scene.getViewerPose()
+        if (still.lies(head.t, head.q * Vector3(0f, 1f, 0f), SystemClock.elapsedRealtime())) closePrivate("lying still")
+    }
+
+    /** Whoever wears the headset next is not shown a private film, nor the room it came from. Its place is kept, as on leaving any film. */
+    private fun closePrivate(why: String) {
         val closes = getSharedPreferences("lumiere.prefs", MODE_PRIVATE).getBoolean("questClosesPrivate", true)
         if (!closes || !Theater.isPrivate()) return
-        Log.i("Lumiere", "taken off: closing")
+        Log.i("Lumiere", "$why: closing")
         Front.app.takenOff()
         Theater.leave?.invoke() ?: finishAndRemoveTask()
     }
@@ -227,7 +246,11 @@ class LumiereSpace : AppSystemActivity() {
 
     // One of the app's windows (Front): the lobby stops as this opens, which is not leaving the app.
     override fun onStart() { super.onStart(); Front.app.enter(this) }
-    override fun onStop() { Front.app.leave(this); super.onStop() }
+    override fun onStop() {
+        if (!getSystemService(PowerManager::class.java).isInteractive) closePrivate("asleep")
+        Front.app.leave(this)
+        super.onStop()
+    }
 
     override fun onDestroy() {
         scope.cancel()

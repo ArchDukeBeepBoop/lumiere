@@ -71,7 +71,7 @@ internal fun Cast(people: List<Person>, server: Server, open: (Person) -> Unit) 
 }
 
 @Composable
-private fun CardRow(name: String?, cards: LazyListScope.(WayIn) -> Unit) {
+internal fun CardRow(name: String?, cards: LazyListScope.(WayIn) -> Unit) {
     val first = remember { WayIn() }
     Column(Modifier.padding(top = 16.dp)) {
         name?.let { Text(it, Modifier.padding(start = TvSpace.margin), style = TvType.row) }

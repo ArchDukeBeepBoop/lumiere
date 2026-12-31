@@ -69,6 +69,8 @@ final class PictureInPicture {
         container.addSubview(controls)
         panel.contentView = container
         panel.onSettled = { [weak self] in self?.settle() }
+        // Before it is seen: it never comes to the front, which is what the room watches for.
+        RoomChrome.cover(panel)
         panel.orderFrontRegardless()
 
         self.panel = panel

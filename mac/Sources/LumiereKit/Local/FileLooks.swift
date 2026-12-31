@@ -29,10 +29,10 @@ public actor FileLooks {
             "-of", "json", "-i", "file:" + url.path]
     }
 
-    static func stillArguments(_ url: URL, at seconds: Double) -> [String] {
+    static func stillArguments(_ url: URL, at seconds: Double, width: Int = 480) -> [String] {
         ["-nostdin", "-loglevel", "error"] + only + [
             "-noaccurate_seek", "-ss", String(format: "%.2f", seconds), "-i", "file:" + url.path,
-            "-map", "0:V:0", "-frames:v", "1", "-vf", "scale=480:-2", "-c:v", "mjpeg",
+            "-map", "0:V:0", "-frames:v", "1", "-vf", "scale=\(width):-2", "-c:v", "mjpeg",
             "-f", "image2pipe", "-protocol_whitelist", "pipe", "pipe:1"]
     }
 
@@ -49,12 +49,12 @@ public actor FileLooks {
         return look
     }
 
-    public func still(of url: URL, at seconds: Double) async -> CGImage? {
-        guard url.isFileURL, let data = await run("ffmpeg", Self.stillArguments(url, at: seconds)),
+    public func still(of url: URL, at seconds: Double, width: Int = 480) async -> CGImage? {
+        guard url.isFileURL, let data = await run("ffmpeg", Self.stillArguments(url, at: seconds, width: width)),
               let source = CGImageSourceCreateWithData(data as CFData, nil) else { return nil }
         return CGImageSourceCreateThumbnailAtIndex(source, 0, [
             kCGImageSourceCreateThumbnailFromImageAlways: true,
-            kCGImageSourceThumbnailMaxPixelSize: 480,
+            kCGImageSourceThumbnailMaxPixelSize: width,
         ] as CFDictionary)
     }
 

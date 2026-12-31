@@ -19,7 +19,7 @@ func openingsFixture(t *testing.T) (*store.Store, CollectionSuggestHandler, stor
 	rank(s, 900, 500, 100)
 	s.SaveThemesFor(false, []store.Theme{enabled("top-openings")})
 	h.ThemeCollections(context.Background(), 0)
-	return s, h, s.LibraryRooms([]string{"vPriv"})
+	return s, h, roomsOf(t, s)
 }
 
 func enabled(slug string) store.Theme {
@@ -48,13 +48,13 @@ func members(s *store.Store, id string) (out string) {
 // no titles and the pass deleted the collection, artwork and all.
 func TestRegressionAnUnreadableRankingKeepsItsCollection(t *testing.T) {
 	s, h, rooms := openingsFixture(t)
-	id := s.ThemeCollectionFor("top-openings", false, rooms)
+	id := themeIn(t, s, "top-openings", false, rooms)
 	if id == "" {
 		t.Fatal("no collection was made")
 	}
 	s.SetMeta("anilist_popularity", "")
 	h.ThemeCollections(context.Background(), 0)
-	if s.ThemeCollectionFor("top-openings", false, rooms) != id {
+	if themeIn(t, s, "top-openings", false, rooms) != id {
 		t.Fatal("a failed read deleted the collection")
 	}
 }
@@ -63,7 +63,7 @@ func TestRegressionAnUnreadableRankingKeepsItsCollection(t *testing.T) {
 // the app was never told that order was a ranking.
 func TestRegressionARankedCollectionFollowsItsRanking(t *testing.T) {
 	s, h, rooms := openingsFixture(t)
-	id := s.ThemeCollectionFor("top-openings", false, rooms)
+	id := themeIn(t, s, "top-openings", false, rooms)
 	if got := members(s, id); got != "abc" {
 		t.Fatalf("first order %q", got)
 	}

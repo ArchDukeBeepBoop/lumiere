@@ -21,13 +21,13 @@ func TestNextInAFranchiseFollowsItsOrderAndShows(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if next, name, id := s.NextInCollection("bake"); next != "nise" || name != "Monogatari" || id != "mono" {
+	if next, name, id, _ := s.NextInCollection("bake"); next != "nise" || name != "Monogatari" || id != "mono" {
 		t.Fatalf("after Bakemonogatari: %q in %q", next, name)
 	}
-	if next, _, _ := s.NextInCollection("kizu"); next != "" {
+	if next, _, _, _ := s.NextInCollection("kizu"); next != "" {
 		t.Fatalf("the franchise's last entry has none, even in a theme: %q", next)
 	}
-	if next, name, _ := s.NextInCollection("dracula"); next != "kizu" || name != "Vampires" {
+	if next, name, _, _ := s.NextInCollection("dracula"); next != "kizu" || name != "Vampires" {
 		t.Fatalf("a theme orders by date, shows too: %q in %q", next, name)
 	}
 }

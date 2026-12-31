@@ -61,6 +61,17 @@ internal class Transport(private val film: Film) {
         film.next?.let { add(BarButton(Symbols.next, "Next Episode") { film.open(it.id, 0.0) }) }
     }
 
+    private var lastSubtitles: String? = null
+
+    /** Subtitles off, or on again as they were. */
+    fun captions() {
+        val all = film.subtitles()
+        val on = all.firstOrNull { it.selected }
+        if (on != null) lastSubtitles = on.label
+        val back = captionsOf(all.map { it.label }, lastSubtitles)
+        film.chooseSubtitles(if (on != null) null else all.firstOrNull { it.label == back } ?: return)
+    }
+
     /** Reads the player again. */
     fun read() {
         if (scrubbing == null) position = clock.now().toFloat()
@@ -200,8 +211,7 @@ internal class Transport(private val film: Film) {
             KeyEvent.KEYCODE_MEDIA_PLAY -> player.play()
             KeyEvent.KEYCODE_MEDIA_PAUSE -> player.pause()
             KeyEvent.KEYCODE_DPAD_UP -> visible = true
-            KeyEvent.KEYCODE_DPAD_DOWN -> film.over = Over.TrackSheet
-            KeyEvent.KEYCODE_MENU, KeyEvent.KEYCODE_SETTINGS -> film.over = Over.Options
+            KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_MENU, KeyEvent.KEYCODE_SETTINGS -> film.over = Over.Options
             else -> return false
         }
         return true

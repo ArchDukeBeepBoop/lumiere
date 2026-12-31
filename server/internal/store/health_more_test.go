@@ -8,7 +8,7 @@ func TestExtrasNoTitleClaimsAreListed(t *testing.T) {
 	s.DB.Exec(`INSERT INTO item (id, type, name, is_folder, path, extra_type) VALUES
 		('in', 'Video', 'Opening', 0, '/tv/S/Extras/Opening.mkv', 'Clip'),
 		('out', 'Video', 'Lost', 0, '/tv/Extras/Lost.mkv', 'Clip')`)
-	issue, err := s.unplacedExtras()
+	issue, err := oneKind(s, "UnplacedExtras")
 	if err != nil || issue.Count != 1 || issue.Samples[0].ID != "out" {
 		t.Fatalf("got %+v (%v)", issue, err)
 	}
@@ -26,12 +26,12 @@ func TestAFallInCollectionMembersIsRaised(t *testing.T) {
 func TestHealthSaysWhatChangedSinceTheSnapshot(t *testing.T) {
 	s := testStore(t)
 	issues := []HealthIssue{{Kind: "DuplicateFilms", Count: 2}}
-	s.AttachSince(issues) // the first: takes the snapshot
+	s.AttachSince(issues, nil) // the first: takes the snapshot
 	if issues[0].Since != nil {
 		t.Fatal("no comparison before a snapshot exists")
 	}
 	later := []HealthIssue{{Kind: "DuplicateFilms", Count: 5}}
-	s.AttachSince(later)
+	s.AttachSince(later, nil)
 	if later[0].Since == nil || *later[0].Since != 2 {
 		t.Fatalf("since = %v, want 2", later[0].Since)
 	}
@@ -48,7 +48,7 @@ func TestAShowWhoseFilesDisagreeIsFlagged(t *testing.T) {
 			string(rune('a'+i)), "Episode Title "+string(rune('A'+i)),
 			"/tv/Dark/Season 1/Dark - 1x0"+string(rune('1'+i))+" - "+title+".mkv")
 	}
-	issue, err := s.mismatchedShows()
+	issue, err := oneKind(s, "MismatchedShows")
 	if err != nil || issue.Count != 1 || issue.Samples[0].Name != "Dark Matter" {
 		t.Fatalf("got %+v (%v)", issue, err)
 	}

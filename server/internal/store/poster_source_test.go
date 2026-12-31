@@ -50,15 +50,15 @@ func TestPosterWinsNeverReplacesAHandPick(t *testing.T) {
 // unset or garbled value can never flip every poster to AniList's.
 func TestPosterPreferenceDefaultsToTMDB(t *testing.T) {
 	s := testStore(t)
-	if s.PosterPreference() != SourceTMDB {
+	if from, _ := s.PosterPreference(); from != SourceTMDB {
 		t.Fatal("unset must read TMDB")
 	}
 	s.SetMeta(MetaPosterPreference, "anilist")
-	if s.PosterPreference() != SourceTMDB {
+	if from, _ := s.PosterPreference(); from != SourceTMDB {
 		t.Fatal("only the exact value chooses AniList")
 	}
 	s.SetMeta(MetaPosterPreference, SourceAniList)
-	if s.PosterPreference() != SourceAniList {
+	if from, _ := s.PosterPreference(); from != SourceAniList {
 		t.Fatal("AniList chosen")
 	}
 }

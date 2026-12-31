@@ -46,6 +46,7 @@ struct MusicAlbumPage: View {
             }
             .padding(.vertical, Theme.Space.xl)
         }
+        .keepsPlace()
         .task(id: "\(albumId)#\(context.version)") { await load() }
     }
 

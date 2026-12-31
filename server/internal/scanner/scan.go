@@ -3,7 +3,6 @@ package scanner
 import (
 	"fmt"
 	"log/slog"
-	"os"
 	"path/filepath"
 	"strings"
 
@@ -23,6 +22,8 @@ type Result struct {
 	Moved int
 	// Removed are files gone from disk whose rows were dropped.
 	Removed int
+	// Reread are files replaced in place, or never read before.
+	Reread int
 
 	// added is every file this pass inserted, for the move matching.
 	added []Found
@@ -57,11 +58,6 @@ func (s *Scanner) ScanLibrary(libraryID, root string, onProgress func(Result)) (
 	// What kind of library this is decides what a folder means. See
 	// televisionFolders.
 	kind, declared := s.libraryKind(libraryID)
-	isTV := kind == "tvshows"
-	// Only a library that has a view at all. One without — a bare root, as
-	// the tests build — is not declared as anything, and the film rule
-	// stands.
-	isFolders := declared && plainFolders(kind)
 
 	// Read before the walk. Every file is checked against this, and asking the
 	// database per file would be one query per item across forty thousand of
@@ -71,31 +67,26 @@ func (s *Scanner) ScanLibrary(libraryID, root string, onProgress func(Result)) (
 		return result, err
 	}
 	seen := make(map[string]bool, len(known))
-	sizes, _ := s.knownSizes(libraryID)
-	var changed []Found
+	files, err := s.knownFiles(libraryID)
+	if err != nil {
+		return result, err
+	}
+	var changed, unread []Found
 
 	err = Walk(root, func(file Found) {
 		result.Files++
 		seen[file.Path] = true
 		if !known[file.Path] {
-			if isTV {
-				file.Layout = televisionFolder(root, file.Path, file.Layout)
-			}
-			if isFolders {
-				file.Layout = plainFolderFile(file.Path, file.Layout)
-				if file.Layout.Kind == KindEpisode {
-					if among, err := amongLooseVideos(s.Store.DB, libraryID, file.Path); err == nil && among {
-						title, year := looseTitle(file.Path)
-						file.Layout = Layout{Kind: KindLoose, Title: title, Year: year}
-					}
-				}
-			}
+			file.Layout = s.layoutIn(libraryID, root, kind, declared, file.Path, file.Layout)
 			if err := s.insert(libraryID, root, file, &result); err != nil {
 				// One file that will not insert is not a scan that should stop.
 				s.Log.Info("scan: could not add", "path", file.Path, "error", err)
 			}
-		} else if size, ok := sizes[file.Path]; ok && size != file.Size && file.Size > 0 {
-			changed = append(changed, file) // replaced in place; see refresh.go
+		} else if before, ok := files[file.Path]; ok && s.toReread(before, file) {
+			changed = append(changed, file) // see refresh.go
+			if before.unread {
+				unread = append(unread, file)
+			}
 		}
 		if onProgress != nil && result.Files%25 == 0 {
 			// Every twenty-five files. Often enough that the count visibly
@@ -107,7 +98,10 @@ func (s *Scanner) ScanLibrary(libraryID, root string, onProgress func(Result)) (
 	if err != nil {
 		return result, fmt.Errorf("walk %s: %w", root, err)
 	}
-	s.rereadChanged(changed)
+	result.Reread = s.rereadChanged(changed)
+	if err := s.recogniseAll(libraryID, root, append(unread, result.added...)); err != nil {
+		s.Log.Warn("scan: could not look for other copies", "library", libraryID, "error", err)
+	}
 
 	// Remembered across the pass before this library settles its own
 	// missing files, so a library read later can pair a loss against them.
@@ -116,7 +110,7 @@ func (s *Scanner) ScanLibrary(libraryID, root string, onProgress func(Result)) (
 			s.pass.added[moveKey{filepath.Base(file.Path), file.Size}] = file
 		}
 	}
-	if err := s.reconcile(libraryID, known, seen, &result); err != nil {
+	if err := s.reconcile(libraryID, root, known, seen, &result); err != nil {
 		s.Log.Info("scan: reconcile failed", "library", libraryID, "error", err)
 	}
 	return result, nil
@@ -169,10 +163,12 @@ func (s *Scanner) insert(libraryID, root string, file Found, result *Result) err
 	}
 	defer tx.Rollback()
 
+	// One that cannot be read now is filed without its length; see toReread.
 	var probe Probe
+	probed := false
 	if s.FFprobe != "" {
 		if p, err := ProbeFile(s.FFprobe, file.Path); err == nil {
-			probe = p
+			probe, probed = p, true
 			result.Probed++
 		}
 	}
@@ -215,7 +211,10 @@ func (s *Scanner) insert(libraryID, root string, file Found, result *Result) err
 		}
 	}
 
-	id := ItemID(file.Path)
+	id, err := freeID(tx, file.Path)
+	if err != nil {
+		return err
+	}
 	name := displayName(file)
 	var ticks any
 	if probe.DurationSeconds > 0 {
@@ -252,29 +251,15 @@ func (s *Scanner) insert(libraryID, root string, file Found, result *Result) err
 	if err != nil {
 		return err
 	}
-	writeChapters(tx, id, probe.Chapters)
 	// Nothing written means the file already has a row — by id, or by path
 	// under another id — and one file is one item. Not an addition.
 	if n, _ := res.RowsAffected(); n == 0 {
 		return tx.Commit()
 	}
+	if probed {
+		writeChapters(tx, id, probe.Chapters)
+	}
 	result.Added++
 	result.added = append(result.added, file)
 	return tx.Commit()
-}
-
-// isTelevision says whether a library was declared as shows.
-// mediaSiblings counts the media files in a file's directory, itself included.
-func mediaSiblings(path string) int {
-	entries, err := os.ReadDir(filepath.Dir(path))
-	if err != nil {
-		return 1
-	}
-	count := 0
-	for _, entry := range entries {
-		if !entry.IsDir() && IsMedia(entry.Name()) {
-			count++
-		}
-	}
-	return count
 }

@@ -32,6 +32,8 @@ checks = [
     ("Collection members found", r"memberships recovered from Jellyfin"),
     ("Collections filled",       r"filled from film series"),
     ("Slow requests",            r"msg=\"slow request\""),
+    ("Times pictures were lost", r"pictures: files are gone"),
+    ("Private names outside",    r"private names found outside the room"),
     ("Background panics",        r"background work panicked"),
     ("Errors",                   r"level=ERROR"),
 ]
@@ -58,7 +60,7 @@ for line in sys.stdin:
                 if what:
                     repairs.append(what.group(1) + " " + what.group(2).strip()[:60])
 for name, _ in checks:
-    flag = "  !" if counts[name] and any(w in name for w in ("FAILED", "failed", "shrank", "Errors", "panics")) else "   "
+    flag = "  !" if counts[name] and any(w in name for w in ("FAILED", "failed", "shrank", "Errors", "panics", "lost", "Private")) else "   "
     print(f"{flag} {name}: {counts[name]}")
 if last_error:
     print("    last error:", last_error)
@@ -72,4 +74,7 @@ if slow:
 fi
 
 echo "== App"
+APPLOG="$HOME/Library/Application Support/Lumiere/logs/lumiere.log"
+[ -f "$APPLOG" ] && awk -v s="$SINCE" '$1 >= s && /\[disk\] the media disk dropped/ { n++; if (/while asleep/) a++ }
+	END { printf "  Media disk dropped its connection: %d, %d of them while asleep\n", n, a }' "$APPLOG" "$APPLOG.1" 2>/dev/null || true
 "$HERE/timings.sh" | sed 's/^/  /'

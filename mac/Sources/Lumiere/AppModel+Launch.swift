@@ -14,6 +14,7 @@ extension AppModel {
     /// told to the second, and the room came up empty (2026-12-26). So the work is the
     /// app's own, and a window only waits for it.
     func launchOnce() async {
+        openedAt = Date()
         if launch == nil {
             launch = Task {
                 await restoreSession()
@@ -27,12 +28,13 @@ extension AppModel {
         await launch?.value
     }
 
-    /// Logs how long the launch screen was up. Called when the home screen reports
-    /// its first load.
+    /// Logs how long the launch screen was up, from the window opening: counted
+    /// from the app's own start, a night in the menu bar read as a slow launch.
+    /// Called when the home screen reports its first load.
     func noteReady() {
         guard !didNoteReady else { return }
         didNoteReady = true
-        let seconds = Date().timeIntervalSince(startedAt)
+        let seconds = Date().timeIntervalSince(openedAt)
         Diagnostics.log(String(format: "[launch] ready in %.2fs", seconds))
         DiskKeeper.shared.start(self)
         Task { await fillPosterSourcesOnce() }

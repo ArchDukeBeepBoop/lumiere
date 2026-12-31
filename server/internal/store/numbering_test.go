@@ -73,10 +73,10 @@ func TestParseEpisodeOnly(t *testing.T) {
 		episode int
 		ok      bool
 	}{
-		// The two files that were filed as films called "Midori no Niwa".
-		{"/H/Midori no Niwa/Midori no Niwa- Garden Lantern Story Episode 2.mp4", 2, true},
-		{"/H/Hoshi no Uta/Hoshi no Uta Episode 1.mp4", 1, true},
-		{"/H/Mori/Mori ni wa Nani mo Nai - 02.mkv", 2, true},
+		// The two files that were filed as films called "Slow River Post".
+		{"/H/Slow River Post/Slow River Post- Quiet Harbor Lights Episode 2.mp4", 2, true},
+		{"/H/Quiet Harbor/Quiet Harbor Episode 1.mp4", 1, true},
+		{"/H/Countryside/Tales of an Inland Lighthouse Keeper and Her Two - 02.mkv", 2, true},
 		{"/H/Show/Show Ep. 3.mkv", 3, true},
 		{"/H/Show/Show E04.mkv", 4, true},
 		// A full season+episode is not this parser's business.

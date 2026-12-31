@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 
 	_ "modernc.org/sqlite"
 )
@@ -17,6 +18,8 @@ var schema string
 
 type Store struct {
 	DB *sql.DB
+	// settings are the last ones read. See Settings.
+	settings atomic.Pointer[ServerSettings]
 }
 
 // Open creates the database if it is not there and applies the schema.
@@ -57,6 +60,10 @@ func Open(dataDir string) (*Store, error) {
 		return nil, err
 	}
 	if err := ensureGoneMembers(db); err != nil {
+		db.Close()
+		return nil, err
+	}
+	if err := ensureGoneFiles(db); err != nil {
 		db.Close()
 		return nil, err
 	}

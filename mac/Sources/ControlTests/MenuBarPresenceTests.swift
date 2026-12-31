@@ -29,4 +29,19 @@ func testMenuBarPresence() {
     expect(carried["backupMirrorPath"] as? String == "/Volumes/M/Backups", "regression: the mirror path is carried")
     expect(carried["cachePath"] == nil, "a value already set here wins")
     expect(carried["other"] == nil, "only the controller's own settings")
+
+    // regression: the whole library was counted every 15 seconds all day, and the
+    // server asked twice every five seconds whether it was there (2026-12-27).
+    func control(_ name: String) -> String {
+        (try? String(contentsOfFile: "Sources/Lumiere/Control/\(name).swift", encoding: .utf8)) ?? ""
+    }
+    let beat = control("ServerStartup"), menu = control("MenuView")
+    expect(beat.contains("monitor.isShown { await monitor.refresh() }")
+           && beat.components(separatedBy: "monitor.refresh()").count == 2,
+           "regression: the library is counted for an open menu only")
+    expect(beat.contains("if !answered { answered = await server.isLive() }"),
+           "regression: a server that answered is not asked again in the same beat")
+    expect(app.contains("ClientGate { RootView("),
+           "regression: a launch to the menu bar loads no client, so the server can rest")
+    expect(menu.contains("MenuOpenings { monitor.menu(isOpen: $0) }"), "the menu says when it opens and closes")
 }

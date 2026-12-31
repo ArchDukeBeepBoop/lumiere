@@ -117,7 +117,7 @@ public enum PathTitleGuess {
         value = stripParenthesisedYear(value)
 
         // A name with no spaces at all is machine-written, so its dots, dashes and
-        // underscores are the word breaks: `creampies-compilation_1080p`. A name
+        // underscores are the word breaks: `Some_Long_File_Name_1080p`. A name
         // that already has spaces keeps its punctuation, or `Detective Conan - The
         // Culprit Hanzawa` would lose the dash it needs.
         //

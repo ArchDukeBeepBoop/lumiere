@@ -7,7 +7,7 @@ import "strings"
 // unknown, and then nothing may be.
 func (s *Store) OpenFolders() ([]string, error) {
 	shut := map[string]bool{}
-	for _, key := range []string{"private_libraries", MetaLookupSkipped} {
+	for _, key := range []string{MetaPrivateLibraries, MetaLookupSkipped} {
 		raw, err := s.Meta(key)
 		if err != nil {
 			return nil, err

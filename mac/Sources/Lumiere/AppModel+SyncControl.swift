@@ -95,9 +95,13 @@ extension AppModel {
     func afterSync() async {
         await offerInterruptedPlayback()
         guard let client else { return }
-        let issues = try? await client.libraryHealth()
+        let inRoom = isShowingPrivateLibraries
+        let issues = try? await client.libraryHealth(inRoom: inRoom)
         let queue = try? await client.subtitleQueueStatus()
-        if let issues { LibraryHealthWatch.shared.update(with: issues) }
+        if let issues, inRoom == isShowingPrivateLibraries {
+            LibraryHealthWatch.shared.update(with: issues, inRoom: inRoom)
+            HealthDesk.shared.take(issues, self)
+        }
         if let shows = queue?.shows { await announceSubtitleArrivals(shows) }
         // Only on a real answer: counts of zero from a failed request would be
         // saved as the baseline and reported next week as everything "fixed".

@@ -74,7 +74,7 @@ public enum ProviderSearch {
         public var errorDescription: String? {
             switch self {
             case .noCredential(let provider):
-                return "No \(provider.title) key. Add one in Settings › Metadata Providers."
+                return "No \(provider.title) key. Add one in Settings › Server › Metadata Providers."
             case .notImplemented(let provider):
                 return "\(provider.title) search is not implemented yet."
             case .failed(let message):

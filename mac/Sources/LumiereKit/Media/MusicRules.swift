@@ -9,6 +9,42 @@ public enum MusicPlayRule {
     }
 }
 
+/// Where the queue is. macOS goes past a song that will not load without saying so, and a
+/// count of the songs that ended was then one title behind what was heard.
+public enum QueuePlace {
+    /// The place of the song the player has, looked for from `current` on. Nil where the
+    /// queue is there already, or no longer holds it.
+    public static func moved(to playing: String, in ids: [String], from current: Int) -> Int? {
+        guard ids.indices.contains(current), ids[current] != playing else { return nil }
+        return ids[current...].firstIndex(of: playing)
+    }
+}
+
+/// Music that plays without moving on: its data ran out, or never came. It goes on by itself
+/// once the data is back. After a while that is said, and after two minutes it is paused, or it
+/// would start again when nobody expects it. Counted in looks, for the clock goes on while the
+/// Mac sleeps.
+public struct StuckSong {
+    public enum Step: Equatable, Sendable { case say, pause }
+
+    /// Seconds between looks.
+    public static let interval = 2.0
+    private var position: Double?
+    private var looks = 0
+
+    public init() {}
+
+    public mutating func look(at position: Double) -> Step? {
+        guard position == self.position else {
+            self.position = position
+            looks = 0
+            return nil
+        }
+        looks += 1
+        return looks == 4 ? .say : looks == 60 ? .pause : nil
+    }
+}
+
 /// Artists' names as songs credit them.
 public enum MusicNames {
     /// "A feat. B" is A's. The server's rule: `leadArtist`.

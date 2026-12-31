@@ -34,12 +34,17 @@ func registerHealthScopeTests(_ t: TestRunner) {
             t.expect(LibraryHealthIssue.scoped(issues, privateIds: [], inRoom: false).first?.samples.count == 3)
         }
         t.test("the card scopes what it shows, and offers the Trash for each stored-twice copy") {
-            let card = source("Sources/Lumiere/Settings/LibraryHealthCard.swift")
-            t.expect(card.contains("LibraryHealthIssue.scoped($0, privateIds: app.privateLibraryIds, inRoom: app.isShowingPrivateLibraries)"))
-            t.expect(card.contains("case \"DuplicateCopies\""))
-            let fixes = source("Sources/Lumiere/Settings/LibraryHealthCard+Fixes.swift")
-            t.expect(fixes.contains("issue.kind == \"DuplicateCopies\"") && fixes.contains("trashing = LibraryHealthIssue.Sample(id: copy.id"),
-                     "a copy is moved only through the card's confirmation")
+            let desk = source("Sources/Lumiere/Settings/Health/HealthDesk.swift")
+            t.expect(desk.contains("LibraryHealthIssue.scoped($0, privateIds: app.privateLibraryIds, inRoom: app.isShowingPrivateLibraries)"))
+            t.expect(HealthKind.named("DuplicateCopies").offers.contains(.trashCopy))
+            let page = source("Sources/Lumiere/Settings/Health/LibraryHealthPage.swift")
+            t.expect(page.contains("trashing = file") && page.components(separatedBy: "deleteToTrash").count == 2)
+            for other in ["HealthDesk", "HealthDesk+Mending", "HealthKindPage", "HealthFindingRow", "HealthPlanCard"] {
+                t.expect(!source("Sources/Lumiere/Settings/Health/\(other).swift").contains("deleteToTrash"),
+                         "\(other) moves a file to the Trash without asking")
+            }
+            t.expect(page.contains("Text(trashingNote)") && page.contains("[path, size,"),
+                     "regression: the question named no file and called it missing")
         }
     }
 }

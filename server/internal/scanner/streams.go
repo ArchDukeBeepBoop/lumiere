@@ -1,13 +1,12 @@
 package scanner
 
 import (
-	"context"
 	"encoding/json"
-	"os/exec"
+	"errors"
 	"strconv"
 	"strings"
-	"time"
 
+	"lumiere-server/internal/media"
 	"lumiere-server/internal/store"
 )
 
@@ -20,10 +19,7 @@ import (
 
 // ProbeStreams reads every track of one file.
 func ProbeStreams(tool, path string) ([]store.ProbedStream, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
-	defer cancel()
-	out, err := exec.CommandContext(ctx, tool, "-v", "quiet", "-print_format", "json",
-		"-show_streams", path).Output()
+	out, err := runProbe(tool, path, "-show_streams")
 	if err != nil {
 		return nil, err
 	}
@@ -99,11 +95,26 @@ func FillStreams(db *store.Store, limit int) int {
 	if tool == "" {
 		return 0
 	}
+	return fillStreams(db, tool, limit)
+}
+
+// whyUnread is what Library Health says of a file with no tracks in it.
+func whyUnread(path string) string {
+	if media.HollowFile(path) {
+		return "empty"
+	}
+	return "read"
+}
+
+func fillStreams(db *store.Store, tool string, limit int) int {
 	filled := 0
 	for _, c := range db.ItemsWithoutStreams(limit) {
 		rows, err := ProbeStreams(tool, c.Path)
+		if errors.Is(err, media.ErrOutOfReach) {
+			continue
+		}
 		if err != nil || len(rows) == 0 {
-			db.SetItemValue(c.ID, "streams:failed", "1")
+			db.SetItemValue(c.ID, "streams:failed", whyUnread(c.Path))
 			continue
 		}
 		if db.WriteStreams(c.ID, rows) == nil {

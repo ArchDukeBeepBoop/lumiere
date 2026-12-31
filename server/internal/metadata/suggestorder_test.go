@@ -85,6 +85,20 @@ func TestOrderSuggestions(t *testing.T) {
 	})
 }
 
+// regression: seasons that could not be read were a show with none, and it was marked as
+// looked at, with nothing to suggest.
+func TestRegressionSeasonsThatCouldNotBeReadSuggestNothing(t *testing.T) {
+	e, asked := airingShow(t, "")
+	e.Store.DB.Exec(`DELETE FROM item_value WHERE kind = 'suggestion:checked'`)
+	e.Store.DB.Exec(`UPDATE item SET parent_index_number = 'damaged' WHERE id = 's1e1'`)
+	if n := e.SuggestOrders(context.Background(), 10); n != 0 || *asked != 0 {
+		t.Errorf("suggested %d after %d requests", n, *asked)
+	}
+	if checked, _ := e.Store.ItemValue("ars", "suggestion:checked"); checked != "" {
+		t.Errorf("marked as looked at: %q", checked)
+	}
+}
+
 func TestSeasonShape(t *testing.T) {
 	if got := SeasonShape(map[int]int{3: 8, 1: 12, 0: 2, 2: 12}); got != "0:2,1:12,2:12,3:8" {
 		t.Errorf("shape = %q", got)

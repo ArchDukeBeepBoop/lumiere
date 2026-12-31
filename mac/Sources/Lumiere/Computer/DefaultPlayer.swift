@@ -53,11 +53,11 @@ enum DefaultPlayer {
         UserDefaults.standard.set(true, forKey: askedKey)
         let alert = NSAlert()
         alert.messageText = "Make Lumiere your video and audio player?"
-        alert.informativeText = "Double-clicking a film, an episode or a song in Finder will open it here. You can change this later in Settings › On This Computer."
+        alert.informativeText = "Double-clicking a film, an episode or a song in Finder will open it here. You can change this later in Settings › Library › Default Player."
         alert.addButton(withTitle: "Make Default")
         alert.addButton(withTitle: "Not Now")
         guard alert.runModal() == .alertFirstButtonReturn else { return }
         let done = await makeDefault()
-        report(done > 0 ? "Lumiere now opens video and audio files." : "macOS didn’t accept the change. Try again from Settings › On This Computer.")
+        report(done > 0 ? "Lumiere now opens video and audio files." : "macOS didn’t accept the change. Try again from Settings › Library › Default Player.")
     }
 }

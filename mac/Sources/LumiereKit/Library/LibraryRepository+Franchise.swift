@@ -32,14 +32,16 @@ public extension LibraryRepository {
     ///
     /// Ordered by release, not by name or by the order the collection was built
     /// in: a franchise is a sequence, and the only question its page answers is
-    /// what comes next. Items with no year sort last rather than as year zero,
+    /// what comes next. Items with no date sort last rather than as year zero,
     /// which would put an unscraped OVA before the film that started everything.
     func franchise(for itemId: String) async throws -> Franchise? {
+        let privacy = privacyFilter() ?? "1"
         let memberships: [ItemRecord] = try await database.writer.read { [serverId] db in
             try ItemRecord
                 .filter(Column("serverId") == serverId)
                 .filter(Column("type") == JellyfinItem.ItemType.boxSet.rawValue)
                 .filter(sql: HiddenCollections.filterSQL)
+                .filter(sql: privacy)
                 .fetchAll(db)
         }
 
@@ -57,14 +59,13 @@ public extension LibraryRepository {
             // A pair is not a franchise. Two titles in a collection is a
             // double bill, and a strip saying so under one of them is noise.
             guard members.count >= 3 else {
-                Diagnostics.log("[franchise] \(collection.name): \(members.count) members, not a franchise")
+                Diagnostics.log("[franchise] \(collection.id): \(members.count) members, not a franchise")
                 continue
             }
 
-            let ordered = members.sorted { left, right in
-                let a = left.item.productionYear ?? Int.max
-                let b = right.item.productionYear ?? Int.max
-                return a == b ? left.item.sortName < right.item.sortName : a < b
+            let ordered = members.sorted {
+                let left = FranchiseOrdering.date($0) ?? .distantFuture, right = FranchiseOrdering.date($1) ?? .distantFuture
+                return left == right ? $0.item.sortName < $1.item.sortName : left < right
             }
             return Franchise(
                 name: collection.name,
@@ -77,14 +78,10 @@ public extension LibraryRepository {
         return nil
     }
 
-    /// What is inside a collection.
+    /// The shows and films in a collection, of this room. From the server: no sync records
+    /// what a collection holds, and asking the cache found nothing for any of them.
     private func collectionMembers(collectionId: String) async throws -> [LibraryEntry] {
-        try await entries(
-            parentId: collectionId,
-            types: LibraryRepository.topLevelTypes,
-            sort: .releaseDate,
-            limit: 100
-        )
+        try await collectionItems(collectionId: collectionId)
+            .filter { $0.item.itemType == .series || $0.item.itemType == .movie }
     }
 }
-

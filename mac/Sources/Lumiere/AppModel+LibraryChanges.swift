@@ -26,6 +26,14 @@ extension AppModel {
     /// See `RefreshGate`.
     private static let homeGate = RefreshGate()
 
+    private func undoCollectionDelete() async {
+        do { _ = try await repository?.restoreDeletedCollection() } catch {
+            report("The collection was not put back. " + ConnectionState.message(for: error), actionTitle: "Try Again") {
+                [weak self] in await self?.undoCollectionDelete()
+            }
+        }
+    }
+
     /// Starts the listener. Safe to call more than once — the old one is replaced.
     func startLibraryChangeListener() {
         libraryChangeTask?.cancel()
@@ -36,10 +44,7 @@ extension AppModel {
                 // A collection someone deleted: the one Undo for all seven
                 // places that can delete one. See `DeletedCollections`.
                 if change.reason == DeletedCollections.reason {
-                    self.report("Collection deleted.") { [weak self] in
-                        guard let repository = self?.repository else { return }
-                        _ = try? await repository.restoreDeletedCollection()
-                    }
+                    self.report("Collection deleted.") { [weak self] in await self?.undoCollectionDelete() }
                 }
                 // The one card at once; the whole screen after the settle.
                 if let itemId = change.itemId {

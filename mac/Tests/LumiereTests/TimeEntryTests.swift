@@ -30,7 +30,7 @@ func registerCollectionSearchTests(_ t: TestRunner) async {
     t.suite("Demo Library Health") { t in
         t.test("the walkthrough's report decodes, with every fix represented") {
             let kinds = Set(LibraryHealthIssue.demo.map(\.kind))
-            t.expectEqual(kinds.count, 6)
+            t.expect(HealthKind.Group.allCases.allSatisfy { !HealthPlan.found(LibraryHealthIssue.demo, in: $0).isEmpty }, "every part of the page")
             t.expect(kinds.contains("DuplicateCollections") && kinds.contains("MismatchedShows"))
             t.expectEqual(LibraryHealthIssue.demo.first { $0.kind == "UnnamedEpisodes" }?.changeSinceYesterday,
                           "2 new since yesterday")

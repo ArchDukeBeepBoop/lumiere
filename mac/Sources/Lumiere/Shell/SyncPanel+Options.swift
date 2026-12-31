@@ -62,11 +62,15 @@ extension SyncPanel {
                     SettingsNote("No video libraries yet. They appear here once the "
                                + "server has been read at least once.")
                 } else {
-                    ForEach(scannable) { library in
+                    ForEach(scannable.filter { app.mayName(libraryId: $0.id) }) { library in
                         libraryRow(library)
                     }
                     ForEach(musicLibraries) { library in
                         musicRow(library)
+                    }
+                    let unnamed = scannable.count { !app.mayName(libraryId: $0.id) }
+                    if unnamed > 0 {
+                        SettingsNote("And \(unnamed) private \(unnamed == 1 ? "library" : "libraries"). Open the Private Room to choose among them.")
                     }
                     if isSyncing {
                         SettingsNote("A sync is running. Changes here apply from the next one.")
@@ -107,7 +111,7 @@ extension SyncPanel {
     /// as you browse — so there is nothing to tick: the server's scan finds a
     /// new album, and the next look at Music shows it.
     private var musicLibraries: [LibraryRecord] {
-        app.libraries.filter { $0.serverId != LocalLibrary.serverId && $0.collectionType == "music" }
+        app.nameableLibraries.filter { $0.serverId != LocalLibrary.serverId && $0.collectionType == "music" }
     }
 
     private func musicRow(_ library: LibraryRecord) -> some View {

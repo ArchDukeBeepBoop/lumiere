@@ -1,16 +1,17 @@
 package scanner
 
 import (
-	"context"
 	"database/sql"
+	"errors"
 	"io/fs"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
 
+	"lumiere-server/internal/media"
+	"lumiere-server/internal/safefs"
 	"lumiere-server/internal/store"
 )
 
@@ -50,20 +51,20 @@ func (s *Scanner) ScanMusic(libraryID, root string) (MusicResult, error) {
 	}
 	for rows.Next() {
 		var id, path string
-		rows.Scan(&id, &path)
+		if err := rows.Scan(&id, &path); err != nil {
+			rows.Close()
+			return result, err
+		}
 		known[path] = id
+	}
+	if err := rows.Err(); err != nil {
+		return result, err
 	}
 	rows.Close()
 	// A track taken out by hand stays out.
-	removed := map[string]bool{}
-	if rows, err := s.Store.DB.Query(`SELECT json_extract(row, '$.path') FROM removed_item
-		WHERE json_extract(row, '$.library_id') = ? AND json_extract(row, '$.path') IS NOT NULL`, libraryID); err == nil {
-		for rows.Next() {
-			var p string
-			rows.Scan(&p)
-			removed[p] = true
-		}
-		rows.Close()
+	removed, err := s.removedTracks(libraryID)
+	if err != nil {
+		return result, err
 	}
 
 	var fresh []Found
@@ -106,11 +107,13 @@ func (s *Scanner) ScanMusic(libraryID, root string) (MusicResult, error) {
 	// A move is a gone track and a new one with the same name and size.
 	bySignature := map[string]string{}
 	for _, path := range gone {
-		if _, err := os.Lstat(path); err == nil {
-			continue // skipped by the walk, not gone
+		if !safefs.Gone(path) {
+			continue // skipped by the walk, or in a folder that could not be read
 		}
 		var size int64
-		s.Store.DB.QueryRow(`SELECT COALESCE(size, 0) FROM item WHERE id = ?`, known[path]).Scan(&size)
+		if err := s.Store.DB.QueryRow(`SELECT COALESCE(size, 0) FROM item WHERE id = ?`, known[path]).Scan(&size); err != nil {
+			return result, err
+		}
 		bySignature[filepath.Base(path)+"|"+strconv.FormatInt(size, 10)] = path
 	}
 	for _, f := range fresh {
@@ -121,7 +124,9 @@ func (s *Scanner) ScanMusic(libraryID, root string) (MusicResult, error) {
 				continue
 			}
 		}
-		if err := s.insertTrack(libraryID, f); err != nil {
+		if err := s.insertTrack(libraryID, f); errors.Is(err, media.ErrOutOfReach) {
+			continue // the next scan finds it again
+		} else if err != nil {
 			s.Log.Info("music: could not add", "file", f.Path, "error", err)
 			continue
 		}
@@ -150,7 +155,10 @@ func (s *Scanner) ScanMusic(libraryID, root string) (MusicResult, error) {
 // insertTrack files one new track under its album, making the album and its
 // artists where the library has none by those names.
 func (s *Scanner) insertTrack(libraryID string, f Found) error {
-	tags := s.musicTags(f.Path)
+	tags, err := s.musicTags(f.Path)
+	if err != nil {
+		return err
+	}
 	albumID, err := ensureAlbum(s.Store.DB, libraryID, filepath.Dir(f.Path), tags, addedAt(f))
 	if err != nil {
 		return err
@@ -169,7 +177,7 @@ func (s *Scanner) insertTrack(libraryID string, f Found) error {
 		nullInt(int64(tags.Track)), nullInt(int64(tags.Disc)), nullInt(int64(tags.Year)),
 		nullInt(tags.Ticks), nullString(tags.Container), f.Path, f.Size, nullInt(tags.Bitrate),
 		addedAt(f))
-	if err == nil {
+	if err == nil && s.FFprobe != "" {
 		writeGenres(s.Store.DB, ItemID(f.Path), albumID, tags.Genres)
 	}
 	return err
@@ -178,7 +186,10 @@ func (s *Scanner) insertTrack(libraryID string, f Found) error {
 // moveTrack points a track at where it went, under the album of its new
 // folder. Its id, play count and favourite go with it.
 func (s *Scanner) moveTrack(libraryID, id string, f Found) error {
-	tags := s.musicTags(f.Path)
+	tags, err := s.musicTags(f.Path)
+	if err != nil {
+		return err
+	}
 	albumID, err := ensureAlbum(s.Store.DB, libraryID, filepath.Dir(f.Path), tags, addedAt(f))
 	if err != nil {
 		return err
@@ -192,12 +203,16 @@ func (s *Scanner) moveTrack(libraryID, id string, f Found) error {
 func ensureAlbum(db *sql.DB, libraryID, folder string, t MusicTags, added string) (string, error) {
 	var id string
 	if t.Album != "" {
-		db.QueryRow(`SELECT id FROM item WHERE type = 'MusicAlbum' AND library_id = ? AND name = ?
-			AND COALESCE(album_artist, '') = ? LIMIT 1`, libraryID, t.Album, t.AlbumArtist).Scan(&id)
+		if err := db.QueryRow(`SELECT id FROM item WHERE type = 'MusicAlbum' AND library_id = ? AND name = ?
+			AND COALESCE(album_artist, '') = ? LIMIT 1`, libraryID, t.Album, t.AlbumArtist).Scan(&id); err != nil && err != sql.ErrNoRows {
+			return "", err
+		}
 	}
 	if id == "" {
-		db.QueryRow(`SELECT id FROM item WHERE type = 'MusicAlbum' AND library_id = ? AND path = ? LIMIT 1`,
-			libraryID, folder).Scan(&id)
+		if err := db.QueryRow(`SELECT id FROM item WHERE type = 'MusicAlbum' AND library_id = ? AND path = ? LIMIT 1`,
+			libraryID, folder).Scan(&id); err != nil && err != sql.ErrNoRows {
+			return "", err
+		}
 	}
 	if id != "" {
 		return id, nil
@@ -245,17 +260,19 @@ func splitArtists(tag string) []string {
 	return out
 }
 
-// musicTags probes one file; a file ffprobe cannot read is still filed, by
-// its name and folder.
-func (s *Scanner) musicTags(path string) MusicTags {
+// musicTags probes one file. One with no tags in it is still filed, by its name
+// and folder; one that cannot be read just now is an error, or it would keep that
+// name for good.
+func (s *Scanner) musicTags(path string) (MusicTags, error) {
 	var raw []byte
 	if s.FFprobe != "" {
-		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
-		defer cancel()
-		raw, _ = exec.CommandContext(ctx, s.FFprobe, "-v", "quiet", "-print_format", "json",
-			"-show_format", path).Output()
+		out, err := runProbe(s.FFprobe, path, "-show_format")
+		if errors.Is(err, media.ErrOutOfReach) {
+			return MusicTags{}, err
+		}
+		raw = out
 	}
-	return ParseMusicTags(raw, path)
+	return ParseMusicTags(raw, path), nil
 }
 
 // isMusicLibrary says whether a library holds music: declared so, or already

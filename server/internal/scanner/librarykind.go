@@ -40,7 +40,7 @@ func plainFolders(kind string) bool {
 
 // plainFolderFile reads a file in a plain folder library as a loose video.
 //
-// The film rule saw `Live Clips/Garden/one clip.mkv` and made a film called
+// The film rule saw `Home Clips/Garden/one clip.mkv` and made a film called
 // Garden, in its own folder — so the folder vanished from the library's tree and
 // the clip took its name. With two clips the sibling rule named them by file,
 // but "Clips" got two films both called Clips before its second file arrived.

@@ -65,6 +65,8 @@ do {
            "a failed restore leaves today's database exactly where it was")
 }
 
+try restoresThatFail()
+
 print("Old copies")
 do {
     for (name, want) in [
@@ -93,7 +95,6 @@ do {
     let now = Date()
     let iso = ISO8601DateFormatter()
     iso.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-    let recent = iso.string(from: now.addingTimeInterval(-60))
     let old = iso.string(from: now.addingTimeInterval(-3600))
     let sql = """
     CREATE TABLE item (id TEXT PRIMARY KEY, type TEXT, library_id TEXT, extra_type TEXT);
@@ -116,24 +117,17 @@ do {
     make.arguments = [db.path, sql]
     try make.run(); make.waitUntilExit()
 
-    guard let s = LibraryStats.read(database: db, now: now) else {
+    guard let s = LibraryStats.read(database: db) else {
         expect(false, "an existing database can be read"); exit(1)
     }
     expect(s.films == 2, "films are counted, extras are not (\(s.films))")
     expect(s.episodes == 2 && s.shows == 1 && s.tracks == 1, "episodes, shows and tracks")
     expect(s.watched == 1, "a watched film in a private library is not counted (\(s.watched))")
     expect(s.inProgress == 1, "nor is a half-watched episode in one (\(s.inProgress))")
-    expect(!s.isPlaying, "nothing local in the last three minutes is not playing")
-    expect(s.lastScan != nil, "the last scheduled scan is read")
     expect(s.listensOnNetwork, "home-network sharing is read from the server's own settings")
 
-    let poke = Process()
-    poke.executableURL = URL(fileURLWithPath: "/usr/bin/sqlite3")
-    poke.arguments = [db.path, "INSERT INTO user_data VALUES ('e2',0,100,'local','\(recent)');"]
-    try poke.run(); poke.waitUntilExit()
-    expect(LibraryStats.read(database: db, now: now)?.isPlaying == true,
-           "a local report a minute ago is playing")
-
+    let settings = LibraryStats.read(database: db, counts: false)
+    expect(settings?.listensOnNetwork == true && settings?.films == 0, "the menu reads the settings and counts nothing")
     expect(LibraryStats.read(database: dir.appendingPathComponent("none.db")) == nil,
            "a missing database is nil, not an empty library")
 }
@@ -179,6 +173,10 @@ do {
            "a newest copy over 48 hours old is a warning")
     expect(BackupHealth.summarize(newest: nil, mirror: nil, now: now).text.hasPrefix("No backup yet"),
            "no copy at all says so")
+    expect(fresh.brief == "3 hours ago" && BackupHealth.summarize(newest: nil, mirror: nil, now: now).brief == "None yet",
+           "in two or three words for the menu, where the whole line was cut off")
+    expect(BackupHealth.summarize(newest: hours(3), mirror: ("Drive", nil, true), now: now).brief == "Second copy late",
+           "and what is late is what it says")
     let away = BackupHealth.summarize(newest: hours(3), mirror: ("Drive", hours(20), false), now: now)
     expect(!away.warning && away.text.contains("second copy on Drive"), "a disk away overnight is fine")
     let long = BackupHealth.summarize(newest: hours(3), mirror: ("Drive", hours(72), false), now: now)
@@ -203,8 +201,9 @@ do {
     	}
     }
     """
-    expect(LaunchdJob.parse(running) == LaunchdJob(running: true, pid: 4242, lastExit: 0),
-           "a running job: state, pid and last exit")
+    expect(LaunchdJob.parse(running) == LaunchdJob(running: true, pid: 4242, lastExit: 0,
+                                                   program: "/Applications/Lumiere.app/Contents/Resources/lumiered"),
+           "a running job: state, pid, last exit and the server it runs")
     let crashed = "x = {\n\tstate = not running\n\tlast exit code = 2\n}\n"
     expect(LaunchdJob.parse(crashed) == LaunchdJob(running: false, lastExit: 2), "a job that exited 2")
     let never = "x = {\n\tstate = not running\n\tlast exit code = (never exited)\n}\n"
@@ -264,7 +263,12 @@ do {
     expect(!script.contains("launchctl kickstart"), "regression: no kickstart of a job left on the old signature")
 }
 testServerLaunchAgent()
+testMenuShelf()
+testServerNow()
+testClientRelaunch()
+testOneMenu()
 testMenuBarPresence()
+testMediaDisk()
 
 print("Files shared with the server")
 do {

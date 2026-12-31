@@ -26,7 +26,8 @@ extension MusicPlayerModel {
         }
 
         queue.remove(at: index)
-        if index < currentIndex { currentIndex -= 1 }
+        // Both count from the start of the queue: with only one moved, a song was left out.
+        if index < currentIndex { currentIndex -= 1; loadedThrough -= 1 }
         // Anything already handed to the player has to be rebuilt, but only from the
         // *next* track — the current one keeps playing untouched.
         if index > currentIndex, index <= loadedThrough {

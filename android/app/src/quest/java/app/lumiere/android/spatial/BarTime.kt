@@ -68,7 +68,7 @@ internal fun ScrubRow(pos: Long, dur: Long, scrub: Float?, buffered: Float, tick
             style = BarTime.FIGURES.copy(fontWeight = if (scrub != null) FontWeight.Bold else FontWeight.Medium,
                 color = if (scrub != null) Palette.textPrimary else Palette.textSecondary))
         SlideLine(if (dur > 0) pos.toFloat() / dur else 0f, Modifier.weight(1f).height(28.dp), live = live, onMiss = onMiss,
-            buffered = buffered, ticks = ticks, onMove = onMove, onCancel = { onCancel() }, onDone = onDone)
+            buffered = buffered, ticks = ticks, onMove = onMove, onCancel = { onCancel() }, onDone = onDone, fill = Palette.accent)
         Text(BarTime.left(FilmBar.timeAt(scrub, pos, dur), dur), Modifier.width(88.dp), textAlign = TextAlign.End, maxLines = 1,
             style = BarTime.FIGURES.copy(fontWeight = FontWeight.Medium, color = Palette.textSecondary))
     }

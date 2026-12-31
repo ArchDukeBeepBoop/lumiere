@@ -15,9 +15,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Lock
-import androidx.compose.material.icons.filled.LockOpen
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -50,6 +47,7 @@ import app.lumiere.android.music.Music
 import app.lumiere.android.toggleRoom
 import app.lumiere.android.ui.Ambient
 import app.lumiere.android.ui.LocalPillFocused
+import app.lumiere.android.ui.Marks
 import app.lumiere.android.ui.Palette
 import app.lumiere.android.ui.Symbols
 import app.lumiere.android.ui.TimeNow
@@ -95,7 +93,7 @@ internal fun TvMenu(state: AppState, tabs: List<Tab>) {
                 Item(label, Symbols.download) { state.server?.takeIf { !Updater.busy }?.let { server -> state.act { Updater.install(context, server) } } }
             }
             if (state.privateLibraries.isNotEmpty() && context is Activity)
-                Item(if (state.roomOpen) "Leave Private" else "Private", if (state.roomOpen) Icons.Default.LockOpen else Icons.Default.Lock, lit = state.roomOpen) {
+                Item(if (state.roomOpen) "Leave Private" else "Private", Marks.key, lit = state.roomOpen) {
                     state.tab(Screen.Home)
                     state.toggleRoom(context)
                 }

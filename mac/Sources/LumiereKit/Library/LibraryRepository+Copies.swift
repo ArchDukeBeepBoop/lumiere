@@ -31,6 +31,10 @@ public extension LibraryRepository {
         -> (entry: LibraryEntry, collection: String, collectionId: String?)? {
         guard entry.item.itemType == .movie || entry.item.itemType == .series,
               let next = await client.nextInCollection(after: entry.id) else { return nil }
+        // The server answers for the whole library: a collection of the other room's is
+        // not named, nor is a title from it.
+        if let id = next.collectionId, let collection = try? await self.entry(id: id),
+           await visible([collection]).isEmpty { return nil }
         if let collectionId = next.collectionId,
            let members = try? await collectionItems(collectionId: collectionId) {
             let ranks = (try? await collectionRanks(collectionId: collectionId)) ?? [:]
@@ -44,7 +48,8 @@ public extension LibraryRepository {
                 return (found, next.collection, collectionId)
             }
         }
-        guard let found = try? await self.entry(id: next.id), !unwatched || !found.isPlayed else { return nil }
+        guard let found = try? await self.entry(id: next.id), !unwatched || !found.isPlayed,
+              !(await visible([found])).isEmpty else { return nil }
         return (found, next.collection, next.collectionId)
     }
 }

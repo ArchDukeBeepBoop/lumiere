@@ -73,7 +73,7 @@ struct SetupPreferencesPage: View {
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.Space.md) {
             SetupHeading(title: "Make it yours",
-                         detail: "A few choices to start with. Each one, and many more, can be changed any time in Settings. Settings › Your Setup lists everything you’ve changed.")
+                         detail: "A few choices to start with. Each one, and many more, can be changed any time in Settings. Settings › At a Glance lists everything you’ve changed.")
             row("Let the desktop show through the window", "Frosted glass behind the app, as macOS does.", $isGlass)
             row("Spotlight on Home", "A featured title across the top of Home.", $backdrop)
             row("One Up Next row", "Next episodes, series to continue and seasons to finish, together.", $upNext)
@@ -105,7 +105,7 @@ struct SetupReadyPage: View {
             if let scan, scan.Running {
                 HStack(spacing: Theme.Space.sm) {
                     ProgressView().controlSize(.small)
-                    Text("Scanning \(scan.Library ?? "your libraries") — \(scan.Files.formatted()) files, \(scan.Added.formatted()) new")
+                    Text("Scanning \(scan.Library.map(app.shownLibraryName) ?? "your libraries") — \(scan.Files.formatted()) files, \(scan.Added.formatted()) new")
                         .font(Theme.Font.caption)
                 }
             } else if let scan {

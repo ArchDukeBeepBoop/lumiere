@@ -2,7 +2,11 @@ package app.lumiere.android.spatial
 
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import app.lumiere.android.FakeStore
+import app.lumiere.android.PrefNames
+import app.lumiere.android.Prefs
 import app.lumiere.android.Sources
+import app.lumiere.android.ui.Look
 import app.lumiere.android.ui.Night
 import app.lumiere.android.ui.Palette
 import app.lumiere.android.ui.RoomTheme
@@ -41,11 +45,21 @@ class GlassTest {
         }
     }
 
+    @Test fun `every accent and background there is to choose marks the glass clearly`() {
+        try {
+            for (accent in PrefNames.ACCENTS.indices) for (ground in PrefNames.BACKGROUNDS.indices) {
+                Look.by(Prefs(FakeStore("accent" to accent, "background" to ground)))
+                overWhite().forEach { val mark = contrast(Palette.accent, it); assertTrue("accent $accent on background $ground is $mark:1", mark >= 3.0) }
+            }
+        } finally { Look.by(Prefs(FakeStore())) }
+    }
+
     // Why the next two hold: on the same glass the muted grey and the evening's accent are under 4.5:1 as words.
     @Test fun theMutedGreyAndTheEveningAccentAreTooFaintForWordsOnGlass() {
         val foot = over(Glass.foot(Palette.canvas), Color.White)
         assertTrue(contrast(Palette.textMuted, foot) < 4.5)
-        try { Night.on = true; assertTrue(contrast(Palette.accent, foot) < 4.5) } finally { Night.on = false }
+        // The private room's; the others are chosen, so no words may count on any of them.
+        try { RoomTheme.isOn = true; Night.on = true; assertTrue(contrast(Palette.accent, over(Glass.foot(Palette.canvas), Color.White)) < 4.5) } finally { RoomTheme.isOn = false; Night.on = false }
     }
 
     // Headings were in the muted grey, and Loading and the held time in the accent.

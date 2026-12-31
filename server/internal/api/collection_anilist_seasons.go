@@ -5,7 +5,6 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
-	"io"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -14,6 +13,7 @@ import (
 	"time"
 
 	"lumiere-server/internal/anilist"
+	"lumiere-server/internal/metadata"
 	"lumiere-server/internal/safefs"
 )
 
@@ -99,27 +99,47 @@ func (h CollectionSuggestHandler) seasonCovers(ctx context.Context, c *anilist.C
 	return made
 }
 
-// downloadCover saves one AniList cover, from AniList's image host only.
+// downloadCover saves one AniList cover.
 func downloadCover(ctx context.Context, url, dir, out string) error {
-	if !strings.HasPrefix(url, "https://s4.anilist.co/") {
-		return fmt.Errorf("not an AniList image")
-	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
-	if err != nil {
-		return err
-	}
-	resp, err := (&http.Client{Timeout: 30 * time.Second}).Do(req)
-	if err != nil {
-		return fmt.Errorf("request failed")
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		return fmt.Errorf("%s", resp.Status)
-	}
-	data, err := io.ReadAll(io.LimitReader(resp.Body, 10<<20))
+	data, err := aniListPicture(ctx, url)
 	if err != nil {
 		return err
 	}
 	os.MkdirAll(dir, 0o755)
 	return safefs.WriteFile(dir, out, data, 0o644)
+}
+
+// aniListHost is the only host AniList's pictures come from.
+var aniListHost = "https://s4.anilist.co/"
+
+// aniListPicture fetches one picture of AniList's; errNoPicture is one it has not got.
+func aniListPicture(ctx context.Context, url string) ([]byte, error) {
+	if !strings.HasPrefix(url, aniListHost) {
+		return nil, fmt.Errorf("not an AniList image: %w", errNoPicture)
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+	if err != nil {
+		return nil, err
+	}
+	client := &http.Client{Timeout: 30 * time.Second,
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	resp, err := client.Do(req)
+	if err != nil {
+		return nil, fmt.Errorf("request failed")
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusNotFound {
+		return nil, errNoPicture
+	}
+	if resp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("%s", resp.Status)
+	}
+	data, err := readWhole(resp.Body, mostPicture)
+	if err != nil {
+		return nil, err
+	}
+	if _, err := metadata.PictureOf(data); err != nil {
+		return nil, err
+	}
+	return data, nil
 }

@@ -105,7 +105,7 @@ func registerSessionGuardTests(_ t: TestRunner) {
         t.test("regression: signing out ends the sign-in on the server, and a refused one is said") {
             t.expect(source("Sources/Lumiere/AppModel+Session.swift").contains("client.endOwnSignIn()"),
                      "the token stayed good for 90 days after signing out")
-            t.expect(!source("Sources/Lumiere/Settings/SettingsView+YourSetup.swift").contains("try? await app.client?.signOutDevice"))
+            t.expect(!source("Sources/Lumiere/Settings/AccountCard.swift").contains("try? await app.client?.signOutDevice"))
         }
         t.test("regression: See All pages keep what is on screen when a read fails or times out") {
             for page in ["NextUpBrowseView", "ResumeBrowseView"] {
@@ -116,7 +116,7 @@ func registerSessionGuardTests(_ t: TestRunner) {
             let nextUp = source("Sources/Lumiere/Home/NextUpBrowseView.swift")
             t.expect(!nextUp.contains("} ?? []).filter"), "a timeout emptied Next Up")
             for file in ["Home/HomeModel.swift", "Home/HomeModel+Refresh.swift", "Settings/RemovedItemsCard.swift",
-                         "Settings/SettingsView+YourSetup.swift", "Settings/LocalFoldersCard.swift",
+                         "Settings/AccountCard.swift", "Settings/LocalFoldersCard.swift",
                          "Shell/DockMenu.swift", "Home/PinnedCollectionRows.swift"] {
                 let text = source("Sources/Lumiere/" + file)
                 t.expect(!text.isEmpty, file)
@@ -133,6 +133,7 @@ func registerSessionGuardTests(_ t: TestRunner) {
                 ("Detail/DetailModel+Episodes.swift", "seasons = (try? await repository.seasons(seriesId: itemId)) ?? []"),
                 ("Detail/DetailModel+Episodes.swift", "episodes = (try? await repository.episodes(seriesId: itemId, seasonId: seasonId)) ?? []"),
                 ("Detail/DetailModel+Collections.swift", "collectionItems = (try? await repository.collectionItems(collectionId: itemId)) ?? []"),
+                ("Detail/DetailModel+Collections.swift", "franchise = nil"),
                 ("Detail/DetailModel.swift", "similar = (try? await repository.similarEntries(to: itemId)) ?? []"),
                 ("Detail/DetailModel.swift", "extras = (try? await repository.extras(itemId: itemId)) ?? []"),
                 ("Library/FavouritesView.swift", "entries = (try? await repository.favouriteEntries(limit: pageSize)) ?? []"),
@@ -164,7 +165,7 @@ func registerSessionGuardTests(_ t: TestRunner) {
         t.test("regression: a re-sort keeps the old rows until the new page is in, read together") {
             let load = source("Sources/Lumiere/Library/LibraryGridView+Loading.swift")
             t.expect(!load.contains("entries = []"), "emptying the grid first was the blank flash")
-            t.expect(load.contains("async let first = fetchPage(offset: 0)"), "the page is read with the count")
+            t.expect(load.contains("async let first = fetchPage(offset: 0, limit:"), "the page is read with the count")
             t.expect(load.contains("guard !isLoading, entries.count < total"), "no old-order page during a reload")
             t.expect(source("Sources/Lumiere/Library/LibraryGridView.swift").contains("let layout = gridLayout"),
                      "the body reads the cached layout, never regroups")
@@ -186,6 +187,15 @@ func registerSessionGuardTests(_ t: TestRunner) {
                      "a failed fetch must leave the flag unset so the next launch retries")
             let failure = fill.components(separatedBy: "} catch {").last ?? ""
             t.expect(!failure.contains("set(true"), "no answer is not done")
+        }
+    }
+
+    // On 2026-12-29 a demo copy's window asked to sign in while it was filling, and a real password went in.
+    t.suite("Guards: the demo library") { t in
+        t.test("regression: a demo copy never asks for a password") {
+            let page = source("Sources/Lumiere/RootView.swift")
+            let demo = page.range(of: "} else if DemoFixtures.isEnabled {"), signIn = page.range(of: "SignInView(model:")
+            t.expect(demo != nil && signIn != nil && demo!.lowerBound < signIn!.lowerBound)
         }
     }
 

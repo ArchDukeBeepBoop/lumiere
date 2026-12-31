@@ -246,7 +246,6 @@ extension PlayerView {
                     model: model, tab: $openTab,
                     width: Theme.PlayerMetric.trackPanelWidth(in: playerSize),
                     maxHeight: Theme.PlayerMetric.panelMaxHeight(in: playerSize),
-                    pipeline: pipeline, serverURL: client.session.serverURL,
                     onMoreSettings: { openTab = nil; showsSettings = true }
                 )
                 .transition(.opacity)

@@ -11,23 +11,45 @@ extension FolderBrowserView {
 
     var listContent: some View {
         ScrollViewReader { proxy in
-            keepingPlace(ScrollView {
-                LazyVStack(spacing: 0) {
-                    // Folders first, as on the wall — the same order, so switching
-                    // layout does not also reshuffle what you were looking at.
-                    ForEach(visibleFolders + visibleFiles) { entry in
-                        listRow(entry).id(entry.id)
-                        Divider().padding(.leading, 44)
+            bringingIntoView(proxy, row: pointedOut, keepingPlace(ScrollView {
+                LazyVStack(alignment: .leading, spacing: 0) {
+                    heading.padding(.horizontal, Theme.Space.lg).padding(.top, Theme.Space.sm)
+                    listHeader
+                    Divider()
+                    ForEach(arranged) { entry in
+                        listRow(entry).overlay { pointer(to: entry, inRow: true) }
+                        Divider().padding(.leading, Self.stillWidth + Theme.Space.lg * 2)
                     }
                 }
                 .padding(.vertical, Theme.Space.sm)
-            })
-            .overlay(alignment: .trailing) {
-                if visibleEntries.count > 12 {
-                    AlphabetRail(destinations: railDestinations, proxy: proxy)
-                }
-            }
+            }))
+            .overlay(alignment: .trailing) { rail(proxy) }
         }
+    }
+
+    static let stillWidth: CGFloat = 64
+    private static let lengthWidth: CGFloat = 90
+    private static let addedWidth: CGFloat = 100
+
+    /// The columns' names. A click puts the list in that order.
+    private var listHeader: some View {
+        HStack(spacing: Theme.Space.sm) {
+            order(.name, "Name").padding(.leading, Self.stillWidth + Theme.Space.sm)
+            Spacer(minLength: Theme.Space.md)
+            order(.longest, "Length").frame(width: Self.lengthWidth, alignment: .trailing)
+            order(.newest, "Added").frame(width: Self.addedWidth, alignment: .trailing)
+        }
+        .padding(.leading, Theme.Space.lg)
+        .padding(.trailing, Theme.Space.xxl)
+        .padding(.vertical, Theme.Space.sm)
+    }
+
+    private func order(_ by: FolderArrangement, _ title: String) -> some View {
+        Button(title) { arrange(by: by) }
+            .buttonStyle(.plain)
+            .font(Theme.Font.badge)
+            .foregroundStyle(arrangement == by ? Theme.Palette.accent : Theme.Palette.textMuted)
+            .help("Order by \(title.lowercased())")
     }
 
     @ViewBuilder
@@ -37,9 +59,9 @@ extension FolderBrowserView {
             if selection.isActive {
                 selection.toggle(entry.id)
             } else if isFolder {
-                path.append((id: entry.item.id, name: entry.item.name))
+                open(entry)
             } else {
-                playFromList(entry)
+                play(entry)
             }
         } label: {
             HStack(spacing: Theme.Space.sm) {
@@ -51,12 +73,9 @@ extension FolderBrowserView {
                                          ? Theme.Palette.accent : Theme.Palette.textMuted)
                 }
 
-                Image(systemName: isFolder ? "folder.fill" : "film")
-                    .font(Theme.Glyph.md())
-                    .foregroundStyle(isFolder ? Theme.Palette.accent : Theme.Palette.textMuted)
-                    .frame(width: 20)
+                listStill(entry)
 
-                Text(displayName(entry))
+                Text(shownName(entry))
                     .font(Theme.Font.body)
                     .foregroundStyle(Theme.Palette.textPrimary)
                     .lineLimit(1)
@@ -71,37 +90,66 @@ extension FolderBrowserView {
                         .font(Theme.Glyph.sm())
                         .foregroundStyle(Theme.Palette.accent)
                 }
-                Text(listDetail(entry))
-                    .font(Theme.Font.caption)
-                    .foregroundStyle(Theme.Palette.textMuted)
-                    .monospacedDigit()
+                IncompleteMark(item: entry.item, style: .inRow)
+                if let held = contents[entry.id] { listFact(held.videos == 1 ? "1 video" : "\(held.videos.formatted()) videos") }
+                listFact(FolderContents.length(contents[entry.id]?.seconds ?? entry.item.runtimeSeconds ?? 0) ?? "")
+                    .frame(width: Self.lengthWidth, alignment: .trailing)
+                listFact(FolderArrangement.added(entry, contents[entry.id])?.formatted(date: .abbreviated, time: .omitted) ?? "")
+                    .frame(width: Self.addedWidth, alignment: .trailing)
             }
-            .padding(.horizontal, Theme.Space.lg)
-            .padding(.vertical, 7)
+            .padding(.leading, Theme.Space.lg)
+            .padding(.trailing, Theme.Space.xxl)
+            .padding(.vertical, Theme.Space.xs)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .modifier(MetadataContextMenu(actions: actions(for: entry)))
     }
 
-    /// The trailing column: a runtime for a file, a child count for a folder.
-    private func listDetail(_ entry: LibraryEntry) -> String {
-        if entry.item.isFolder {
-            guard let count = entry.item.childCount, count > 0 else { return "" }
-            return "\(count) item\(count == 1 ? "" : "s")"
-        }
-        guard let seconds = entry.item.runtimeSeconds, seconds > 0 else { return "" }
-        let minutes = Int(seconds.rounded()) / 60
-        if minutes < 60 { return "\(minutes) min" }
-        return "\(minutes / 60) hr \(minutes % 60) min"
+    private func listFact(_ words: String) -> some View {
+        Text(words)
+            .font(Theme.Font.caption)
+            .foregroundStyle(Theme.Palette.textMuted)
+            .monospacedDigit()
+            .lineLimit(1)
     }
 
-    /// The same merged-file rule the wall plays by; see `FolderBrowserView+Cells`.
-    private func playFromList(_ entry: LibraryEntry) {
-        if let owner = entry.item.mergedOwnerId {
-            onPlay(owner, entry.item.id)
-        } else {
-            onPlay(entry.item.id, nil)
+    /// The video's own still; a folder's first, with the folder's mark on it.
+    private func listStill(_ entry: LibraryEntry) -> some View {
+        SmallStill(entry: entry, held: contents[entry.id], width: Self.stillWidth, serverURL: serverURL, pipeline: pipeline)
+    }
+}
+
+/// A video's still in a row, or a folder's first one with the folder's mark on it.
+struct SmallStill: View {
+    let entry: LibraryEntry
+    let held: FolderContents?
+    let width: CGFloat
+    let serverURL: URL
+    let pipeline: ImagePipeline
+    @State private var isHovering = false
+    @Environment(\.displayScale) private var scale
+
+    var body: some View {
+        let request = (entry.item.isFolder ? held?.prints.first : entry).flatMap { FolderPrint.request($0, serverURL, width, scale) }
+        ZStack {
+            if let request {
+                RemoteImage(request: request, pipeline: pipeline).coverHeldBack(libraryId: entry.item.libraryId, isHovering: isHovering)
+            } else {
+                Theme.Palette.surface
+            }
         }
+        .frame(width: width, height: width / Theme.Art.thumbAspect)
+        .overlay(alignment: request == nil ? .center : .bottomLeading) {
+            if entry.item.isFolder || request == nil {
+                Image(systemName: entry.item.isFolder ? "folder.fill" : "film")
+                    .font(Theme.Glyph.sm())
+                    .foregroundStyle(request == nil ? Theme.Palette.textMuted : Theme.Palette.onArtworkText)
+                    .padding(Theme.Space.xs)
+                    .background { if request != nil { RoundedRectangle(cornerRadius: Theme.Radius.badge).fill(Theme.Palette.onArtworkStrong) } }
+            }
+        }
+        .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.badge, style: .continuous))
+        .onHover { isHovering = $0 }
     }
 }

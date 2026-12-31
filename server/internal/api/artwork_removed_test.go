@@ -43,7 +43,7 @@ func TestARemovedBackdropStaysRemovedUntilOneIsChosen(t *testing.T) {
 	if count() != 0 {
 		t.Fatal("a removed backdrop is not put back by a pass")
 	}
-	if err := h.store(id, "Backdrop", []byte("mine"), ".jpg"); err != nil || count() != 1 {
+	if err := h.store(id, "Backdrop", picture(t, "mine")); err != nil || count() != 1 {
 		t.Fatalf("choosing one sets it again: %v %d", err, count())
 	}
 	// A pass writing over a chosen picture is ignored.
@@ -69,10 +69,46 @@ func TestAChosenPictureDeletesTheOneItReplaces(t *testing.T) {
 	s.DB.Exec(`INSERT INTO item (id, type, name, is_folder) VALUES (?, 'Movie', 'Film', 0)`, id)
 	s.SetImage(id, "Primary", old, "t0", 0)
 	h := ArtworkHandler{Store: s, ImageDir: images, Log: slog.New(slog.NewTextHandler(io.Discard, nil))}
-	if err := h.store(id, "Primary", []byte("new poster"), ".jpg"); err != nil {
+	if err := h.store(id, "Primary", picture(t, "new poster")); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := os.Stat(old); !os.IsNotExist(err) {
 		t.Fatal("the replaced poster's file is deleted")
+	}
+}
+
+// regression: removing an episode's picture blanked the season that borrows it.
+func TestRegressionAPictureSomethingElseShowsKeepsItsFile(t *testing.T) {
+	s, err := store.Open(filepath.Join(t.TempDir(), "data"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	images := t.TempDir()
+	h := ArtworkHandler{Store: s, ImageDir: images, Log: slog.New(slog.NewTextHandler(io.Discard, nil))}
+	mux := http.NewServeMux()
+	mux.HandleFunc("DELETE /Items/{id}/Images/{kind}", h.Delete)
+	remove := func(id string) {
+		mux.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest("DELETE", "/Items/"+id+"/Images/Primary", nil))
+	}
+	pic, beside := filepath.Join(images, "e.jpg"), images+" of another"
+	os.Mkdir(beside, 0o755)
+	theirs := filepath.Join(beside, "x.jpg")
+	os.WriteFile(pic, []byte("still"), 0o644)
+	os.WriteFile(theirs, []byte("not ours"), 0o644)
+	episode, season := "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee", "dddddddddddddddddddddddddddddddd"
+	other := "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+	s.SetImage(episode, "Primary", pic, "t", 0)
+	s.SetImage(season, "Primary", pic, "inh-t", 0)
+	s.SetImage(other, "Primary", theirs, "t", 0)
+	there := func(p string) bool { _, err := os.Stat(p); return err == nil }
+	if remove(episode); !there(pic) {
+		t.Error("the season still shows it")
+	}
+	if remove(season); there(pic) {
+		t.Error("nothing shows it now")
+	}
+	if remove(other); !there(theirs) {
+		t.Error("a folder whose name begins like ours is not ours")
 	}
 }

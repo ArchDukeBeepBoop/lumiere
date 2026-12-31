@@ -77,7 +77,7 @@ extension HomeModel {
         let eligible = tallies.filter { $0.count >= Self.minimumGenreCount }
         guard !eligible.isEmpty else {
             guard isCurrent(generation) else { return }
-            genreCards = []
+            show(\.genreCards, [])
             return
         }
 
@@ -135,7 +135,7 @@ extension HomeModel {
             )
         }
         guard isCurrent(generation) else { return }
-        genreCards = cards
+        show(\.genreCards, cards)
     }
 
     /// Well-known genres in their fixed order, then everything else biggest

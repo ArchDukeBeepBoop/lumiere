@@ -3,9 +3,18 @@ package app.lumiere.android.api
 import java.io.IOException
 import kotlinx.coroutines.CancellationException
 import org.json.JSONException
+import org.json.JSONObject
 
 /** The server answered, and refused: [code] is its HTTP status. Any other IOException is no answer at all. */
 class ServerError(message: String, val code: Int = 0) : IOException(message)
+
+/** What the Mac says about a request it did not carry out, as a sentence: its own reason, where it gave one. */
+internal fun refusal(code: Int, body: String): String = when (code) {
+    401 -> "Wrong user name or password, or signed out."
+    403 -> "The server refused this device. Is it on the same home network?"
+    else -> runCatching { JSONObject(body).optString("Message") }.getOrNull()?.ifEmpty { null }
+        ?.let { it.replaceFirstChar(Char::uppercase) + if (it.last() in ".!?") "" else "." } ?: "The server answered $code."
+}
 
 /** Why something failed, in words for the screen. */
 fun Throwable.inWords(): String = when (this) {

@@ -180,64 +180,44 @@ func genreClause(genres []string) (string, []any) {
 
 // idRead reads a list of ids. ok is false when the read failed, which is not
 // the same as finding none.
-func (s *Store) idRead(query string, args ...any) (ids []string, ok bool) {
-	rows, err := s.DB.Query(query, args...)
-	if err != nil {
-		return nil, false
-	}
-	defer rows.Close()
-	for rows.Next() {
-		var id string
-		if rows.Scan(&id) != nil {
-			return nil, false
-		}
-		ids = append(ids, id)
-	}
-	return ids, rows.Err() == nil
-}
-
-// ThemeCollectionFor is the collection made for a theme in one room, if any.
-func (s *Store) ThemeCollectionFor(slug string, private bool, rooms LibraryRooms) string {
-	rows, err := s.DB.Query(`SELECT i.id, COALESCE(i.library_id, '') FROM item i JOIN item_value v ON v.item_id = i.id
-		WHERE i.type = 'BoxSet' AND v.kind = 'theme' AND v.value = ?`, slug)
-	if err != nil {
-		return ""
-	}
-	defer rows.Close()
-	for rows.Next() {
-		var id, lib string
-		rows.Scan(&id, &lib)
-		if rooms.Private[lib] == private {
-			return id
-		}
-	}
-	return ""
+func (s *Store) idRead(query string, args ...any) ([]string, bool) {
+	ids, err := s.ids(query, args...)
+	return ids, err == nil
 }
 
 // SyncLinks makes a collection hold exactly these members.
-func (s *Store) SyncLinks(id string, members []string) (added, removed int) {
+func (s *Store) SyncLinks(id string, members []string) (added, removed int, err error) {
 	want := map[string]bool{}
 	for _, m := range members {
 		want[m] = true
 	}
+	held, err := s.linkedMembers(id)
+	if err != nil {
+		return 0, 0, err
+	}
 	var gone []string
-	for _, m := range s.linkedMembers(id) {
+	for _, m := range held {
 		if !want[m] {
 			gone = append(gone, m)
 		}
 	}
 	if len(gone) > 0 {
-		s.RemoveLinks(id, gone)
+		if err := s.RemoveLinks(id, gone); err != nil {
+			return 0, 0, err
+		}
 	}
-	added, _ = s.AddMissingLinks(id, members)
-	return added, len(gone)
+	added, err = s.AddMissingLinks(id, members)
+	return added, len(gone), err
 }
 
 // AddTags stores movie-database keywords as tags.
-func (s *Store) AddTags(id string, tags []string) {
+func (s *Store) AddTags(id string, tags []string) error {
 	for _, t := range tags {
-		s.DB.Exec(`INSERT OR IGNORE INTO item_value (item_id, kind, value) VALUES (?, 'tag', ?)`, id, t)
+		if _, err := s.DB.Exec(`INSERT OR IGNORE INTO item_value (item_id, kind, value) VALUES (?, 'tag', ?)`, id, t); err != nil {
+			return err
+		}
 	}
+	return nil
 }
 
 // UntaggedTitles are films and shows with a movie-database id but no tags,
@@ -245,7 +225,7 @@ func (s *Store) AddTags(id string, tags []string) {
 func (s *Store) UntaggedTitles(limit int) [][3]string {
 	rows, err := s.DB.Query(`SELECT i.id, i.type, p.value FROM item i
 		JOIN item_value p ON p.item_id = i.id AND p.kind = 'provider:Tmdb'
-		WHERE i.type IN ('Movie','Series')
+		WHERE i.type IN ('Movie','Series') AND `+LookupAllowed("i")+`
 		  AND NOT EXISTS (SELECT 1 FROM item_value t WHERE t.item_id = i.id AND t.kind IN ('tag', 'keywords:checked'))
 		LIMIT ?`, limit)
 	if err != nil {
@@ -263,14 +243,19 @@ func (s *Store) UntaggedTitles(limit int) [][3]string {
 
 // ArtSources are the poster and backdrop files of the first members that
 // have them, for a theme collection's artwork.
-func (s *Store) ArtSources(members []string, n int) (posters, backdrops []string) {
+func (s *Store) ArtSources(members []string, n int) (posters, backdrops []string, err error) {
 	for _, m := range members {
 		if len(posters) >= n && len(backdrops) >= n {
 			break
 		}
-		var p, b string
-		s.DB.QueryRow(`SELECT path FROM image WHERE item_id = ? AND kind = 'Primary' ORDER BY idx LIMIT 1`, m).Scan(&p)
-		s.DB.QueryRow(`SELECT path FROM image WHERE item_id = ? AND kind = 'Backdrop' ORDER BY idx LIMIT 1`, m).Scan(&b)
+		p, err := s.first(`SELECT path FROM image WHERE item_id = ? AND kind = 'Primary' ORDER BY idx LIMIT 1`, m)
+		if err != nil {
+			return nil, nil, err
+		}
+		b, err := s.first(`SELECT path FROM image WHERE item_id = ? AND kind = 'Backdrop' ORDER BY idx LIMIT 1`, m)
+		if err != nil {
+			return nil, nil, err
+		}
 		if p != "" && len(posters) < n {
 			posters = append(posters, p)
 		}
@@ -278,5 +263,5 @@ func (s *Store) ArtSources(members []string, n int) (posters, backdrops []string
 			backdrops = append(backdrops, b)
 		}
 	}
-	return posters, backdrops
+	return posters, backdrops, nil
 }

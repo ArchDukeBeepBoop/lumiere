@@ -51,37 +51,44 @@ extension HomeModel {
         let shelves = await shelvesRead
         guard isCurrent(generation) else { return }
         if let freshResume { takeResume(freshResume) }
-        finishSeason = freshFinish
-        forgotten = freshForgotten
-        libraryShelves = shelves
+        show(\.finishSeason, freshFinish)
+        show(\.forgotten, freshForgotten)
+        showShelves(shelves)
+        // The rows that may ask the server fill in when it answers. Pinned
+        // collections were waited for here, and one slow answer held the Top 10
+        // and the spotlight for twenty seconds (2026-12-27).
         Task { await loadContinueSeries(hidden: hidden, generation: generation); await loadBecauseYouWatched(generation: generation) }
+        Task { await PinnedCollectionRows.shared.load(repository: repository) }
+        Task { await ContinueFranchise.shared.load(repository: repository) }
 
-        // Only where something draws it: the Hero layout, and the spotlight's
-        // fallback on a library too thin to feature. Classic says the same with
-        // its Latest rows, so the whole-library read is skipped there.
-        if layout == .hero || heroEntries.isEmpty {
-            let freshLatest = await latestTiles(
-                libraryId: nil, hidden: hidden,
-                excludingLibraries: Self.recentlyAddedExclusions(libraries: libraries, privateIds: privateLibraryIds)
-            )
-            guard isCurrent(generation) else { return }
-            recentlyAdded = freshLatest
-        } else {
-            recentlyAdded = []
-        }
-
-        // Cards, spotlight, genres and the Top 10: independent of one another,
-        // so together. The cards still come after the shelves, whose entries they
-        // reuse for artwork.
+        // The rest is independent of one another, so together.
+        async let latestRead: Void = loadRecentlyAdded(
+            libraries: libraries, layout: layout, hidden: hidden, generation: generation)
         async let cards: Void = loadLibraryCards(libraries: libraries, generation: generation)
         async let spotlightRead: Void = loadSpotlight(libraries: libraries, hidden: hidden, generation: generation)
         async let genresRead: Void = loadGenres(generation: generation)
         async let topRead: Void = loadTop(generation: generation, libraries: libraries)
-        _ = await (cards, spotlightRead, genresRead, topRead)
+        async let roomRead: Void = RoomCollections.shared.load(repository: repository)
+        _ = await (latestRead, cards, spotlightRead, genresRead, topRead, roomRead)
         guard isCurrent(generation) else { return }
         // Only the layout that draws it: the compact poster wall.
         if layout == .compact {
             await loadWall(reset: true)
         }
+    }
+
+    /// Only where something draws it: the Hero layout, and the spotlight's
+    /// fallback on a library too thin to feature. Classic says the same with
+    /// its Latest rows, so the whole-library read is skipped there.
+    private func loadRecentlyAdded(
+        libraries: [LibraryRecord], layout: HomeLayout, hidden: Set<String>, generation: Int
+    ) async {
+        guard layout == .hero || heroEntries.isEmpty else { return show(\.recentlyAdded, []) }
+        let fresh = await latestTiles(
+            libraryId: nil, hidden: hidden,
+            excludingLibraries: Self.recentlyAddedExclusions(libraries: libraries, privateIds: privateLibraryIds)
+        )
+        guard isCurrent(generation), let fresh else { return }
+        show(\.recentlyAdded, fresh)
     }
 }

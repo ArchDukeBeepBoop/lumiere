@@ -82,10 +82,13 @@ internal fun doorInWords(hasLock: Boolean, hasPin: Boolean): String = when {
     else -> "This device has no lock and no PIN is set, so it opens without asking."
 }
 
-/** Into the private room, past the device's lock or the app's own PIN, or out of it. */
-fun AppState.toggleRoom(activity: Activity) = when {
-    roomOpen -> closeRoom()
-    !settings.roomRequiresUnlock -> openRoom()
-    settings.devicePin.isNotEmpty() && !Room.hasLock(activity) -> guarded { openRoom() }
-    else -> Room.unlock(activity) { ok -> if (ok) openRoom() }
+/** Into the private room, past the device's lock or the app's own PIN, or out of it. [then]: once in. */
+fun AppState.toggleRoom(activity: Activity, then: () -> Unit = {}) {
+    fun open() { openRoom(); then() }
+    when {
+        roomOpen -> closeRoom()
+        !settings.roomRequiresUnlock -> open()
+        settings.devicePin.isNotEmpty() && !Room.hasLock(activity) -> guarded { open() }
+        else -> Room.unlock(activity) { ok -> if (ok) open() }
+    }
 }

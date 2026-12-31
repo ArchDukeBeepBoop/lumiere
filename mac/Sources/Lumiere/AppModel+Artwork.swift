@@ -9,47 +9,50 @@ import LumierePlayer
 extension AppModel {
     // MARK: - Metadata
 
-    /// Asks the server to re-scrape an item, then re-syncs the row so the change
-    /// shows up here without waiting for the next full sync.
+    /// Asks the server to look an item up again, then reads the item back.
+    ///
+    /// The server answers when it is done, or says why it could not: a title without a match,
+    /// a movie database that is away. Both used to end in "updated".
     func refreshMetadata(itemId: String, replaceEverything: Bool) async {
         guard let client, let repository else { return }
-        // Refused here rather than attempted and failed. Every scrape happens on the
-        // *server* — that is the whole design, and why no API key lives in this app
-        // — so with the server away there is nothing to ask, and the three-second
-        // wait below would be ceremony around a request that never left the machine.
+        // The look-up is the server's to make, so without it there is nothing to ask.
         guard !isOffline else { return refuseOffline("Refreshing metadata") }
         // Marked before the request, cleared however it ends. See
         // `refreshingItemIds`.
         refreshingItemIds.insert(itemId)
         defer { refreshingItemIds.remove(itemId) }
+        var refusal: Error?
         do {
             try await client.refreshMetadata(
                 itemId: itemId,
                 replaceAllMetadata: replaceEverything,
                 replaceAllImages: replaceEverything
             )
-            // The server scrapes asynchronously, so there is nothing to read back
-            // immediately. A short wait then a targeted refresh is the difference
-            // between the new poster appearing and the user thinking it did nothing.
-            try? await Task.sleep(for: .seconds(3))
-            try await repository.refreshItem(itemId: itemId)
-            // The shelves are showing the old title and the old poster. See
-            // `AppModel.contentDidChange`.
-            await contentDidChange("after metadata refresh")
-            // Said out loud as well as shown on the tile: the shelf you were
-            // looking at may have scrolled, or the change may be one — a
-            // corrected synopsis — that a poster cannot show.
-            let name = try? await repository.entry(id: itemId)?.item.name
-            report("\((name ?? "Metadata")) updated")
-            Diagnostics.log("[metadata] refreshed \(itemId)")
         } catch {
             Diagnostics.log("[metadata] refresh failed for \(itemId): \(error)")
-            // A scrape is one of the longest requests this app makes, so it is often
-            // the first thing to notice a server that went away mid-session. Offered
-            // to the connection state rather than swallowed; it only counts if it
-            // was a transport failure.
-            noteRequestFailure(error)
+            // A look-up is one of the longest requests this app makes, so it is often the
+            // first to notice a server that went away.
+            if noteRequestFailure(error) { return }
+            refusal = error
         }
+        // Read back after a refusal too: part of it can have changed.
+        await reread(itemId, after: "after metadata refresh")
+        if let refusal { return report(ConnectionState.message(for: refusal)) }
+        // Said out loud as well as shown on the tile: the shelf you were
+        // looking at may have scrolled, or the change may be one — a
+        // corrected synopsis — that a poster cannot show.
+        let name = try? await repository.entry(id: itemId)?.item.name
+        report("\((name ?? "Metadata")) updated")
+        Diagnostics.log("[metadata] refreshed \(itemId)")
+    }
+
+    /// Reads back an item the server has just changed: after Identify, or a picture picked by
+    /// hand. Not a refresh, which asks the movie database again and may refuse a title whose
+    /// change went through.
+    func reread(_ itemId: String, after what: String) async {
+        // The change feed brings it as well, so a failure here costs a moment, not the change.
+        try? await repository?.refreshItem(itemId: itemId)
+        await contentDidChange(what)
     }
 
     /// Stars or unstars anything, from any grid or shelf.

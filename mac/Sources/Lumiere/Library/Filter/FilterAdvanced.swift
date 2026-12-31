@@ -19,7 +19,7 @@ struct FilterAdvanced: View {
 
     private var count: Int {
         Self.fields.reduce(0) { $0 + filter[$1].count }
-            + [filter.minimumRating != nil, filter.watch != nil, filter.length != nil, filter.favouritesOnly]
+            + [filter.minimumRating != nil, filter.watch != nil, filter.length != nil, filter.favouritesOnly, filter.incompleteOnly]
                 .filter { $0 }.count
     }
 
@@ -43,6 +43,8 @@ struct FilterAdvanced: View {
                 }
             }
             Toggle("Favourites only", isOn: $filter.favouritesOnly)
+            Toggle("Not all there", isOn: $filter.incompleteOnly)
+                .help("Videos with part of the file missing, and shows that hold one.")
         }
         .formStyle(.grouped)
         .frame(width: 360)

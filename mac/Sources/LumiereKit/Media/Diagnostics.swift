@@ -41,13 +41,29 @@ public enum Diagnostics {
         hidden.withLock { $0 = kept }
     }
 
-    /// `message` with every hidden name replaced, longest first so a name that
-    /// contains another is hidden whole.
+    /// `message` as the log may keep it: no private library's name, longest first so a
+    /// name that contains another is hidden whole; no file's name or place; and of an
+    /// address, only its server. Errors carry all three without being asked: a search
+    /// that fails has the words searched for in its address.
     public static func redacted(_ message: String, hiding names: Set<String>) -> String {
-        names.sorted { $0.count > $1.count }.reduce(message) {
+        let named = names.sorted { $0.count > $1.count }.reduce(message) {
             $0.replacingOccurrences(of: $1, with: hiddenName)
         }
+        guard named.contains("/") || named.contains("“") else { return named }
+        return places.reduce(named) {
+            $0.replacingOccurrences(of: $1.found, with: $1.kept, options: .regularExpression)
+        }
     }
+
+    private static let places: [(found: String, kept: String)] = [
+        (#"\b(https?|rtsp|rtmp|mms)://(?:[^/\s@"]*@)?([^/\s?#",)}\]]+)[^\s",)}\]]*"#, "$1://$2/…"),
+        (#"file://[^\s",)}\]]*"#, "(a file)"),
+        ("“[^”]*”", "(a name)"),
+        // In quotes a path ends with them. Without, nothing says where a name with
+        // spaces in it stops, so the rest of the line goes too.
+        (#"(["'])(?:~|/(?:Volumes|Users|private|var|tmp))/.*?\1"#, "(a file)"),
+        (#"(?:~|(?<![\w/])/(?:Volumes|Users|private|var|tmp))/.*"#, "(a file)"),
+    ]
 
     private static let hidden = OSAllocatedUnfairLock(initialState: Set<String>())
 
@@ -68,7 +84,8 @@ private final class LogFile: @unchecked Sendable {
 
     init() {
         // The test suite writes notes too; they belong nowhere near the real log.
-        let isTest = ProcessInfo.processInfo.processName.hasSuffix("Tests")
+        // `contains`: its parts run side by side as LumiereTests1, 2, 3 and 4.
+        let isTest = ProcessInfo.processInfo.processName.contains("Tests")
         let home = FileManager.default.homeDirectoryForCurrentUser
         let dir = isTest
             ? FileManager.default.temporaryDirectory.appendingPathComponent("lumiere-test-logs")

@@ -40,7 +40,8 @@ func Inside(root, path string) bool {
 }
 
 // WriteFile writes data to path only if path is inside root, and never
-// through a symlink at the final name.
+// through a symlink at the final name. The file is whole or not there: it is
+// written beside its place and renamed into it.
 func WriteFile(root, path string, data []byte, perm os.FileMode) error {
 	if !Inside(root, path) {
 		return ErrOutside
@@ -48,7 +49,22 @@ func WriteFile(root, path string, data []byte, perm os.FileMode) error {
 	if info, err := os.Lstat(path); err == nil && info.Mode()&os.ModeSymlink != 0 {
 		return ErrOutside
 	}
-	return os.WriteFile(path, data, perm)
+	part, err := os.CreateTemp(filepath.Dir(path), "."+filepath.Base(path)+".*.part")
+	if err != nil {
+		return err
+	}
+	part.Chmod(perm) // some drives keep no permissions; the file is wanted all the same
+	_, err = part.Write(data)
+	if closed := part.Close(); err == nil {
+		err = closed
+	}
+	if err == nil {
+		err = os.Rename(part.Name(), path)
+	}
+	if err != nil {
+		os.Remove(part.Name())
+	}
+	return err
 }
 
 // Token keeps only letters, digits, '-' and '_', at most max of them: what a

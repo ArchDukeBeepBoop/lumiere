@@ -2,6 +2,7 @@ package metadata
 
 import (
 	"context"
+	"database/sql"
 	"fmt"
 	"sort"
 	"strconv"
@@ -101,11 +102,8 @@ func (e *Enricher) seasonFacts(ctx context.Context, batch SeasonBatch) (map[int]
 }
 
 // EpisodeGroup is the group chosen for a series, or "".
-func (e *Enricher) EpisodeGroup(seriesID string) string {
-	var group string
-	e.Store.DB.QueryRow(`SELECT value FROM item_value WHERE item_id = ? AND kind = ?`,
-		seriesID, episodeGroupKind).Scan(&group)
-	return group
+func (e *Enricher) EpisodeGroup(seriesID string) (string, error) {
+	return e.Store.ItemValue(seriesID, episodeGroupKind)
 }
 
 // SetEpisodeGroup chooses an order for a series ("" for TMDB's own) and
@@ -127,7 +125,27 @@ func (e *Enricher) SetEpisodeGroup(seriesID, groupID string) error {
 			return err
 		}
 	}
-	const unlocked = `type = 'Episode' AND series_id = ? AND extra_type IS NULL
+	if err := release(tx, `series_id = ?`, seriesID); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+// ReleaseSeason is that for one season, when its new match could not be read yet.
+func (e *Enricher) ReleaseSeason(seasonID string) error {
+	tx, err := e.Store.DB.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if err := release(tx, `season_id = ?`, seasonID); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+func release(tx *sql.Tx, of, id string) error {
+	unlocked := `type = 'Episode' AND ` + of + ` AND extra_type IS NULL
 		AND NOT EXISTS (SELECT 1 FROM item_value l WHERE l.item_id = item.id
 		                AND l.kind IN ('lock:name', 'lock:overview', 'lock:*'))`
 	for _, q := range []string{
@@ -138,11 +156,11 @@ func (e *Enricher) SetEpisodeGroup(seriesID, groupID string) error {
 		   ON CONFLICT DO NOTHING`,
 		`UPDATE item SET overview = NULL WHERE ` + unlocked,
 	} {
-		if _, err := tx.Exec(q, seriesID); err != nil {
+		if _, err := tx.Exec(q, id); err != nil {
 			return err
 		}
 	}
-	return tx.Commit()
+	return nil
 }
 
 // airedKind is the item_value on a season holding how many of its episodes

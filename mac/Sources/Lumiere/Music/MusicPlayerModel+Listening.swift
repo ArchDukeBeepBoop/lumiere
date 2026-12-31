@@ -60,6 +60,7 @@ extension MusicPlayerModel {
     func tick(at seconds: Double) {
         // Only time heard: a jump along the scrubber is not listening.
         if let lastTick, seconds > lastTick, seconds - lastTick < 1 { heard += seconds - lastTick }
+        player?.waitForData(movedFrom: lastTick, to: seconds)
         lastTick = seconds
         if !hasCounted, MusicPlayRule.counts(heard: heard, duration: duration), let current {
             hasCounted = true
@@ -69,6 +70,33 @@ extension MusicPlayerModel {
             let left = date.timeIntervalSinceNow
             if left <= 0 { fallAsleep() } else if left < 10 { fade = Float(left / 10) }
         }
+    }
+
+    /// Looks now and then whether the music moves. See `StuckSong`.
+    func watchForSilence() {
+        silenceWatch?.cancel()
+        guard isPlaying else { return }
+        silenceWatch = Task { [weak self] in
+            var song = StuckSong()
+            while true {
+                try? await Task.sleep(for: .seconds(StuckSong.interval))
+                guard !Task.isCancelled, let self else { return }
+                switch song.look(at: self.position) {
+                case .say: self.onTrouble?("The song is waiting for the server. It goes on by itself.")
+                case .pause: return self.stopWaiting()
+                case nil: break
+                }
+            }
+        }
+    }
+
+    /// The player is let go of too, so Play asks the server again, from where it stopped.
+    private func stopWaiting() {
+        let place = position
+        pause()
+        teardown()
+        seek(to: place)
+        onTrouble?("The server has not answered for two minutes, so the music is paused.")
     }
 
     func fallAsleep() {

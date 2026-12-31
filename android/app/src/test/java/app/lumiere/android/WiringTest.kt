@@ -36,7 +36,7 @@ class WiringTest {
     @Test fun `regression - Home, search and the widget ask until there is enough for this room`() {
         holds("ui/HomeFeed.kt", "state.enough(24) { server.resume(", "state.enough(24) { server.nextUp(", "state.enough(20) { server.watchedLately(")
         holds("ui/Finder.kt", "state.enough(40) { server.search(")
-        holds("widget/ResumeWidget.kt", "enoughOf(3, { it.forOutside(private) })")
+        holds("widget/ResumeWidget.kt", "enoughOf(WidgetShape.MOST, { it.forOutside(private) })")
     }
 
     /** regression: people of the private libraries came up in a search outside the room. */
@@ -48,7 +48,7 @@ class WiringTest {
     @Test fun `the widget says which title, which episode and how much is left`() {
         val minute = 60L * 10_000_000
         val title = Item(id = "e", name = "The Harbour", type = "Episode", seriesName = "Three Winters", parentIndexNumber = 1, indexNumber = 4, runtimeTicks = 45 * minute, positionTicks = 10 * minute)
-        assertEquals("Three Winters · S1 · E4 · 35 min left", ResumeWidget.label(title))
+        assertEquals("Three Winters" to "S1 · E4 · 35 min left", title.heading to ResumeWidget.line(title))
     }
 
     // MARK: pages
@@ -74,7 +74,7 @@ class WiringTest {
     @Test fun `regression - an album of the phone's own is left for where it was opened`() {
         val page = Sources.main("local/LocalLibrary.kt")
         assertTrue(page.indexOf("val grid = rememberLazyGridState()") in 0..<page.indexOf("opened?.let {"))
-        assertTrue("Modifier.fillMaxSize().background(Palette.canvas), grid," in page)
+        assertTrue("Modifier.fillMaxSize().pageGround(), grid," in page)
     }
 
     /** regression: reopened after the system had closed it, the app went back to the first title it was ever opened for. */
@@ -88,7 +88,7 @@ class WiringTest {
     /** regression: Favourites, Collections or Downloaded chosen from the library's shelf left the remote on the shelf, which covered the page. */
     @Test fun `regression - what is chosen from the shelf takes the remote`() {
         holds("tv/TvLibrary.kt", "onChoose(s.key); chose = true }", "delay(100); if (chose && open) putAway()")
-        holds("downloads/DownloadsScreen.kt", "StartOn(first, arrivals != null)")
+        holds("downloads/DownloadsScreen.kt", "StartOn(first)")
     }
 
     /** regression: Down at the foot of the library's shelf went on into the page behind it, and past an album's last song to Shuffle. */
@@ -110,16 +110,16 @@ class WiringTest {
     @Test fun `regression - a saved copy gets its subtitle files, and they go with it`() {
         holds("player/Film.kt", "state.downloads.beside.fetch(server, found)", "Playback.load(player, server, found, start, saved, state.downloads.beside)")
         holds("player/MacSubtitles.kt", "state.downloads.beside.forget(it)")
-        holds("downloads/Downloads.kt", "downloads.beside.fetch(server, item)", "f.name.startsWith(\"\${download.id}.\")")
+        holds("downloads/Downloads.kt", "f.name.startsWith(\"\${download.id}.\")"); holds("downloads/Saving.kt", "downloads.beside.fetchAll(server, item)")
     }
 
     /** regression: the episodes kept ready were never let go. Only those nobody asked for may go by themselves. */
     @Test fun `regression - only episodes kept by themselves go by themselves`() =
-        holds("player/NextEpisode.kt", "downloads.all.filter { it.kept && it.id != item.id", "download(e.id, kept = true)")
+        holds("player/NextEpisode.kt", "downloads.all.filter { it.kept && it.id != item.id", "saver.save(e.id, kept = true)")
 
     /** regression: the sample of the subtitles had sizes of its own, a quarter smaller than they are over a film on a TV. */
     @Test fun `regression - the sample is as large as the subtitles will be`() {
-        holds("player/SubtitleStyle.kt", "setFractionalTextSize(tall(prefs.subtitleSize))", "(screen * tall(size) * scale).toSp()")
+        holds("player/SubtitleStyle.kt", "setFractionalTextSize(tall(prefs.subtitleSize, prefs.subtitleStyle))", "(screen * tall(size, look) * scale).toSp()")
         holds("player/Controls.kt", "PrefNames.SIZES.at(prefs.subtitleSize), PrefNames.LOOKS.at(prefs.subtitleStyle)")
     }
 
@@ -190,13 +190,14 @@ class WiringTest {
 
     /** regression: one light swipe deleted a film that had taken an hour to come, for good. */
     @Test fun `regression - a download removed by mistake can be had back`() {
-        for (page in listOf("downloads/PhoneDownloads.kt", "downloads/DownloadsScreen.kt")) holds(page, "state.letGo(download)", "state.shownDownloads()")
-        holds("downloads/Downloads.kt", "Notice.show(\"Download removed\") { downloads.putBack(download.id) }", "find(item.id) != null || putBack(item.id)")
+        assertEquals("only what failed or was watched goes for good", listOf("Downloads.kt", "NextEpisode.kt", "ShowKeeper.kt"), Sources.kotlin("main").filter { "downloads.remove(" in it.readText() }.map { it.name }.sorted())
+        holds("downloads/Downloads.kt", "{ gone.forEach { downloads.putBack(it.id) } }", "find(item.id) != null || putBack(item.id)", "val shown = state.shownDownloads()")
     }
 
     @Test fun `the main places have the same names everywhere`() {
         val tabs = Sources.main("Tabs.kt").substringAfter("fun tabs(").substringBefore("\n}\n")
         assertEquals(listOf("Home", "Library", "Search", "Music", "Settings"), Regex("""\b[Tt]ab\("(\w+)"""").findAll(tabs).map { it.groupValues[1] }.toList())
+        holds("Tabs.kt", "else listOfNotNull(home, library, music, search, settings)")
         for (bar in listOf("PhoneTabBar(tabs", "QuestTabBar(state, tabs", "TvMenu(state, tabs")) holds("Shell.kt", bar)
     }
 
@@ -224,7 +225,7 @@ class WiringTest {
     @Test fun `regression - taking a mark back touches only what it had changed`() {
         holds("Acts.kt", "items.flatMap { partsOf(it) }.filter { it.played != watched }", "undo = changed?.let { were -> { act { were.forEach { ledger.putBack(server, it) }")
         val marking = Sources.kotlin("main").filter { Regex("""\.setPlayed\(""") in it.readText() }.map { it.name }.toSet()
-        assertEquals("nothing marks but through it", setOf("Acts.kt", "WatchLedger.kt", "Reporter.kt", "Music.kt"), marking)
+        assertEquals("nothing marks but through it", setOf("Acts.kt", "WatchLedger.kt", "Reporter.kt", "Listening.kt"), marking)
     }
 
     /** regression: marked, starred or taken off a list from its own menu, a card in a library stayed as it was until the page was opened again. */
@@ -273,7 +274,7 @@ class WiringTest {
 
     /** regression: "Downloaded" opened a page called "Downloads", and the same disk was "10 GB" in Settings and "10.4 GB" there. */
     @Test fun `regression - a page has the name of the row that opens it, and sizes are said one way`() {
-        holds("ui/PhoneLibrary.kt", "IosRow(\"Downloaded\"")
+        holds("ui/PhoneLibrary.kt", "KeptList(\"Downloaded\"")
         holds("downloads/PhoneDownloads.kt", "IosLargeTitle(\"Downloaded\")", "IosCollapsedTitle(list, \"Downloaded\")")
         holds("downloads/DownloadsScreen.kt", "Text(\"Downloaded\", ")
         val said = Sources.kotlin("main").filter { "GB\".format" in it.readText() || "GB free" in it.readText() }.map { it.name }

@@ -31,7 +31,8 @@ func (s *Store) HomeStrayCollections() (int, error) {
 	}
 	res, err := s.DB.Exec(`
 		UPDATE item SET parent_id = ?, library_id = NULLIF(?, '')
-		WHERE type = 'BoxSet' AND COALESCE(parent_id, '') = ''`, parent, library)
+		WHERE type = 'BoxSet' AND COALESCE(parent_id, '') = ''
+		  AND NOT EXISTS (SELECT 1 FROM item_value v WHERE v.item_id = item.id AND v.kind = 'room:private')`, parent, library)
 	if err != nil {
 		return 0, err
 	}
@@ -45,7 +46,9 @@ func (s *Store) AddMissingLinks(parentID string, childIDs []string) (int, error)
 	var fresh []string
 	for _, child := range childIDs {
 		var n int
-		s.DB.QueryRow(`SELECT count(*) FROM link WHERE parent_id = ? AND child_id = ?`, parentID, child).Scan(&n)
+		if err := s.DB.QueryRow(`SELECT count(*) FROM link WHERE parent_id = ? AND child_id = ?`, parentID, child).Scan(&n); err != nil {
+			return 0, err
+		}
 		if n == 0 {
 			fresh = append(fresh, child)
 		}
@@ -56,95 +59,93 @@ func (s *Store) AddMissingLinks(parentID string, childIDs []string) (int, error)
 	return len(fresh), s.AddLinks(parentID, fresh)
 }
 
-// SetItemValue replaces one kind of value on an item. Empty clears it.
-func (s *Store) SetItemValue(itemID, kind, value string) {
-	s.DB.Exec(`DELETE FROM item_value WHERE item_id = ? AND kind = ?`, itemID, kind)
-	if value != "" {
-		s.DB.Exec(`INSERT INTO item_value (item_id, kind, value) VALUES (?, ?, ?)`, itemID, kind, value)
+// SetItemValue is SetValue in a transaction of its own.
+func (s *Store) SetItemValue(itemID, kind, value string) error {
+	tx, err := s.DB.Begin()
+	if err != nil {
+		return err
 	}
+	defer tx.Rollback()
+	if err := SetValue(tx, itemID, kind, value); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 // CollectionPosters says whether a collection's poster is this server's to
 // make — it has none, or the one it has was made here — and lists the first
-// members' posters, in collection order, to make it from.
+// members' posters, in collection order, to make it from. The main room's are made
+// from its own titles only.
 func (s *Store) CollectionPosters(id string) (ours bool, posters []string) {
 	var have, made int
-	s.DB.QueryRow(`SELECT count(*) FROM image WHERE item_id = ? AND kind = 'Primary'`, id).Scan(&have)
-	s.DB.QueryRow(`SELECT count(*) FROM item_value WHERE item_id = ? AND kind = 'art:mosaic'`, id).Scan(&made)
+	if err := s.DB.QueryRow(`SELECT (SELECT count(*) FROM image WHERE item_id = ?1 AND kind = 'Primary'),
+		(SELECT count(*) FROM item_value WHERE item_id = ?1 AND kind = 'art:mosaic')`, id).Scan(&have, &made); err != nil {
+		return false, nil // not known to be ours is not ours
+	}
 	if have > 0 && made == 0 {
 		return false, nil
 	}
+	rooms, err := s.LibraryRooms()
+	if err != nil {
+		return false, nil
+	}
+	where, args := "1", []any(nil)
+	if !rooms.In(s.ItemLibrary(id), true) {
+		where, args = rooms.Clause("m.library_id", false)
+	}
 	rows, err := s.DB.Query(`
 		SELECT i.path FROM link l JOIN image i ON i.item_id = l.child_id AND i.kind = 'Primary' AND i.idx = 0
-		WHERE l.parent_id = ? ORDER BY l.position LIMIT 4`, id)
+		JOIN item m ON m.id = l.child_id
+		WHERE l.parent_id = ? AND `+where+` ORDER BY l.position LIMIT 4`, append([]any{id}, args...)...)
 	if err != nil {
-		return true, nil
+		return false, nil
 	}
 	defer rows.Close()
 	for rows.Next() {
 		var p string
-		rows.Scan(&p)
+		if rows.Scan(&p) != nil {
+			return false, nil
+		}
 		posters = append(posters, p)
 	}
-	return true, posters
+	return rows.Err() == nil, posters
 }
 
 // PosterlessCollections lists collections with no poster at all.
 func (s *Store) PosterlessCollections() []string {
-	rows, err := s.DB.Query(`SELECT id FROM item b WHERE b.type = 'BoxSet'
+	ids, err := s.ids(`SELECT id FROM item b WHERE b.type = 'BoxSet'
 		AND NOT EXISTS (SELECT 1 FROM image i WHERE i.item_id = b.id AND i.kind = 'Primary')`)
 	if err != nil {
 		return nil
-	}
-	defer rows.Close()
-	var ids []string
-	for rows.Next() {
-		var id string
-		rows.Scan(&id)
-		ids = append(ids, id)
 	}
 	return ids
 }
 
 // MergeCollection moves `from`'s members into `into` — only those it lacks —
-// keeps the series id if `into` has none, and deletes `from`.
+// keeps its star and the series id if `into` has none, and deletes `from`. Any step failing leaves
+// `from` where it is: deleted after a cut-short read, its other members were lost.
 func (s *Store) MergeCollection(from, into string) (int, error) {
-	rows, err := s.DB.Query(`SELECT child_id FROM link WHERE parent_id = ? ORDER BY position`, from)
+	members, err := s.linkedMembers(from)
 	if err != nil {
 		return 0, err
 	}
-	var members []string
-	for rows.Next() {
-		var m string
-		rows.Scan(&m)
-		members = append(members, m)
-	}
-	rows.Close()
 	added, err := s.AddMissingLinks(into, members)
 	if err != nil {
 		return 0, err
 	}
-	s.DB.Exec(`INSERT OR IGNORE INTO item_value (item_id, kind, value)
+	if _, err := s.DB.Exec(`INSERT OR IGNORE INTO item_value (item_id, kind, value)
 		SELECT ?, kind, value FROM item_value WHERE item_id = ? AND kind = 'tmdb_collection'
-		AND NOT EXISTS (SELECT 1 FROM item_value WHERE item_id = ? AND kind = 'tmdb_collection')`, into, from, into)
-	s.DB.Exec(`DELETE FROM item_value WHERE item_id = ?`, from)
-	s.DB.Exec(`DELETE FROM image WHERE item_id = ?`, from)
+		AND NOT EXISTS (SELECT 1 FROM item_value WHERE item_id = ? AND kind = 'tmdb_collection')`, into, from, into); err != nil {
+		return 0, err
+	}
+	if err := keepStar(s.DB, from, into); err != nil {
+		return 0, err
+	}
 	return added, s.DeleteContainer(from)
 }
 
-func (s *Store) linkedMembers(id string) []string {
-	rows, err := s.DB.Query(`SELECT child_id FROM link WHERE parent_id = ? ORDER BY position`, id)
-	if err != nil {
-		return nil
-	}
-	defer rows.Close()
-	var out []string
-	for rows.Next() {
-		var m string
-		rows.Scan(&m)
-		out = append(out, m)
-	}
-	return out
+func (s *Store) linkedMembers(id string) ([]string, error) {
+	return s.ids(`SELECT child_id FROM link WHERE parent_id = ? ORDER BY position`, id)
 }
 
 // hydrateCollectionUnplayed counts the titles in each collection not yet

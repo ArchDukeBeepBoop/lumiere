@@ -1,6 +1,7 @@
 package store
 
 import (
+	"database/sql"
 	"encoding/json"
 	"lumiere-server/internal/background"
 	"time"
@@ -48,14 +49,34 @@ func DefaultServerSettings() ServerSettings {
 	}
 }
 
-// Settings reads them, filling anything missing or out of range with the
+// ReadSettings reads them, filling anything missing or out of range with the
 // default rather than failing — a typo in one field must not stop the server.
-func (s *Store) Settings() ServerSettings {
+func (s *Store) ReadSettings() (ServerSettings, error) {
 	out := DefaultServerSettings()
-	if raw, _ := s.Meta(metaServerSettings); raw != "" {
+	raw, err := s.Meta(metaServerSettings)
+	if err != nil {
+		return out, err
+	}
+	if raw != "" {
 		json.Unmarshal([]byte(raw), &out)
 	}
-	return out.clamped()
+	out = out.clamped()
+	s.settings.Store(&out)
+	return out, nil
+}
+
+// Settings is ReadSettings for what only follows them. Where they can't be read the last ones
+// read stand; before any were, nothing is done that someone may have turned off.
+func (s *Store) Settings() ServerSettings {
+	v, err := s.ReadSettings()
+	if err == nil {
+		return v
+	}
+	if last := s.settings.Load(); last != nil {
+		return *last
+	}
+	v.AutoCollections, v.ArtistPhotos = false, false
+	return v
 }
 
 func (s *Store) SetSettings(v ServerSettings) (ServerSettings, error) {
@@ -85,23 +106,26 @@ func (v ServerSettings) clamped() ServerSettings {
 func (s *Store) RecentlyPlaying(within time.Duration) bool {
 	since := time.Now().UTC().Add(-within).Format(time.RFC3339Nano)
 	var n int
-	s.DB.QueryRow(`SELECT count(*) FROM user_data WHERE source = 'local' AND updated_at > ?`,
-		since).Scan(&n)
-	return n > 0
+	err := s.DB.QueryRow(`SELECT count(*) FROM user_data WHERE source = 'local' AND updated_at > ?`, since).Scan(&n)
+	return n > 0 || err != nil // not known: the work can wait
 }
 
 // FinishIfWatched marks an item watched when a stop lands past
 // WatchedPercent of it, as Jellyfin and Plex do. The client marks at the
 // credits itself; this covers a player that stops short of them, or a
 // client that does not mark at all. Reports whether it marked anything.
-func (s *Store) FinishIfWatched(itemID string, positionTicks int64) bool {
+func (s *Store) FinishIfWatched(itemID string, positionTicks int64) (bool, error) {
 	var runtime int64
 	var played int
-	s.DB.QueryRow(`SELECT COALESCE(i.runtime_ticks, 0), COALESCE(u.played, 0)
+	err := s.DB.QueryRow(`SELECT COALESCE(i.runtime_ticks, 0), COALESCE(u.played, 0)
 		FROM item i LEFT JOIN user_data u ON u.item_id = i.id
 		WHERE i.id = ? AND i.is_folder = 0 AND i.extra_type IS NULL`, itemID).Scan(&runtime, &played)
-	if runtime <= 0 || played == 1 || positionTicks*100 < runtime*int64(s.Settings().WatchedPercent) {
-		return false
+	if err != nil && err != sql.ErrNoRows {
+		return false, err
 	}
-	return s.SetPlayed(itemID, true) == nil
+	if runtime <= 0 || played == 1 || positionTicks*100 < runtime*int64(s.Settings().WatchedPercent) {
+		return false, nil
+	}
+	err = s.SetPlayed(itemID, true)
+	return err == nil, err
 }

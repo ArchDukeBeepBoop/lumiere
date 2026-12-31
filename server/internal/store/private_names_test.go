@@ -20,7 +20,10 @@ func TestPrivateLibraryNamesAreTheFolderViewAndPathNames(t *testing.T) {
 	if err := s.SetMeta("private_libraries", "view-p"); err != nil {
 		t.Fatal(err)
 	}
-	got := s.PrivateLibraryNames()
+	got, err := s.PrivateLibraryNames()
+	if err != nil {
+		t.Fatal(err)
+	}
 	for _, want := range []string{"Kept", "On Disk", "Room Shelf"} {
 		if !slices.Contains(got, want) {
 			t.Errorf("missing %q in %v", want, got)

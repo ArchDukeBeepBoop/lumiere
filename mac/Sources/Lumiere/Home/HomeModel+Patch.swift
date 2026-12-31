@@ -45,8 +45,8 @@ extension HomeModel {
     /// Settings: what was played lately stays on top, the rest moves beneath.
     func takeResume(_ fresh: [LibraryEntry]) {
         let parts = StaleResume.split(fresh, days: inRoom ? Preference.roomStaleDays.value : 0)
-        resume = parts.current
-        leftAWhile = parts.older
+        show(\.resume, parts.current)
+        show(\.leftAWhile, parts.older)
     }
 
     // MARK: - Next Up, remembered
@@ -70,7 +70,7 @@ extension HomeModel {
             if nextUp.isEmpty { showRememberedNextUp() }
             return
         }
-        nextUp = fresh
+        show(\.nextUp, fresh)
     }
 
     func rememberNextUp() {
@@ -106,10 +106,12 @@ extension HomeModel {
     func clearForRoomChange(inRoom: Bool) {
         self.inRoom = inRoom
         generation += 1
+        wallPass += 1; isLoadingMore = false
         resume = []; leftAWhile = []; recentlyAdded = []; finishSeason = []; forgotten = []
         continueSeries = []; libraryShelves = []; becauseYouWatched = nil
-        wallEntries = []; spotlight = []; spotlightReasons = [:]
+        wallEntries = []; wallTotal = 0; spotlight = []; spotlightReasons = [:]
         topFilms = []; topSeries = []; topAnime = []
+        libraryCards = []; genreCards = []
         newEpisodeIds = []
         nextUp = []
     }

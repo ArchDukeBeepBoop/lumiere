@@ -40,24 +40,13 @@ public enum FolderViewMode: String, CaseIterable, Sendable, Identifiable {
     /// reason to show an empty screen, and icons are what this view has always
     /// been.
     public static func mode(for libraryId: String, in stored: String) -> FolderViewMode {
-        for pair in stored.split(separator: ",") {
-            let parts = pair.split(separator: "=", maxSplits: 1)
-            guard parts.count == 2, parts[0] == libraryId else { continue }
-            return FolderViewMode(rawValue: String(parts[1])) ?? .icon
-        }
-        return .icon
+        PerLibrary.value(for: libraryId, in: stored) ?? .icon
     }
 
     /// Writes one library's mode back, leaving every other library's alone.
     public static func setting(
         _ mode: FolderViewMode, for libraryId: String, in stored: String
     ) -> String {
-        var pairs = stored.split(separator: ",")
-            .filter { !$0.hasPrefix(libraryId + "=") }
-            .map(String.init)
-        pairs.append("\(libraryId)=\(mode.rawValue)")
-        // Sorted so the stored string is stable: an order that depended on which
-        // library was touched last would rewrite the preference on every change.
-        return pairs.sorted().joined(separator: ",")
+        PerLibrary.setting(mode, for: libraryId, in: stored)
     }
 }

@@ -8,11 +8,16 @@ import androidx.compose.runtime.setValue
 import app.lumiere.android.AppState
 import app.lumiere.android.Screen
 import app.lumiere.android.act
+import app.lumiere.android.api.Choice
+import app.lumiere.android.api.Facet
 import app.lumiere.android.api.Item
 import app.lumiere.android.api.LibraryQuery
 import app.lumiere.android.api.Server
+import app.lumiere.android.api.choices
+import app.lumiere.android.api.inWords
 import app.lumiere.android.api.library
 import app.lumiere.android.api.shuffleFrom
+import app.lumiere.android.api.tryTo
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -34,6 +39,18 @@ class LibraryShelf(private val state: AppState, private val server: Server, priv
     private fun read(q: LibraryQuery) = Pages(PAGE, Item::id,
         saved = { start, count -> withContext(Dispatchers.IO) { state.cache.page(library, start, count, q) } },
         load = { start, count -> server.library(userId, library, start, count, q) })
+
+    /** What it can be narrowed to, asked for the first time its filters are opened. */
+    var choices by mutableStateOf<Map<Facet, List<Choice>>?>(null)
+        private set
+    var problem by mutableStateOf<String?>(null)
+        private set
+
+    suspend fun readChoices() {
+        if (choices != null) return
+        problem = null
+        tryTo { server.choices(library) }.onSuccess { choices = it }.onFailure { problem = it.inWords() }
+    }
 
     private companion object { const val PAGE = 60 }
 }

@@ -108,6 +108,7 @@ func TestTrialOnARealLibrary(t *testing.T) {
 	} else {
 		t.Logf("next up in %s", took.Round(time.Millisecond))
 	}
+	roomsStayApart(t, s, dir, quiet)
 	// The other shelves every home screen asks for, and the sidebar's genres.
 	// Each once scanned the whole library: a second or three apiece, five or
 	// more on a busy server.
@@ -131,11 +132,11 @@ func TestTrialOnARealLibrary(t *testing.T) {
 			t.Logf("%s in %s", name, took.Round(time.Millisecond))
 		}
 	}
-	for _, k := range []string{"items", "episodes", "watched", "unseated", "wrongSeason", "blankShows", "strayCollections", "emptyCollections", "collectionMembers", "absoluteMisreads", "seasonNumbered", "folderStrays", "joinedShows", "folderShows"} {
+	for _, k := range []string{"items", "episodes", "watched", "unseated", "wrongSeason", "blankShows", "strayCollections", "emptyCollections", "collectionMembers", "absoluteMisreads", "seasonNumbered", "folderStrays", "joinedShows", "folderShows", "doubledSeasons", "misnumberedSeasons", "lostEpisodes"} {
 		t.Logf("%-10s %7d → %7d", k, before[k], after[k])
 	}
 	for kind := range after {
-		if kind == "items" || kind == "episodes" || kind == "watched" || kind == "unseated" || kind == "wrongSeason" || kind == "blankShows" || strings.HasSuffix(kind, "Collections") || kind == "collectionMembers" || kind == "LibraryShrank" || kind == "BackupUnusable" || kind == "OrderSuggestions" || kind == "UnplacedFiles" || kind == "absoluteMisreads" || kind == "seasonNumbered" || kind == "folderStrays" || kind == "joinedShows" || kind == "folderShows" {
+		if kind == "items" || kind == "episodes" || kind == "watched" || kind == "unseated" || kind == "wrongSeason" || kind == "blankShows" || strings.HasSuffix(kind, "Collections") || kind == "collectionMembers" || kind == "LibraryShrank" || kind == "BackupUnusable" || kind == "OrderSuggestions" || kind == "UnplacedFiles" || kind == "absoluteMisreads" || kind == "seasonNumbered" || kind == "folderStrays" || kind == "joinedShows" || kind == "folderShows" || strings.HasSuffix(kind, "Seasons") || kind == "lostEpisodes" {
 			continue
 		}
 		t.Logf("%-16s %7d → %7d", kind, before[kind], after[kind])
@@ -165,6 +166,13 @@ func TestTrialOnARealLibrary(t *testing.T) {
 	}
 	if after["folderShows"] > 0 {
 		t.Errorf("%d videos still make a show out of the folder they are in", after["folderShows"])
+	}
+	// One Piece's ten seasons listed twice; "Season 1 - 1st GIG" as season 11.
+	if after["doubledSeasons"]+after["misnumberedSeasons"] > 0 {
+		t.Errorf("%d seasons are still listed twice, and %d under a wrong number", after["doubledSeasons"], after["misnumberedSeasons"])
+	}
+	if after["lostEpisodes"] > 0 {
+		t.Errorf("%d episodes are still under a show that is gone", after["lostEpisodes"])
 	}
 	if after["blankShows"] > 0 {
 		t.Errorf("%d shows would open on an empty episode list", after["blankShows"])
@@ -237,6 +245,15 @@ func snapshot(t *testing.T, path string) map[string]int {
 		t.Fatal(err)
 	}
 	if counts["folderStrays"], err = scanner.CountFolderStrays(db); err != nil {
+		t.Fatal(err)
+	}
+	if counts["doubledSeasons"], err = (&store.Store{DB: db}).CountDoubledSeasons(); err != nil {
+		t.Fatal(err)
+	}
+	if counts["misnumberedSeasons"], err = (&store.Store{DB: db}).CountMisnumberedSeasons(); err != nil {
+		t.Fatal(err)
+	}
+	if counts["lostEpisodes"], err = scanner.CountLostEpisodes(db); err != nil {
 		t.Fatal(err)
 	}
 	// A table a newer server adds at startup, which the untouched copy has

@@ -100,10 +100,13 @@ func unfoldFolderShows(db *sql.DB, log *slog.Logger) (int, error) {
 		}
 		title, _ := looseTitle(c.path)
 		if _, err := tx.Exec(`
-			UPDATE item SET type = 'Video', name = ?, sort_name = ?, parent_id = ?,
+			UPDATE item SET type = 'Video', parent_id = ?,
 			    series_id = NULL, series_name = NULL, season_id = NULL, season_name = NULL,
 			    index_number = NULL, parent_index_number = NULL
-			WHERE id = ?`, title, title, parent, c.id); err != nil {
+			WHERE id = ?`, parent, c.id); err != nil {
+			return 0, err
+		}
+		if err := rename(tx, c.id, title); err != nil {
 			return 0, err
 		}
 	}

@@ -74,17 +74,22 @@ public extension LibraryRepository {
         }
     }
 
-    /// Everything hidden, newest first, so Settings can offer them back.
-    func hiddenCollections() async throws -> [HiddenCollection] {
-        let rows: [HiddenCollectionRecord] = try await database.writer.read { db in
-            try HiddenCollectionRecord.order(Column("hiddenAt").desc).fetchAll(db)
+    /// What is hidden in this room, newest first, so Settings can offer them back, and how
+    /// many more there are. One whose collection is gone has no library to go by, so
+    /// where some are private it is counted, not named.
+    func hiddenCollections() async throws -> (named: [HiddenCollection], elsewhere: Int) {
+        let rule = privacyFilter().map { "EXISTS (SELECT 1 FROM item WHERE item.id = hiddenCollection.itemId AND \($0))" }
+        return try await database.writer.read { db in
+            let all = HiddenCollectionRecord.order(Column("hiddenAt").desc)
+            let rows = try (rule.map { all.filter(sql: $0) } ?? all).fetchAll(db)
+            let named = rows.map { HiddenCollection(id: $0.itemId, name: $0.name, hiddenAt: $0.hiddenAt) }
+            return (named, try HiddenCollectionRecord.fetchCount(db) - named.count)
         }
-        return rows.map { HiddenCollection(id: $0.itemId, name: $0.name, hiddenAt: $0.hiddenAt) }
     }
 
-    func clearHiddenCollections() async throws {
+    func unhideCollections(ids: [String]) async throws {
         _ = try await database.writer.write { db in
-            try HiddenCollectionRecord.deleteAll(db)
+            try HiddenCollectionRecord.deleteAll(db, keys: ids)
         }
     }
 }

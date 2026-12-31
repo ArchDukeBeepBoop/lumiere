@@ -195,6 +195,7 @@ struct FavouritesView: View {
             }
             .padding(.vertical, Theme.Space.xl)
         }
+        .keepsPlace("favourites", order: "\(sort)", recording: shelfFilter.isEmpty)
     }
 
     private func grid(_ rows: [LibraryEntry]) -> some View {
@@ -249,13 +250,12 @@ struct FavouritesView: View {
     /// Re-reads one row in place after a menu command; an unstarred row reloads
     /// the page instead, as it no longer belongs here.
     private func refreshRow(id: String) async {
-        guard let index = entries.firstIndex(where: { $0.id == id }),
-              let fresh = (try? await repository.entriesById([id]))?.first
-        else { return }
+        guard entries.contains(where: { $0.id == id }),
+              let fresh = (try? await repository.entriesById([id]))?.first else { return }
         if fresh.userData?.isFavorite == false {
             await load()
         } else {
-            entries[index] = fresh
+            InPlace.swap(fresh, in: &entries)
         }
     }
 

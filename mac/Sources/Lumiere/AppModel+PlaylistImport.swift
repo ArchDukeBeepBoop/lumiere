@@ -11,11 +11,12 @@ extension AppModel {
     /// takes only its titles and is kept there; outside, only the rest.
     func importPlaylist(from url: URL) async {
         guard let client else { return report("Connect to the server to import a playlist.", actionTitle: "") }
-        let data: Data
-        do { data = try Data(contentsOf: url) } catch {
+        let parsed: VLCPlaylist.Parsed
+        do {
+            parsed = try await DiskQueue.read { VLCPlaylist.parse(try Data(contentsOf: url), fileURL: url) }
+        } catch {
             return report("Couldn’t read \(url.lastPathComponent): \(error.localizedDescription)", actionTitle: "")
         }
-        let parsed = VLCPlaylist.parse(data, fileURL: url)
         let name = parsed.title ?? url.deletingPathExtension().lastPathComponent
         guard !parsed.files.isEmpty else {
             return report("“\(name)” lists no files on this Mac to import.", actionTitle: "")

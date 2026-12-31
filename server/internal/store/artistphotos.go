@@ -55,6 +55,12 @@ func (s *Store) AskedForPhoto(id, file string, now time.Time) error {
 	return err
 }
 
+// PhotoFile is the file an artist's photo was found under; "" for none.
+func (s *Store) PhotoFile(id string) (file string) {
+	s.DB.QueryRow(`SELECT file FROM artist_photo WHERE item_id = ?`, id).Scan(&file)
+	return file
+}
+
 // SetFoundPhoto gives an artist a picture found for them, unless one was chosen
 // by hand in the meantime. Says whether it did.
 func (s *Store) SetFoundPhoto(id, path, tag string) (bool, error) {

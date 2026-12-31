@@ -40,6 +40,7 @@ extension PlayerModel {
             engine = mpv
         }
         self.engine = engine
+        opened = request
         attachCallbacks(to: engine)
 
         // Bounded, like every other network call in a session. An unbounded
@@ -58,6 +59,19 @@ extension PlayerModel {
                 )
             }
         })
+    }
+
+    /// It did not play. The player's own words show at once; the file, or the server it
+    /// comes from, often knows better why, and then says so in their place.
+    func fail(_ message: String) {
+        state = .failed(message)
+        guard let opened else { return }
+        Task { [weak self] in
+            guard let trouble = await OpeningTrouble.of(opened.url, headers: opened.httpHeaders),
+                  let self, case .failed(message) = state else { return }
+            state = .failed(trouble.message)
+            Diagnostics.log("[playback] \(itemId) would not open: \(trouble)")
+        }
     }
 
     /// Closed while it loaded: stop what loaded and play nothing. Checked just

@@ -45,6 +45,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.lumiere.android.AppState
 import app.lumiere.android.GenreCard
+import app.lumiere.android.SavedSearch
 import app.lumiere.android.Screen
 import app.lumiere.android.api.Item
 import app.lumiere.android.api.Server
@@ -59,17 +60,21 @@ fun SearchScreen(state: AppState) {
     // The page does without them until they come.
     val genres = answer("genres", state.privateLibraries) { state.genreCards() }.value.orEmpty()
     val list = rememberLazyListState()
-    Box(Modifier.fillMaxSize().background(Palette.ground)) {
+    Box(Modifier.fillMaxSize().pageGround()) {
         LazyColumn(Modifier.fillMaxSize(), list, PaddingValues(bottom = 40.dp)) {
             item { IosLargeTitle("Search") }
             item { Field(finder) }
             if (finder.idle) {
+                kept(finder) { state.push(Screen.SavedSearch(it)) }
                 earlier(finder)
                 categories(genres, server) { state.push(Screen.Genre(it.name)) }
             } else {
                 if (finder.people.isNotEmpty()) item { People(finder.people, server) { state.open(it) } }
                 if (finder.titles.isNotEmpty()) item {
-                    Text("Top Results", style = IosType.title, color = Palette.textPrimary, modifier = Modifier.padding(start = 16.dp, top = 8.dp, bottom = 4.dp))
+                    Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text("Top Results", style = IosType.title, color = Palette.textPrimary, modifier = Modifier.weight(1f))
+                        if (finder.keepable) Keep(finder)
+                    }
                 }
                 items(finder.titles, key = { it.id }) { title -> Result(title, server) { state.open(title) } }
                 finder.problem?.let { item { Unanswered(it, again = finder::again) } }
@@ -98,6 +103,22 @@ private fun Field(finder: Finder) {
     IosSearchField(finder.term, { finder.term = it }, "Shows, Movies, People and More") {
         if (canSpeak) Icon(Icons.Default.Mic, "Search by voice", Modifier.size(22.dp).clickable { listen.launch(speech) }, Palette.textSecondary)
     }
+}
+
+@Composable
+private fun Keep(finder: Finder) {
+    val kept = finder.isKept
+    Row(Modifier.clip(RoundedCornerShape(10.dp)).then(if (kept) Modifier else Modifier.clickable(onClick = finder::keep)).padding(8.dp), Arrangement.spacedBy(6.dp), Alignment.CenterVertically) {
+        val colour = if (kept) Palette.textSecondary else Palette.accent
+        Icon(Marks.bookmark, null, Modifier.size(20.dp), colour)
+        Text(if (kept) "Saved" else "Save", style = IosType.body, color = colour)
+    }
+}
+
+private fun LazyListScope.kept(finder: Finder, onOpen: (String) -> Unit) {
+    if (finder.kept.isEmpty()) return
+    item { Text("Saved", Modifier.padding(start = 16.dp, top = 22.dp, bottom = 8.dp), style = IosType.title, color = Palette.textPrimary) }
+    item { IosGroup(finder.kept.map { saved -> IosRow(saved.words, Marks.bookmark, counted(saved.ids.size, "title")) { onOpen(saved.words) } }) }
 }
 
 private fun LazyListScope.earlier(finder: Finder) {

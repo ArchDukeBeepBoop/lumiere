@@ -10,6 +10,13 @@ public extension LibraryRepository {
         }) ?? 0
     }
 
+    /// Those of these libraries whose first full read never finished.
+    func unreadLibraries(among ids: [String]) async throws -> Set<String> {
+        var unread: Set<String> = []
+        for id in ids where try await lastFullSync(libraryId: id) == nil { unread.insert(id) }
+        return unread
+    }
+
     /// The server's count for the same read, in one small request.
     func serverCount(libraryId: String) async throws -> Int {
         try await client.items(parentId: libraryId, recursive: true, limit: 1).totalRecordCount

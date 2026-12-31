@@ -21,7 +21,7 @@ extension DetailView {
                         app.report(ConnectionState.message(for: error))
                     }
                 } else if await repository.removeFromLibrary(itemId: target.entry.id) {
-                    app.report("\(target.entry.item.name) removed. Restore it from Settings › Library.")
+                    app.report("\(target.entry.item.name) removed. Restore it from Settings › Upkeep.")
                 }
                 await model?.load()
             }
@@ -42,7 +42,7 @@ extension DetailView {
                             identifySeason = nil
                             if changed, let model {
                                 Task {
-                                    await app.refreshMetadata(itemId: season.id, replaceEverything: false)
+                                    await app.reread(season.id, after: "after Identify")
                                     await model.load()
                                 }
                             }
@@ -127,7 +127,7 @@ extension DetailView {
                 if let id = collectionArtworkId, let client = app?.client {
                     ArtworkPickerSheet(itemId: id, client: client, onDone: { changed in
                         collectionArtworkId = nil
-                        if changed { Task { await model?.load() } }
+                        if changed { Task { await app?.reread(id, after: "after a picture was chosen"); await model?.load() } }
                     }, titles: model.flatMap { $0.isCollection && id == $0.itemId
                         ? TitleArtworkStrip.Source(titles: $0.collectionItems, serverURL: serverURL, pipeline: pipeline)
                         : nil })

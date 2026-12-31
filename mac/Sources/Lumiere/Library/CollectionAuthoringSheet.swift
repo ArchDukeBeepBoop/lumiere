@@ -136,7 +136,7 @@ struct CollectionAuthoringSheet: View {
             // point you notice it rather than left on the server as litter.
             Button("Delete…") { isConfirmingDelete = true }
                 .foregroundStyle(Theme.Palette.danger)
-                .disabled(isSaving || isDeleting || isLoading)
+                .disabled(isSaving || isDeleting || isLoading || entry == nil)
 
             // Skipping keeps the collection and moves on, for one that is right but
             // that you would rather name later.
@@ -147,7 +147,7 @@ struct CollectionAuthoringSheet: View {
                 Task { await save() }
             }
             .keyboardShortcut(.defaultAction)
-            .disabled(isSaving || isLoading)
+            .disabled(isSaving || isLoading || entry == nil)
         }
     }
 
@@ -178,12 +178,19 @@ struct CollectionAuthoringSheet: View {
         message = nil
 
         let id = collectionIds[index]
-        entry = try? await repository.entry(id: id)
-        members = (try? await repository.collectionItems(collectionId: id)) ?? []
+        // Not filled in from a failed read: Save would have renamed it "Collection" and
+        // locked that name.
+        guard let found = try? await repository.entry(id: id),
+              let held = try? await repository.collectionItems(collectionId: id) else {
+            (entry, members, yearText) = (nil, [], "")
+            draft = CollectionDraft.Suggestion(name: "", year: nil, overview: "", overviewSource: nil)
+            message = "This collection could not be read. Skip leaves it as it is."
+            return
+        }
+        entry = found
+        members = held
 
-        let suggestion = CollectionDraft.suggest(
-            name: entry?.item.name ?? "Collection", members: members
-        )
+        let suggestion = CollectionDraft.suggest(name: found.item.name, members: held)
         draft = suggestion
         yearText = suggestion.year.map(String.init) ?? ""
     }

@@ -12,7 +12,7 @@ import (
 	"lumiere-server/internal/config"
 )
 
-// built is stamped by LumiereControl's bundle script beside commit.
+// built is stamped by Lumiere's bundle script beside commit.
 var built = ""
 
 // stampBuild publishes which build this is: in /System/Info/Public, which

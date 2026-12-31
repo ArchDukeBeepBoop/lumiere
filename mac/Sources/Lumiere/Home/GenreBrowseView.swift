@@ -103,6 +103,7 @@ struct GenreBrowseView: View {
             .padding(.vertical, Theme.Space.xl)
         }
         .polishedScrolling()
+        .keepsPlace("genre:\(isStudio):\(genre)", order: storedSort)
         // Deliberately no canvas fill: the root supplies the background — glass or
         // flat — and repainting it here is what hid it.
         .discreetNavigationTitle(genre)
@@ -166,10 +167,9 @@ struct GenreBrowseView: View {
 
     /// Re-reads one row in place after a menu command writes to the server.
     private func refreshRow(id: String) async {
-        guard let index = entries.firstIndex(where: { $0.id == id }),
-              let fresh = (try? await repository.entriesById([id]))?.first
-        else { return }
-        entries[index] = fresh
+        guard entries.contains(where: { $0.id == id }),
+              let fresh = (try? await repository.entriesById([id]))?.first else { return }
+        InPlace.swap(fresh, in: &entries)
     }
 
     private var empty: some View {

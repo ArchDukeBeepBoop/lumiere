@@ -81,6 +81,7 @@ struct NextUpBrowseView: View {
             .padding(.vertical, Theme.Space.xl)
         }
         .polishedScrolling()
+        .keepsPlace("nextUp")
         .discreetNavigationTitle("Next Up")
         .entryActions(entryActions, in: actionContext)
         .task { await load() }
@@ -125,13 +126,12 @@ struct NextUpBrowseView: View {
     /// round trip to the server; it arrives the next time the page is opened, which
     /// is the same bargain the shelf makes.
     private func refreshRow(id: String) async {
-        guard let index = entries.firstIndex(where: { $0.id == id }),
-              let fresh = (try? await repository.entriesById([id]))?.first
-        else { return }
+        guard entries.contains(where: { $0.id == id }),
+              let fresh = (try? await repository.entriesById([id]))?.first else { return }
         if fresh.isPlayed {
             entries.removeAll { $0.id == id }
         } else {
-            entries[index] = fresh
+            InPlace.swap(fresh, in: &entries)
         }
     }
 

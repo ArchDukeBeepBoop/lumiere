@@ -23,6 +23,8 @@ public final class AVPlayerEngine: NSObject, PlayerEngine {
     /// The speed to resume at. See `play()` and `setRate(_:)`.
     private var desiredRate: Double = 1
     private var statusObservation: NSKeyValueObservation?
+    /// Where the film was at the last tick. See `waitForData`.
+    private var lastTick: Double?
 
     public var onTick: ((Double) -> Void)?
     public var onEnded: (() -> Void)?
@@ -33,8 +35,6 @@ public final class AVPlayerEngine: NSObject, PlayerEngine {
     public override nonisolated init() {
         super.init()
         player.actionAtItemEnd = .pause
-        // Playback should not stall waiting for a buffer target on a LAN.
-        player.automaticallyWaitsToMinimizeStalling = false
     }
 
     // MARK: - State
@@ -97,6 +97,10 @@ public final class AVPlayerEngine: NSObject, PlayerEngine {
             ? [:]
             : ["AVURLAssetHTTPHeaderFieldsKey": request.httpHeaders]
 
+        // Begins with the first data there is. See `waitForData`.
+        player.automaticallyWaitsToMinimizeStalling = false
+        lastTick = nil
+
         let asset = AVURLAsset(url: request.url, options: options)
         let item = AVPlayerItem(asset: asset)
         self.item = item
@@ -120,7 +124,11 @@ public final class AVPlayerEngine: NSObject, PlayerEngine {
             // actor — assumeIsolated states that rather than hopping and
             // delivering ticks a frame late.
             MainActor.assumeIsolated {
-                self?.onTick?(CMTimeGetSeconds(time))
+                guard let self else { return }
+                let seconds = CMTimeGetSeconds(time)
+                self.player.waitForData(movedFrom: self.lastTick, to: seconds)
+                self.lastTick = seconds
+                self.onTick?(seconds)
             }
         }
 
@@ -135,17 +143,13 @@ public final class AVPlayerEngine: NSObject, PlayerEngine {
                     self.onEnded?()
                     return
                 }
-                // Seeked here rather than by leaving `actionAtItemEnd = .none`
-                // alone: AVPlayer's own `.none` leaves the item parked at its
-                // end with the rate still nominally running, which reads as a
-                // frozen last frame. An explicit seek to zero followed by a
-                // play is the only combination that actually repeats.
-                //
-                // `onEnded` deliberately does not fire while looping — a repeat
-                // is not a finished file, and firing it would queue the next
-                // episode under a film someone asked to loop.
-                self.player.seek(to: .zero) { [weak self] _ in
-                    MainActor.assumeIsolated { self?.player.play() }
+                // AVPlayer's own `.none` parks at the end with a frozen frame, so the
+                // repeat is a seek. `onEnded` stays quiet: a repeat is not a finished
+                // file, and would queue the next episode under a looping film.
+                Task { @MainActor in
+                    await self.player.seek(to: .zero)
+                    // The chosen speed: AVPlayer's `play()` goes back to 1.
+                    await self.play()
                 }
             }
         }

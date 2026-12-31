@@ -38,7 +38,7 @@ public actor ImageDiskCache {
     private func path(for key: String) -> URL {
         let digest = SHA256.hash(data: Data(key.utf8))
         let name = digest.map { String(format: "%02x", $0) }.joined()
-        return directory.appendingPathComponent(name)
+        return directory.appendingPathComponent(name, isDirectory: false)
     }
 
     public func data(for key: String) -> Data? {

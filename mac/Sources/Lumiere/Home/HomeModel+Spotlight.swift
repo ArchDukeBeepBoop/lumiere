@@ -22,9 +22,9 @@ extension HomeModel {
     ) async {
         let eligible = libraries.filter { $0.holdsPlayableVideo && !$0.prefersFolderBrowsing }
 
+        let repository = self.repository
         // nil for a read that failed: no answer, which is not an empty library.
-        var reads: [[LibraryEntry]?] = []
-        for library in eligible {
+        let reads: [[LibraryEntry]?] = await eligible.sideBySide { library in
             // Over-fetched by the shelf's own factor rather than exactly: the
             // dismissals below are applied after the query, and asking for six
             // when two are hidden would leave a library contributing four.
@@ -35,7 +35,7 @@ extension HomeModel {
             let candidates = try? await repository.spotlightCandidates(
                 libraryId: library.id, limit: Spotlight.poolDepth
             )
-            reads.append(candidates?.filter { !hidden.contains($0.id) })
+            return candidates?.filter { !hidden.contains($0.id) }
         }
 
         // The session number, fixed at launch by AppModel rather than read here:
@@ -69,8 +69,8 @@ extension HomeModel {
             if let sentence = verdict.sentence { reasons[entry.id] = sentence }
         }
 
-        spotlight = mixed
-        spotlightReasons = reasons
+        show(\.spotlight, mixed)
+        show(\.spotlightReasons, reasons)
         didLoadSpotlight = true
     }
 }

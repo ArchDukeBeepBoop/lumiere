@@ -3,6 +3,7 @@ package media
 import (
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"os/user"
 	"path/filepath"
@@ -18,28 +19,61 @@ import (
 // on an external drive, `~/.Trash` on the boot disk — and a move has to stay
 // on the volume the file is on or it becomes a copy.
 //
-// A name collision in the Trash gets a timestamp, the way Finder appends one.
+// Finder appends a time to a name the Trash already has; so does this, and a number when that
+// is taken too. Moving onto a name that is there replaces it for good: three seasons' "01.mkv"
+// deleted in one second left two of them (2026-12-27).
 func Trash(path string) (string, error) {
-	info, err := os.Stat(path)
+	if _, err := os.Lstat(path); err != nil {
+		return "", err
+	}
+	dest, err := TrashDir(path)
 	if err != nil {
 		return "", err
 	}
-	_ = info
-	dest, err := trashDir(path)
-	if err != nil {
-		return "", err
-	}
-	target := filepath.Join(dest, filepath.Base(path))
-	if _, err := os.Stat(target); err == nil {
+	name := filepath.Base(path)
+	ext := filepath.Ext(name)
+	target := filepath.Join(dest, name)
+	for n := 1; n < 10_000; n++ {
+		taken, err := MoveNew(path, target)
+		if err != nil {
+			return "", fmt.Errorf("move to trash: %w", err)
+		}
+		if !taken {
+			return target, nil
+		}
 		stamp := time.Now().Format("15.04.05")
-		ext := filepath.Ext(target)
-		target = strings.TrimSuffix(target, ext) + " " + stamp + ext
+		if n > 1 {
+			stamp += fmt.Sprintf(" %d", n)
+		}
+		target = filepath.Join(dest, strings.TrimSuffix(name, ext)+" "+stamp+ext)
 	}
-	if err := os.Rename(path, target); err != nil {
-		return "", fmt.Errorf("move to trash: %w", err)
-	}
-	return target, nil
+	return "", errors.New("move to trash: no free name there")
 }
+
+// PutBack moves a file out of the Trash to where it was, never over something that is there.
+func PutBack(from, to string) error {
+	if !strings.Contains(from, "/.Trash") {
+		return errors.New("not in a Trash")
+	}
+	taken, err := MoveNew(from, to)
+	if taken {
+		return errors.New("something else is there now")
+	}
+	return err
+}
+
+// moveIfFree is MoveNew where the disk cannot do it in one step.
+func moveIfFree(from, to string) (taken bool, err error) {
+	if _, err := os.Lstat(to); err == nil {
+		return true, nil
+	} else if !errors.Is(err, fs.ErrNotExist) {
+		return false, err
+	}
+	return false, os.Rename(from, to)
+}
+
+// TrashDir is the Trash of the disk a file is on. A variable so a test has its own.
+var TrashDir = trashDir
 
 func trashDir(path string) (string, error) {
 	u, err := user.Current()

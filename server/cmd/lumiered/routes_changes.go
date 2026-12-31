@@ -2,11 +2,13 @@ package main
 
 import (
 	"log/slog"
-	"lumiere-server/internal/background"
 	"net/http"
 	"strconv"
 	"time"
 
+	"lumiere-server/internal/api"
+	"lumiere-server/internal/background"
+	"lumiere-server/internal/handoff"
 	"lumiere-server/internal/store"
 )
 
@@ -27,6 +29,8 @@ func registerChanges(authed *http.ServeMux, db *store.Store, log *slog.Logger) {
 			}
 		}
 	})
+	api.ContinueHandler{Store: db, Desk: handoff.New(), Log: log}.Register(authed)
+	authed.HandleFunc("POST /Lumiere/Pack", api.PackHandler{Store: db, Log: log}.Pack)
 	authed.HandleFunc("GET /Lumiere/Changes", func(w http.ResponseWriter, r *http.Request) {
 		q := r.URL.Query()
 		since, _ := strconv.ParseInt(q.Get("since"), 10, 64)

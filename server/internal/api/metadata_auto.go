@@ -27,14 +27,22 @@ import (
 // StartIfPending is the keeper's hook: a pass, if there is a key TMDB has not
 // refused and anything a pass would do.
 func (h *MetadataHandler) StartIfPending() bool {
-	token := metadata.ReadToken(h.DataDir)
-	h.mu.Lock()
-	refused := token != "" && token == h.rejected
-	h.mu.Unlock()
-	if token == "" || refused || (!h.identifyAllRequested() && !h.anythingPending(token)) {
+	token := h.usableKey()
+	if token == "" || (!h.identifyAllRequested() && !h.anythingPending(token)) {
 		return false
 	}
 	return h.Start()
+}
+
+// usableKey is the TMDB key, or "" when there is none or it was refused.
+func (h *MetadataHandler) usableKey() string {
+	token := metadata.ReadToken(h.DataDir)
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if token == h.rejected {
+		return ""
+	}
+	return token
 }
 
 func (h *MetadataHandler) anythingPending(token string) bool {
@@ -51,6 +59,9 @@ func (h *MetadataHandler) anythingPending(token string) bool {
 	if located, _ := e.PendingCountries(1); len(located) > 0 {
 		return true
 	}
+	if bare, _ := e.PendingArt(1); len(bare) > 0 {
+		return true
+	}
 	if seasons, _ := e.PendingSeasons(1); len(seasons) > 0 {
 		return true
 	}
@@ -61,14 +72,22 @@ func (h *MetadataHandler) anythingPending(token string) bool {
 	return len(credits) > 0
 }
 
+// refused says whether err is TMDB refusing the key, and remembers it.
+func (h *MetadataHandler) refused(token string, err error) bool {
+	if !errors.Is(err, metadata.ErrKeyRejected) {
+		return false
+	}
+	h.mu.Lock()
+	h.rejected = token
+	h.progress.Error = "TMDB refused the key. Check it in Settings."
+	h.mu.Unlock()
+	h.Log.Warn("metadata: TMDB refused the key; automatic lookups wait for a new one")
+	return true
+}
+
 // shouldStop ends a pass on a refused key or on playback starting.
 func (h *MetadataHandler) shouldStop(token string, err error) bool {
-	if errors.Is(err, metadata.ErrKeyRejected) {
-		h.mu.Lock()
-		h.rejected = token
-		h.progress.Error = "TMDB refused the key. Check it in Settings."
-		h.mu.Unlock()
-		h.Log.Warn("metadata: TMDB refused the key; automatic lookups wait for a new one")
+	if h.refused(token, err) {
 		return true
 	}
 	if h.Store.RecentlyPlaying(3 * time.Minute) {
@@ -78,8 +97,36 @@ func (h *MetadataHandler) shouldStop(token string, err error) bool {
 	return false
 }
 
-// artwork is the season and episode stages of a pass. True means stop.
+// titleArt fetches the pictures matched titles are missing. True means stop.
+func (h *MetadataHandler) titleArt(ctx context.Context, enricher *metadata.Enricher, token string) bool {
+	bare, err := enricher.PendingArt(perPass)
+	if err != nil {
+		h.Log.Error("metadata: could not list titles without a picture", "error", err)
+	}
+	for _, item := range bare {
+		h.showing(item.ID, item.Name+", artwork")
+		got, err := enricher.EnrichArt(ctx, item)
+		if h.shouldStop(token, err) {
+			return true
+		}
+		if err != nil {
+			h.Log.Info("metadata: picture not fetched", "item", item.ID, "reason", err)
+		}
+		if got {
+			h.mu.Lock()
+			h.progress.Named++
+			h.mu.Unlock()
+		}
+		time.Sleep(betweenRequests)
+	}
+	return false
+}
+
+// artwork is the picture stages of a pass. True means stop.
 func (h *MetadataHandler) artwork(ctx context.Context, enricher *metadata.Enricher, token string) bool {
+	if h.titleArt(ctx, enricher, token) {
+		return true
+	}
 	// Then the seasons, which borrow the show's poster until they have one of
 	// their own — the reason every season of a new show looks identical.
 	seasons, err := enricher.PendingSeasons(perPass)
@@ -87,9 +134,7 @@ func (h *MetadataHandler) artwork(ctx context.Context, enricher *metadata.Enrich
 		h.Log.Error("metadata: could not list seasons", "error", err)
 	}
 	for _, season := range seasons {
-		h.mu.Lock()
-		h.progress.Current = season.Series + " — season " + fmt.Sprint(season.Number)
-		h.mu.Unlock()
+		h.showing(season.ID, season.Series+" — season "+fmt.Sprint(season.Number))
 
 		got, err := enricher.EnrichSeason(ctx, season)
 		if h.shouldStop(token, err) {
@@ -113,10 +158,7 @@ func (h *MetadataHandler) artwork(ctx context.Context, enricher *metadata.Enrich
 		h.Log.Error("metadata: could not list episode art", "error", err)
 	}
 	for _, batch := range batches {
-		h.mu.Lock()
-		h.progress.Current = fmt.Sprintf("%s — season %d artwork",
-			batch.SeriesName, batch.Season)
-		h.mu.Unlock()
+		h.showing(batch.NamedBy, fmt.Sprintf("%s — season %d artwork", batch.SeriesName, batch.Season))
 
 		stored, err := enricher.EnrichEpisodes(ctx, batch)
 		if h.shouldStop(token, err) {
@@ -143,9 +185,7 @@ func (h *MetadataHandler) episodeCredits(ctx context.Context, enricher *metadata
 		h.Log.Error("metadata: could not list episodes without credits", "error", err)
 	}
 	for _, batch := range batches {
-		h.mu.Lock()
-		h.progress.Current = fmt.Sprintf("%s — season %d credits", batch.SeriesName, batch.Season)
-		h.mu.Unlock()
+		h.showing(batch.NamedBy, fmt.Sprintf("%s — season %d credits", batch.SeriesName, batch.Season))
 		_, err := enricher.EnrichEpisodeCredits(ctx, batch)
 		if h.shouldStop(token, err) {
 			return true

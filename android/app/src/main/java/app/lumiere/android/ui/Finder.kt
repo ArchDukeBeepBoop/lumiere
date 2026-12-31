@@ -8,6 +8,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import app.lumiere.android.AppState
+import app.lumiere.android.SavedSearch
 import app.lumiere.android.api.Item
 import app.lumiere.android.api.inWords
 import app.lumiere.android.api.tryTo
@@ -44,6 +45,20 @@ class Finder(private val state: AppState) {
 
     /** What was searched for before and found. The private room's searches are its own, and gone once it shuts. */
     val earlier: List<String> get() = if (state.roomOpen) state.roomSearches else state.settings.recentSearches
+
+    /** The searches kept in this room. */
+    val kept: List<SavedSearch> get() = state.savedSearches.all(state.roomOpen)
+
+    /** There is something to keep, and it is these words' own. */
+    val keepable: Boolean get() = !idle && words == answered && titles.isNotEmpty()
+
+    /** Kept already, with the same titles. */
+    val isKept: Boolean get() = state.savedSearches.named(words, state.roomOpen)?.ids == titles.map { it.id }
+
+    fun keep() {
+        if (state.savedSearches.save(words, titles.map { it.id }, state.roomOpen)) Notice.show("Saved. It waits in Search.")
+        else Notice.failed("The saved searches can't be read, so nothing was changed.")
+    }
 
     fun again() { problem = null; asks++ }
 
@@ -90,6 +105,7 @@ class Finder(private val state: AppState) {
 @Composable
 fun rememberFinder(state: AppState): Finder {
     val finder = kept("finder") { Finder(state) }
+    LaunchedEffect(finder) { state.savedSearches.run { again?.let { finder.term = it }; again = null } }
     LaunchedEffect(finder, finder.term, finder.asks) { finder.look() }
     return finder
 }

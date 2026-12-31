@@ -2,6 +2,7 @@ package app.lumiere.android
 
 import android.content.Context
 import app.lumiere.android.api.Server
+import app.lumiere.android.downloads.Downloads
 import app.lumiere.android.local.PhonePicture
 import app.lumiere.android.ui.FocusSize
 import coil.Coil
@@ -18,7 +19,7 @@ object Artwork {
         val who = "${server.baseUrl}|${server.token}"
         loader?.takeIf { who == signedInAs }?.let { return it }
         val app = context.applicationContext
-        return ImageLoader.Builder(app).okHttpClient(server.http)
+        return ImageLoader.Builder(app).okHttpClient(server.http.newBuilder().addInterceptor(Downloads.of(app).pictures).build())
             // On a 2 GB TV a fade per picture made rows stutter while scrolling.
             .crossfade(!tv)
             // A fixed budget where memory is short, rather than a share of a heap that is small to begin with.

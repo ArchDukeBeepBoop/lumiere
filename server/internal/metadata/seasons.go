@@ -3,7 +3,8 @@ package metadata
 import (
 	"context"
 	"errors"
-	"fmt"
+
+	"lumiere-server/internal/store"
 )
 
 // PendingSeason is a season with no artwork of its own.
@@ -26,6 +27,23 @@ type PendingSeason struct {
 // A numbered season only. "Season Unknown" is a scanner's way of saying the
 // files did not state one, and there is nothing to look up.
 func (e *Enricher) PendingSeasons(limit int) ([]PendingSeason, error) {
+	return e.seasons(`
+		  AND NOT EXISTS (
+			SELECT 1 FROM image g WHERE g.item_id = s.id AND g.kind = 'Primary'
+		  )
+		  -- Not already asked about. Plenty of shows use one poster for every
+		  -- season, so "no separate art" is a normal answer and a permanent
+		  -- one: without recording it, every run spends its whole budget
+		  -- re-asking the same seasons and the count never moves.
+		  AND NOT EXISTS (
+			SELECT 1 FROM item_value asked
+			WHERE asked.item_id = s.id AND asked.kind = 'provider:none'
+		  )`, limit)
+}
+
+// seasons lists the seasons TMDB can be asked about, newest first: all of them for a
+// limit of -1.
+func (e *Enricher) seasons(and string, limit int, args ...any) ([]PendingSeason, error) {
 	rows, err := e.Store.DB.Query(`
 		-- The season's own match first, then its show's. A season identified
 		-- by hand — a related title bundled in as a season — names a
@@ -39,21 +57,10 @@ func (e *Enricher) PendingSeasons(limit int) ([]PendingSeason, error) {
 		LEFT JOIN item_value v ON v.item_id = parent.id AND v.kind = 'provider:Tmdb'
 		LEFT JOIN item_value own ON own.item_id = s.id AND own.kind = 'provider:Tmdb'
 		LEFT JOIN item_value own_n ON own_n.item_id = s.id AND own_n.kind = 'provider:TmdbSeason'
-		WHERE s.type = 'Season' AND COALESCE(own_n.value, s.index_number) IS NOT NULL
-		  AND COALESCE(own.value, v.value) IS NOT NULL
-		  AND NOT EXISTS (
-			SELECT 1 FROM image g WHERE g.item_id = s.id AND g.kind = 'Primary'
-		  )
-		  -- Not already asked about. Plenty of shows use one poster for every
-		  -- season, so "no separate art" is a normal answer and a permanent
-		  -- one: without recording it, every run spends its whole budget
-		  -- re-asking the same seasons and the count never moves.
-		  AND NOT EXISTS (
-			SELECT 1 FROM item_value asked
-			WHERE asked.item_id = s.id AND asked.kind = 'provider:none'
-		  )
+		WHERE s.type = 'Season' AND `+store.LookupAllowed("s")+` AND COALESCE(own_n.value, s.index_number) IS NOT NULL
+		  AND COALESCE(own.value, v.value) IS NOT NULL`+and+`
 		ORDER BY s.date_created DESC
-		LIMIT ?`, limit)
+		LIMIT ?`, append(args, limit)...)
 	if err != nil {
 		return nil, err
 	}
@@ -70,16 +77,10 @@ func (e *Enricher) PendingSeasons(limit int) ([]PendingSeason, error) {
 	return pending, rows.Err()
 }
 
-// SeasonPoster is TMDB's artwork for one season.
+// SeasonPoster is TMDB's artwork for one season, "" when it has none.
 func (t *TMDB) SeasonPoster(ctx context.Context, seriesID string, season int) (string, error) {
-	var payload struct {
-		PosterPath string `json:"poster_path"`
-	}
-	path := fmt.Sprintf("/3/tv/%s/season/%d", seriesID, season)
-	if err := t.get(ctx, path, nil, &payload); err != nil {
-		return "", err
-	}
-	return payload.PosterPath, nil
+	listing, err := t.Season(ctx, seriesID, season)
+	return listing.Poster, err
 }
 
 // EnrichSeason fetches one season's poster.

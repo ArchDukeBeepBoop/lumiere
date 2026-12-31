@@ -140,13 +140,10 @@ extension DetailView {
         }
     }
 
-    /// The collection as the server now has it. Not a metadata refresh, which
-    /// would ask the server to scrape again and could undo the series' poster.
+    /// The collection as the server now has it.
     func reread(_ id: String, model: DetailModel) async {
-        guard let app else { return }
-        try? await app.repository?.refreshItem(itemId: id)
+        await app?.reread(id, after: "after a collection was identified")
         await model.load()
-        await app.contentDidChange("after a collection was identified")
     }
 
     /// The chosen file's languages, keyed as the player remembers them.

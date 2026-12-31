@@ -1,10 +1,5 @@
-@file:OptIn(ExperimentalFoundationApi::class)
-
 package app.lumiere.android.downloads
 
-import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.background
-import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -14,113 +9,128 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.lumiere.android.AppState
 import app.lumiere.android.Screen
 import app.lumiere.android.api.Item
-import app.lumiere.android.ui.CardMarks
+import app.lumiere.android.api.Server
+import app.lumiere.android.enough
+import app.lumiere.android.tv.CardRow
 import app.lumiere.android.ui.CardShape
+import app.lumiere.android.ui.Chosen
 import app.lumiere.android.ui.Cover
-import app.lumiere.android.ui.Follow
+import app.lumiere.android.ui.LButton
 import app.lumiere.android.ui.LTextButton
 import app.lumiere.android.ui.LocalFormFactor
 import app.lumiere.android.ui.LocalInTvLibrary
-import app.lumiere.android.ui.NothingHere
 import app.lumiere.android.ui.Palette
+import app.lumiere.android.ui.ShelfSizes
 import app.lumiere.android.ui.StartOn
+import app.lumiere.android.ui.TvSpace
 import app.lumiere.android.ui.TvType
-import app.lumiere.android.ui.imageFor
-import app.lumiere.android.ui.rememberTvScroll
+import app.lumiere.android.ui.answer
+import app.lumiere.android.ui.cardPicture
+import app.lumiere.android.ui.cards.CardName
+import app.lumiere.android.ui.cards.GoingOn
+import app.lumiere.android.ui.cards.GoingOnCard
+import app.lumiere.android.ui.cards.StyledCard
+import app.lumiere.android.ui.pageGround
+import app.lumiere.android.ui.shelves
 import app.lumiere.android.ui.sizeInWords
+import app.lumiere.android.ui.upNextLine
+import app.lumiere.android.ui.wayIn
 
 /** What is saved on this device and what is still coming. */
 @Composable
 fun DownloadsScreen(state: AppState) {
     if (!LocalFormFactor.current.isTv) return PhoneDownloads(state)
-    val gutter = LocalFormFactor.current.gutter
-    val downloads = state.downloads
-    val shown = state.shownDownloads()
-    val arrivals = arrivalsOf(downloads)
+    val server = state.server ?: return
+    val shelf = downloadShelf(state)
     val first = remember { FocusRequester() }
-    // Once it is known what can be played: until then a line has only its Remove.
-    StartOn(first, arrivals != null)
-    // A list of lines: it moves only as far as the one chosen needs.
-    CompositionLocalProvider(LocalBringIntoViewSpec provides rememberTvScroll(Follow.Reach)) {
-        Column(Modifier.fillMaxSize().background(Palette.ground)) {
-            if (!LocalInTvLibrary.current) Text("Downloaded", Modifier.padding(start = gutter, top = 28.dp, bottom = 14.dp), style = TvType.title)
-            if (shown.isEmpty()) NothingHere("Nothing saved yet. Hold OK on a film or an episode and choose Download. It then plays without the Mac.")
-            else SpaceUsed(state, Modifier.padding(horizontal = gutter))
-            LazyColumn(contentPadding = PaddingValues(start = gutter, end = gutter, top = 8.dp, bottom = 96.dp)) {
-                items(shown, key = { it.id }) { Line(state, it, arrivals?.get(it.id), if (it === shown.first()) Modifier.focusRequester(first) else Modifier) }
+    StartOn(first)
+    val screen = LocalConfiguration.current.screenWidthDp.dp
+    val side = Modifier.padding(horizontal = TvSpace.margin)
+    val inLibrary = LocalInTvLibrary.current
+    LazyColumn(Modifier.fillMaxSize().pageGround(), contentPadding = PaddingValues(top = if (inLibrary) 8.dp else 28.dp, bottom = 96.dp)) {
+        if (!inLibrary) item { Text("Downloaded", side, style = TvType.title) }
+        item {
+            Row(side.padding(vertical = 14.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
+                LButton({ state.push(Screen.Trip) }, Modifier.focusRequester(first), primary = shelf.all.isEmpty()) { Text("Pack for a Trip") }
+                if (shelf.saved.isNotEmpty()) {
+                    LButton({ state.push(Screen.MakeRoom) }, primary = false) { Text("Make Room") }
+                    Said(shelf.about)
+                }
+            }
+        }
+        if (shelf.coming.isNotEmpty()) item("coming") { Box(side.padding(vertical = 8.dp)) { OnItsWayCard(state, OnItsWay(shelf.coming, shelf.saved.filter { it.id in state.downloads.together })) } }
+        if (shelf.all.isEmpty()) item { Column(side) { NothingYet(state) } }
+        if (shelf.goingOn.isNotEmpty()) item("going on") { GoingOnRow(state, server, shelf.goingOn, ShelfSizes(tv = true, screen)) }
+        for ((title, titles) in listOf("Shows" to shelf.shows.map { it.show to it.line }, "Films" to shelf.films.map { it.item to howItIs(it) }))
+            if (titles.isNotEmpty()) item(title) {
+                CardRow(title) { first ->
+                    itemsIndexed(titles, key = { _, one -> one.first.id }) { i, (item, line) ->
+                        Box(if (i == 0) Modifier.wayIn(first) else Modifier) {
+                            StyledCard(item, state.shelves.cardOf(item), server, ShelfSizes(tv = true, screen).card, news = line) { state.push(if (item.isSeries) Screen.SavedShow(item) else Screen.Player(item.id, null)) }
+                        }
+                    }
+                }
+            }
+    }
+}
+
+@Composable
+private fun GoingOnRow(state: AppState, server: Server, titles: List<Item>, sizes: ShelfSizes) {
+    val look = state.shelves.progress
+    val height = remember(titles, look, sizes) { sizes.goingOn(titles.map { GoingOn.of(it, look) }.toSet()) }
+    CardRow("Continue Watching") { first ->
+        itemsIndexed(titles, key = { _, item -> item.id }) { i, item ->
+            Box(if (i == 0) Modifier.wayIn(first) else Modifier) {
+                Chosen(Modifier.width(GoingOn.of(item, look).width(height))) { names ->
+                    GoingOnCard(item, look, server, height) { state.push(Screen.Player(item.id, null)) }
+                    CardName(if (names) item.heading else "", if (names) upNextLine(item) else item.timeLeft.orEmpty())
+                }
             }
         }
     }
 }
 
+/** Nothing saved: what it is for, and the shows under way that could be kept here from now on. */
 @Composable
-private fun SpaceUsed(state: AppState, modifier: Modifier) {
-    val used = state.downloads.usedBytes()
-    val cap = state.settings.downloadCapGb
-    Column(modifier, Arrangement.spacedBy(8.dp)) {
-        Text(if (cap > 0) "${sizeInWords(used)} of $cap GB used" else "${sizeInWords(used)} used", style = MaterialTheme.typography.labelMedium)
-        if (cap > 0) LinearProgressIndicator({ (used / (cap * 1e9f)).coerceIn(0f, 1f) }, Modifier.fillMaxWidth())
+internal fun NothingYet(state: AppState) {
+    val userId = state.session?.userId ?: return
+    val next = answer("ready", state.roomOpen, state.privateLibraries) { state.enough(3) { state.server?.nextUp(userId, null, it).orEmpty() } }.value.orEmpty()
+    Column(Modifier.padding(top = 12.dp), Arrangement.spacedBy(8.dp)) {
+        Said("Nothing is here yet. What you download plays without the Mac: on a plane, on the road, or while it is asleep.")
+        val shows = next.filter { it.seriesId != null }.distinctBy { it.seriesId }.take(3)
+        if (shows.isNotEmpty()) Heading("Keep a Show Ready")
+        shows.forEach { Ready(state, it) }
     }
 }
 
 @Composable
-private fun Line(state: AppState, download: Download, arrival: Arrival?, start: Modifier) {
-    val item = lastLeft(state, download)
-    Row(Modifier.fillMaxWidth().padding(vertical = 10.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
-        Box(Modifier.width(160.dp).aspectRatio(CardShape.Wide.ratio).clip(RoundedCornerShape(8.dp)).background(Palette.surface), Alignment.Center) {
-            Cover(state.server?.let { imageFor(item, it, CardShape.Wide, 320) }, null, Modifier.matchParentSize(), hidden = state.settings.hides(item))
-            CardMarks(item)
-            if (arrival?.stage == Arrival.Stage.Coming) CircularProgressIndicator({ arrival.share }, Modifier.size(36.dp), color = Palette.accent, strokeWidth = 3.dp)
-        }
+private fun Ready(state: AppState, next: Item) = Chosen(Modifier) { names ->
+    Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
+        Cover(state.server?.let { cardPicture(next, it, CardShape.Poster, LocalFormFactor.current) }, null, Modifier.width(44.dp).aspectRatio(CardShape.Poster.ratio))
         Column(Modifier.weight(1f)) {
-            Text(item.heading, style = MaterialTheme.typography.titleMedium)
-            state.settings.unspoiled(item).episodeLine?.let { Text(it, style = MaterialTheme.typography.labelMedium) }
-            Text(howItIs(item, download, arrival), style = MaterialTheme.typography.labelMedium,
-                color = if (arrival?.stage == Arrival.Stage.Failed) Palette.accent else Color.Unspecified)
+            Text(if (names) next.heading else "", style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text("Next is ${next.episodeLabel}", style = MaterialTheme.typography.labelMedium, color = Palette.textSecondary)
         }
-        val plays = arrival?.saved == true
-        val focus = LocalFocusManager.current
-        if (plays) LTextButton({ state.push(Screen.Player(download.id, null)) }, start) { Text("Play") }
-        // The remote goes on to the next line before this one leaves from under it.
-        LTextButton({ focus.moveFocus(FocusDirection.Down) || focus.moveFocus(FocusDirection.Up); state.letGo(download) }, if (plays) Modifier else start) { Text("Remove") }
+        LTextButton({ state.keep(Item(id = next.seriesId!!, name = next.heading, type = "Series", libraryId = next.libraryId), 3) }) { Text("Keep Next 3") }
     }
 }
 
-/** The title as this device last left it, Mac or no Mac. */
-@Composable
-internal fun lastLeft(state: AppState, download: Download): Item {
-    state.ledger.version.intValue
-    return state.ledger.apply(download.item, trustServer = false)
-}
-
-internal fun howItIs(item: Item, download: Download, arrival: Arrival?): String = when (arrival?.stage) {
-    null -> ""
-    Arrival.Stage.Saved -> listOfNotNull(if (item.played) "Watched" else item.timeLeft, sizeInWords(download.file.length())).joinToString(" · ")
-    Arrival.Stage.Coming -> "Downloading · ${(arrival.share * 100).toInt()}%"
-    Arrival.Stage.Waiting -> "Waiting for Wi-Fi or the Mac"
-    Arrival.Stage.Failed -> "It didn't finish. Remove it, then download it again."
-}
+/** "1 hr 12 min left · 2.1 GB" */
+internal fun howItIs(one: Here): String = listOfNotNull(if (one.item.played) "Watched" else one.item.timeLeft ?: one.item.length, sizeInWords(one.bytes)).joinToString(" · ")

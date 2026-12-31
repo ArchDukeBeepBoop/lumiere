@@ -23,6 +23,7 @@ func artDB(t *testing.T) *sql.DB {
 		    is_folder INTEGER, runtime_ticks INTEGER, date_created TEXT)`,
 		`CREATE TABLE image (item_id TEXT, kind TEXT, idx INTEGER, path TEXT, tag TEXT,
 		    PRIMARY KEY (item_id, kind, idx))`,
+		`CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT)`,
 	} {
 		if _, err := db.Exec(q); err != nil {
 			t.Fatal(err)
@@ -55,7 +56,7 @@ func TestStaleArtworkClearsRowsWhosePicturesAreGone(t *testing.T) {
 
 	// The video is on disk (the stand-in file) — a picture is only worth
 	// retaking from a video that is there.
-	found, err := staleArtwork(s.DB, 10)
+	found, err := staleArtwork(s.DB, filepath.Join(dir, "ours"), 10)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -110,7 +111,7 @@ func TestStaleArtworkReachesOldRowsNotJustRecentOnes(t *testing.T) {
 		}
 	}
 
-	found, err := staleArtwork(db, 500)
+	found, err := staleArtwork(db, filepath.Join(dir, "ours"), 500)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -152,5 +153,32 @@ func TestBareCountsAnItemWithNoPrimaryPicture(t *testing.T) {
 	}
 	if len(ids) != 1 || ids[0] != "backdroponly" {
 		t.Errorf("bare = %v, want just the item with no Primary", ids)
+	}
+}
+
+// regression: with the picture folder emptied, every poster and still on record was
+// thrown away and a plain frame put in its place, five hundred a scan.
+func TestRegressionPicturesTheServerKeepsAreNotReplacedByFrames(t *testing.T) {
+	db := artDB(t)
+	dir := t.TempDir()
+	video := filepath.Join(dir, "film.mkv")
+	os.WriteFile(video, []byte("x"), 0o600)
+	db.Exec(`INSERT INTO meta VALUES ('cache_root', '/Volumes/Not Plugged In/Lumiere')`)
+	for id, picture := range map[string]string{
+		"poster":   filepath.Join(dir, "images", "metadata", "poster-primary.jpg"),
+		"unplug":   "/Volumes/Not Plugged In/Lumiere/images/metadata/unplug-primary.jpg",
+		"otherdsk": "/Volumes/Another/kept/otherdsk.jpg",
+	} {
+		db.Exec(`INSERT INTO item (id, type, name, path, is_folder) VALUES (?, 'Movie', 'A', ?, 0)`, id, video)
+		db.Exec(`INSERT INTO image (item_id, kind, idx, path, tag) VALUES (?, 'Primary', 0, ?, 't')`, id, picture)
+	}
+	found, err := staleArtwork(db, filepath.Join(dir, "images"), 10)
+	if err != nil || len(found) != 0 {
+		t.Errorf("frames asked for %v (%v), want none", found, err)
+	}
+	var left int
+	db.QueryRow(`SELECT count(*) FROM image`).Scan(&left)
+	if left != 3 {
+		t.Errorf("%d of 3 records left", left)
 	}
 }

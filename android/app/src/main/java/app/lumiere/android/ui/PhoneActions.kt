@@ -30,6 +30,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Info
@@ -63,12 +64,13 @@ import app.lumiere.android.Screen
 import app.lumiere.android.act
 import app.lumiere.android.api.Item
 import app.lumiere.android.api.hideFromContinueWatching
+import app.lumiere.android.downloads.letGo
+import app.lumiere.android.downloads.save
 import app.lumiere.android.list
 import app.lumiere.android.mark
 import app.lumiere.android.notInterested
 import app.lumiere.android.playSeries
 import app.lumiere.android.remote.RemoteClient
-import app.lumiere.android.save
 import app.lumiere.android.star
 
 /** A card's actions on a long press: the title lifted out above the page, the actions in a list under it. */
@@ -129,9 +131,11 @@ private fun Menu(state: AppState, item: Item) {
                 if (item.favorite) Icons.Default.StarBorder else Icons.Default.Star) {
                 act { state.star(item, !item.favorite) }
             })
-            if (item.isPlayable && state.downloads.find(item.id) == null) add(MenuEntry("Download", Icons.Default.Download) {
-                act { state.save(item) }
-            })
+            if (item.isPlayable) state.downloads.find(item.id).let { saved ->
+                add(if (saved == null) MenuEntry("Download", Icons.Default.Download) { act { state.save(item) } }
+                    else MenuEntry("Remove Download", Icons.Default.Delete) { close(); state.letGo(saved) })
+            }
+            if (item.isSeries) add(MenuEntry("Keep Episodes Ready…", Icons.Default.Download) { close(); state.push(Screen.SavedShow(item)) })
         })
         add(buildList {
             if (item.positionTicks > 0) add(MenuEntry("Hide from Up Next", Icons.Default.VisibilityOff) {

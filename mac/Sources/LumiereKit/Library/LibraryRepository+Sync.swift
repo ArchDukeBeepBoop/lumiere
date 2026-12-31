@@ -34,7 +34,7 @@ extension LibraryRepository {
         var missedAPage = false
         /// Consecutive pages in which every id was already cached.
         var quietPages = 0
-        /// Whether any page carried rows the cache did not have. See `SyncReport`.
+        /// Whether any row differed from the cache's. See `SyncReport`.
         var wroteSomething = false
         /// Consecutive pages that failed every retry.
         ///
@@ -108,7 +108,11 @@ extension LibraryRepository {
             }
             consecutiveFailures = 0
             total = response.totalRecordCount
-            if response.items.isEmpty { break }
+            if response.items.isEmpty {
+                // Nothing where there should be more is a missed page, not the end.
+                if startIndex < total { missedAPage = true }
+                break
+            }
 
             let now = Date()
             let items = response.items
@@ -116,19 +120,11 @@ extension LibraryRepository {
 
             // Whether this page held anything the cache had not already seen. Read
             // before the write below, or every row would look familiar.
-            var pageWasKnown = false
-            if mode == .incremental {
-                pageWasKnown = try await isAllCached(items.map(\.id))
-                if !pageWasKnown { wroteSomething = true }
-            } else {
-                // A full pass writes the library by definition; whether any one
-                // row differed is not worth a query per page to find out.
-                wroteSomething = true
-            }
-
-            try await database.writer.write { [serverId] db in
+            let pageWasKnown = mode == .incremental ? try await isAllCached(items.map(\.id)) : false
+            let written = try await database.writer.write { [serverId] db in
                 try Self.writeItems(items, libraryId: libraryId, serverId: serverId, now: now, db: db)
             }
+            if written > 0 { wroteSomething = true }
 
             startIndex += items.count
             onProgress?(min(startIndex, total), total)

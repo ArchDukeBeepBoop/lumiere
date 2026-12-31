@@ -104,6 +104,7 @@ struct DetailView: View {
                                     pipeline: pipeline,
                                     serverURL: serverURL,
                                     onEditEpisode: app?.client == nil ? nil : { editingId = $0 },
+                                    app: app,
                                     onSeasonArtwork: app?.client == nil ? nil : {
                                         collectionArtworkId = $0
                                     },
@@ -205,6 +206,7 @@ struct DetailView: View {
             }
         }
         .polishedScrolling()
+        .keepsPlace()
         .background { AmbientGlow(pipeline: pipeline, request: glowRequest) }
         // Deliberately no canvas fill: the root supplies the background — glass or
         // flat — and repainting it here is what hid it.
@@ -217,7 +219,8 @@ struct DetailView: View {
                     serverName: serverName,
                     item: (model.isSeries ? model.heroEntry?.item : nil) ?? entry.item,
                     source: displayedSource(for: model),
-                    capabilities: capabilities
+                    capabilities: capabilities,
+                    app: app
                 )
             }
         }

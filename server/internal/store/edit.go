@@ -54,7 +54,9 @@ func (s *Store) ApplyEdit(itemID string, edit ItemEdit) error {
 		// the whole item back to lock it, name included and unchanged; a
 		// sort name somebody set by hand must survive that.
 		var current string
-		tx.QueryRow(`SELECT name FROM item WHERE id = ?`, itemID).Scan(&current)
+		if err := tx.QueryRow(`SELECT name FROM item WHERE id = ?`, itemID).Scan(&current); err != nil {
+			return err
+		}
 		if err := set("name", *edit.Name); err != nil {
 			return err
 		}
@@ -174,5 +176,5 @@ func (s *Store) IsLocked(itemID, field string) bool {
 		SELECT count(*) FROM item_value
 		WHERE item_id = ? AND (kind = 'lock:*' OR kind = ?)`,
 		itemID, "lock:"+strings.ToLower(field)).Scan(&n)
-	return err == nil && n > 0
+	return err != nil || n > 0
 }

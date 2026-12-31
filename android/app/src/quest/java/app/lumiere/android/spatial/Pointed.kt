@@ -25,6 +25,7 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
@@ -147,6 +148,7 @@ internal object Slide {
 internal fun SlideLine(
     fraction: Float, modifier: Modifier = Modifier, live: () -> Boolean = { true }, onMiss: () -> Unit = {},
     buffered: Float = 0f, ticks: List<Float> = emptyList(), onMove: (Float) -> Unit = {}, onCancel: (Float) -> Unit, onDone: (Float) -> Unit,
+    fill: Color = Palette.textPrimary,
 ) {
     val hover = remember { MutableInteractionSource() }
     val over by hover.collectIsHoveredAsState()
@@ -160,7 +162,6 @@ internal fun SlideLine(
     val at = (held ?: fraction).coerceIn(0f, 1f)
     val ground = Palette.textMuted.copy(alpha = 0.5f)
     val ahead = Palette.textPrimary.copy(alpha = 0.32f)
-    val fill = Palette.textPrimary
     val gap = Palette.canvas
     val thick by animateFloatAsState(if (over || held != null) 8f else 5f, label = "line")
     val thumb by animateFloatAsState(if (over || held != null) 1f else 0f, label = "thumb")

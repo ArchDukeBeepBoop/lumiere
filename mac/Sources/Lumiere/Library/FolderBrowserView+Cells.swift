@@ -8,82 +8,36 @@ import LumiereKit
 /// than one with a flag: they differ in what a click *does*, which is the whole
 /// distinction, and a grid that both selects and navigates on one click is one
 /// where every mis-aim costs a screen change.
-///
-/// Files and folders are drawn at the same size and in the same flow, which is what
-/// lets one grid hold both — see `FolderBrowserView.cellWidth`. They still differ in
-/// what they show: a folder has a folder mark, a file has its own still or a drawn
-/// card carrying its name.
 extension FolderBrowserView {
 
-    /// One section of the wall: folders, or files, at that section's own tile width.
-    ///
-    /// Fixed columns, counted from the width available, and left-aligned — which is
-    /// what Finder's icon view is and what `.adaptive` cannot be made into.
-    ///
-    /// `.adaptive(minimum:)` stretches its columns to divide the leftover space, so
-    /// tiles drifted apart as the window widened. `.adaptive(minimum:maximum:)` — the
-    /// previous attempt — caps the *tile* but not the column: the columns still
-    /// stretched, the tile sat centred in one, and each row centred itself
-    /// independently, so a row of five and a row of four did not even start at the
-    /// same x. Counting the columns ourselves is the only way to get a tile pitch
-    /// that is exactly tile-plus-gutter with the slack collected at the right edge.
-    func grid(_ entries: [LibraryEntry], width: CGFloat, available: CGFloat) -> some View {
-        LazyVGrid(
-            columns: Self.columns(width: width, available: available),
-            alignment: .leading,
-            spacing: Theme.Space.lg
-        ) {
-            ForEach(entries) { entry in
-                cell(entry).id(entry.id)
-            }
-        }
-    }
-
-    /// As many whole tiles as fit, and never fewer than one.
-    ///
-    /// `+ gutter` on both sides of the division because n tiles carry n-1 gutters:
-    /// without it a width holding exactly four tiles and three gaps reports three.
-    static func columns(width: CGFloat, available: CGFloat) -> [GridItem] {
-        let gutter = Theme.Space.lg
-        let count = max(1, Int((available + gutter) / (width + gutter)))
-        return Array(
-            repeating: GridItem(.fixed(width), spacing: gutter, alignment: .top),
-            count: count
-        )
-    }
-
     @ViewBuilder
-    func cell(_ entry: LibraryEntry) -> some View {
+    func cell(_ entry: LibraryEntry, height: CGFloat) -> some View {
         if selection.isActive {
-            // Folders are selectable too. On these libraries a folder *is* the
-            // unit — marking a season's worth watched means picking the folder,
-            // and excluding them would leave the gesture half-useful.
+            // Folders too: marking a season's worth watched means picking the folder.
             Button { selection.toggle(entry.id) } label: {
-                selectableCell(entry)
+                selectableCell(entry, height: height)
                     .overlay { SelectionOverlay(isSelected: selection.contains(entry.id)) }
             }
             .buttonStyle(.plain)
         } else {
-            navigableCell(entry)
+            navigableCell(entry, height: height)
         }
     }
 
     @ViewBuilder
-    func selectableCell(_ entry: LibraryEntry) -> some View {
+    func selectableCell(_ entry: LibraryEntry, height: CGFloat) -> some View {
         if entry.item.isFolder {
-            folderCell(entry)
+            folderCell(entry, height: height)
         } else {
-            fileCell(entry)
+            fileCell(entry, height: height)
         }
     }
 
     @ViewBuilder
-    func navigableCell(_ entry: LibraryEntry) -> some View {
+    func navigableCell(_ entry: LibraryEntry, height: CGFloat) -> some View {
         if entry.item.isFolder {
-            Button {
-                path.append((id: entry.item.id, name: entry.item.name))
-            } label: {
-                folderCell(entry)
+            Button { open(entry) } label: {
+                folderCell(entry, height: height)
             }
             .buttonStyle(.plain)
             .modifier(MetadataContextMenu(actions: actions(for: entry)))
@@ -91,7 +45,7 @@ extension FolderBrowserView {
             // Straight to playback. A loose file has no metadata worth a detail page,
             // and going through one would add a click to reach the only useful action.
             Button { play(entry) } label: {
-                fileCell(entry)
+                fileCell(entry, height: height)
             }
             .buttonStyle(.plain)
             // Its page and Move live here: a click goes straight to the player.
@@ -104,7 +58,7 @@ extension FolderBrowserView {
     /// A merged file's `id` is the *source* id — see `ItemRecord.mergedFile` — so
     /// playing it means handing back the id of the item it was folded into together
     /// with which of that item's files to open. Everything else plays as itself.
-    private func play(_ entry: LibraryEntry) {
+    func play(_ entry: LibraryEntry) {
         if let owner = entry.item.mergedOwnerId {
             onPlay(owner, entry.item.id)
         } else {
@@ -112,24 +66,20 @@ extension FolderBrowserView {
         }
     }
 
-    /// A video file: a Continue Watching card, at that card's own width.
-    ///
-    /// No longer follows the per-library shape control — that control was always
-    /// documented as governing the *folder* tiles, and now it only does. A loose
-    /// file in one of these libraries has no scraped poster, so its picture is a
-    /// frame grab off the video itself: 16:9, whatever shape the folders above it
-    /// are set to. Drawing it portrait meant a 2:3 frame with the still letterboxed
-    /// inside it, or a drawn plate where a real picture existed.
-    ///
-    /// The card carries its own menu, so it is not wrapped in another.
+    func open(_ folder: LibraryEntry) {
+        path.append((id: folder.item.id, name: folder.item.name))
+    }
+
+    /// A video: its own still, 16:9, whatever the folders above it look like. The card carries its own menu.
     @ViewBuilder
-    func fileCell(_ entry: LibraryEntry) -> some View {
+    func fileCell(_ entry: LibraryEntry, height: CGFloat) -> some View {
         WideCard(
             entry: entry, serverURL: serverURL, pipeline: pipeline,
-            width: fileWidth,
-            titleOverride: fileTitle(entry),
+            width: height * Theme.Art.thumbAspect,
+            titleOverride: shownName(entry),
             metadata: actions(for: entry)
         )
+        .help(fileTitle(entry))
     }
 
     /// A loose video's name here: the filename without its extension, whatever
@@ -151,18 +101,30 @@ extension FolderBrowserView {
         entry.item.isFolder ? entry.item.name : fileTitle(entry)
     }
 
-    func folderCell(_ entry: LibraryEntry) -> some View {
+    /// The name without what every file here shares. Not in search results, which come from many folders.
+    func shownName(_ entry: LibraryEntry) -> String {
+        let name = displayName(entry)
+        return entry.item.isFolder || deepResults != nil ? name : shared.short(name)
+    }
+
+    @ViewBuilder
+    func folderCell(_ entry: LibraryEntry, height: CGFloat) -> some View {
+        if cover == .prints {
+            FolderPlate(entry: entry, held: contents[entry.id] ?? .init(), height: height, serverURL: serverURL, pipeline: pipeline,
+                        name: fileTitle, onPlay: selection.isActive ? nil : { play($0) })
+        } else {
+            plainFolder(entry, width: height * tileAspect)
+        }
+    }
+
+    private func plainFolder(_ entry: LibraryEntry, width: CGFloat) -> some View {
         VStack(alignment: .leading, spacing: Theme.Space.sm) {
             RoundedRectangle(cornerRadius: Theme.Radius.poster)
                 .fill(Theme.Palette.surface)
                 .aspectRatio(tileAspect, contentMode: .fit)
                 .overlay {
-                    // Sized from the tile, not fixed at 30pt. The slider runs
-                    // 100–220, so a fixed glyph was a third of the smallest tile and
-                    // a seventh of the largest — the mark that says "this is a
-                    // folder" got quieter the bigger you made the folder.
                     Image(systemName: "folder")
-                        .font(.system(size: cellWidth * 0.42, weight: .light))
+                        .font(.system(size: width * 0.42, weight: .light))
                         .foregroundStyle(Theme.Palette.accent)
                 }
 
@@ -174,9 +136,7 @@ extension FolderBrowserView {
                 .lineLimit(2, reservesSpace: true)
                 .truncationMode(.middle)
         }
-        // `cellWidth`: the same number the section's columns are built from, so a
-        // tile fills its column exactly and the pitch is tile-plus-gutter.
-        .frame(width: cellWidth)
+        .frame(width: width)
     }
 
     /// What right-clicking a file or folder here offers.
@@ -220,7 +180,8 @@ extension FolderBrowserView {
                 // that could work here. Absent rather than present and shrugging.
                 allowsMetadata: false,
                 showDetails: FolderMove.detailTarget(entry.item) == nil ? nil : { showDetails($0) },
-                moveTo: app?.client == nil || !FolderMove.canMove(entry.item) ? nil : { beginMove([$0]) }
+                moveTo: app?.client == nil || !FolderMove.canMove(entry.item) ? nil : { beginMove([$0]) }, quickMove: quickMove([entry]),
+                showsFolder: deepResults != nil
             )
         )
     }

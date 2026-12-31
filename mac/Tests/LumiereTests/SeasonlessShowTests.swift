@@ -9,13 +9,13 @@ func registerSeasonlessShowTests(_ t: TestRunner) async {
     t.suite("Unnumbered episodes") { t in
         t.test("episodes with one title and no number follow their filenames") {
             func loose(_ id: String, _ file: String) -> LibraryEntry {
-                let data = try! JSONSerialization.data(withJSONObject: ["Id": id, "Name": "Bright Mornings", "Type": "Episode"])
+                let data = try! JSONSerialization.data(withJSONObject: ["Id": id, "Name": "Copper Kite", "Type": "Episode"])
                 var item = ItemRecord(from: try! JellyfinClient.decoder.decode(JellyfinItem.self, from: data),
                                       serverId: "s", syncedAt: Date())
-                item.path = "/tv/Bright Mornings/" + file
+                item.path = "/tv/Copper Kite/" + file
                 return LibraryEntry(item: item, userData: nil)
             }
-            let ordered = [loose("c", "Bright Mornings 10.mkv"), loose("a", "Bright Mornings 2.mkv"), loose("b", "Bright Mornings 3.mkv")]
+            let ordered = [loose("c", "Copper Kite 10.mkv"), loose("a", "Copper Kite 2.mkv"), loose("b", "Copper Kite 3.mkv")]
                 .orderedAsEpisodes(byFilename: false)
             t.expectEqual(ordered.map(\.id), ["a", "b", "c"])
         }

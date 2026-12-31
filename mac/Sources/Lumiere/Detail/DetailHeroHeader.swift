@@ -165,6 +165,7 @@ struct DetailHeroHeader: View {
             originalTitleLine
             dominantFactLine
             metadataLine
+            incompleteLine
 
             HStack(alignment: .top, spacing: Theme.Space.xxl) {
                 VStack(alignment: .leading, spacing: Theme.Space.md) {

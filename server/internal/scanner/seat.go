@@ -69,8 +69,10 @@ func seatLooseEpisodes(db *sql.DB, log *slog.Logger) (int, error) {
 		// Is the season new? If so it is logged as made here, so an undo
 		// removes it rather than leaving an empty season behind.
 		var existed int
-		tx.QueryRow(`SELECT count(*) FROM item WHERE type = 'Season' AND parent_id = ?
-			AND index_number = ?`, l.series, number).Scan(&existed)
+		if err := tx.QueryRow(`SELECT count(*) FROM item WHERE type = 'Season' AND parent_id = ?
+			AND index_number = ?`, l.series, number).Scan(&existed); err != nil {
+			return 0, err
+		}
 		season, err := ensureSeason(tx, l.library, l.series, Layout{Season: number, SeriesPath: l.path})
 		if err != nil {
 			return 0, err

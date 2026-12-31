@@ -66,9 +66,12 @@ func registerLaunchStepTests(_ t: TestRunner) {
             t.expectEqual(LaunchSteps.line("privacy", seconds: 0.4), nil)
             t.expectEqual(LaunchSteps.line("opening the cache", seconds: 45.2),
                           "[launch] slow step: opening the cache took 45.2s")
-            let start = (try? String(contentsOfFile: #filePath.replacingOccurrences(
-                of: "Tests/LumiereTests/HomeShelfShapeTests.swift", with: "Sources/Lumiere/AppModel.swift"),
-                encoding: .utf8)) ?? ""
+            // Opening the cache is the relaunch's own; the rest is shared with a fresh sign-in.
+            let start = ["AppModel", "AppModel+Opening"].map { file in
+                (try? String(contentsOfFile: #filePath.replacingOccurrences(
+                    of: "Tests/LumiereTests/HomeShelfShapeTests.swift", with: "Sources/Lumiere/\(file).swift"),
+                    encoding: .utf8)) ?? ""
+            }.joined()
             for step in ["opening the cache", "privacy", "reading the libraries"] {
                 t.expect(start.contains("launchStep(\"\(step)\")"), "\(step) is timed")
             }

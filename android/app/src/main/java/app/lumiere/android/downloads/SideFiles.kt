@@ -2,15 +2,19 @@ package app.lumiere.android.downloads
 
 import app.lumiere.android.api.Item
 import app.lumiere.android.api.MediaStream
+import app.lumiere.android.api.Segment
 import app.lumiere.android.api.Server
+import app.lumiere.android.api.parseSegments
 import app.lumiere.android.api.sidecars
 import app.lumiere.android.api.tryTo
 import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-/** The subtitle files that lie beside a title on the Mac, kept in [dir] with its saved copy, which holds only those inside it. */
+/** What a title has besides its video, kept in [dir] with its saved copy: its subtitle files, its pictures, and where its intro and credits are. */
 internal class SideFiles(private val dir: File) {
+    val pictures = KeptPictures(dir)
+
     /** The language is in the name because the Mac numbers its files anew when one is added. */
     private fun place(item: Item, stream: MediaStream) =
         File(dir, "${item.id}.${stream.index}-${stream.language.orEmpty().filter(Char::isLetterOrDigit)}.${stream.extension}")
@@ -27,6 +31,19 @@ internal class SideFiles(private val dir: File) {
             part.renameTo(place(item, stream))
         }
     }
+
+    private fun marksOf(id: String) = File(dir, "$id.marks")
+
+    /** All of it, and only what isn't here yet. */
+    suspend fun fetchAll(server: Server, item: Item) = withContext(Dispatchers.IO) {
+        fetch(server, item)
+        pictures.fetch(server, item)
+        val marks = marksOf(item.id)
+        if (!marks.exists()) tryTo { server.segmentsJson(item.id) }.onSuccess { marks.writeText(it) }
+    }
+
+    /** Where the intro and the credits of a saved title are, as the Mac last said. */
+    suspend fun marks(id: String): List<Segment> = withContext(Dispatchers.IO) { runCatching { parseSegments(marksOf(id).readText()) }.getOrDefault(emptyList()) }
 
     /** Lets them go, to be fetched as the Mac has them now. */
     fun forget(item: Item) = item.sidecars.forEach { place(item, it).delete() }

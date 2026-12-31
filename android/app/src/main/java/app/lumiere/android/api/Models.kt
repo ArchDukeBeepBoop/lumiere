@@ -2,7 +2,9 @@ package app.lumiere.android.api
 
 import java.time.Duration
 import java.time.Instant
+import java.time.LocalDate
 import java.time.OffsetDateTime
+import java.time.ZoneId
 
 /** Ticks are Jellyfin's unit: 10,000,000 to the second. */
 const val TICKS_PER_SECOND = 10_000_000L
@@ -59,6 +61,13 @@ data class Item(
     val childCount: Int? = null,
     /** When it was added to the library: the server's ISO date, which sorts as text. */
     val dateCreated: String? = null,
+    val originalTitle: String? = null,
+    val tags: List<String> = emptyList(),
+    /** A show's own episodes, specials left out: null from a Mac that doesn't count them. */
+    val episodes: Int? = null,
+    val episodesWatched: Int? = null,
+    /** What the Mac found wrong with the file itself: see [incomplete]. */
+    val missing: String? = null,
 ) {
     val isAudio get() = type == "Audio"
     val isAlbum get() = type == "MusicAlbum"
@@ -111,6 +120,25 @@ data class Item(
             val episode = indexNumber?.let { "E$it" }
             return listOfNotNull(season, episode).joinToString(" · ").ifEmpty { null }
         }
+}
+
+/** A show's own figures: specials and extras are not counted. */
+data class ShowCounts(val seasons: Int, val episodes: Int, val watched: Int) {
+    val left get() = (episodes - watched).coerceAtLeast(0)
+    val share get() = if (episodes == 0) 0f else (watched.toFloat() / episodes).coerceIn(0f, 1f)
+}
+
+val Item.counts: ShowCounts? get() = episodes?.let { ShowCounts(childCount ?: 0, it, episodesWatched ?: 0) }
+
+/** What is wrong with a video whose file is not all there, in the Mac's words. */
+val Item.incomplete: String? get() = incompleteWords(missing)
+
+fun incompleteWords(why: String?): String? = when (why) {
+    null -> null
+    "empty" -> "This file is empty. Its download never finished."
+    "holes" -> "Parts of this file are missing. It may stop or skip."
+    "cut" -> "This file is cut short. The end is missing."
+    else -> "This file is not complete."
 }
 
 /** "4K" or "HD", else nothing. By its width first: a film with its black bars cut off has lost height, not detail. */
@@ -187,6 +215,9 @@ private fun moment(iso: String?): Instant? = iso?.let { runCatching { OffsetDate
 
 /** Added in the last week and not yet started. */
 val Item.isNew: Boolean get() = !played && positionTicks == 0L && moment(dateCreated)?.isAfter(Instant.now().minus(Duration.ofDays(7))) == true
+
+/** The day any device last played it, where this one is. */
+fun Item.lastPlayedOn(zone: ZoneId): LocalDate? = moment(lastPlayed)?.atZone(zone)?.toLocalDate()
 
 /** Whether any device has played it since [ms], a time by this one's clock. */
 fun Item.playedSince(ms: Long): Boolean = moment(lastPlayed)?.isAfter(Instant.ofEpochMilli(ms)) == true

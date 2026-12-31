@@ -33,6 +33,7 @@ struct ComputerTable: View {
                 .width(min: 90, ideal: 150, max: 190)
             }
             .scrollContentBackground(.hidden)
+            .keepsPlace("computer:\(model.place)", recording: !model.isSearching)
             .contextMenu(forSelectionType: URL.self) { urls in
                 menu(model.shown.filter { urls.contains($0.url) })
             } primaryAction: { urls in open(model.shown.map(\.url).filter(urls.contains)) }

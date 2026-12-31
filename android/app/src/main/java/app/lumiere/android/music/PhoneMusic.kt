@@ -1,7 +1,6 @@
 package app.lumiere.android.music
 
 import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -59,18 +58,20 @@ import app.lumiere.android.ui.ReadOn
 import app.lumiere.android.ui.iosClick
 import app.lumiere.android.ui.kept
 import app.lumiere.android.ui.line
+import app.lumiere.android.ui.pageGround
 import app.lumiere.android.ui.phoneColumns
 import app.lumiere.android.ui.wholeLine
 
-/** A music library on a phone: its title, then one of its five lists at a time. */
+/** A music library on a phone: its title, then its front page or one of its five lists. */
 @Composable
 fun PhoneMusicScreen(state: AppState, view: Item) {
     val server = state.server ?: return
     val userId = state.session?.userId ?: return
     val shelves = kept("shelves") { MusicShelves(server, userId, view.id) }
-    var tab by kept("tab") { mutableStateOf(MusicTab.Albums) }
+    var tab by kept("tab") { mutableStateOf(MusicTab.Listen) }
     var order by kept("order") { mutableStateOf(TrackOrder.Title) }
-    val pages: Pages<*> = when (tab) {
+    val pages: Pages<*>? = when (tab) {
+        MusicTab.Listen -> null
         MusicTab.Albums -> shelves.albums
         MusicTab.Artists -> shelves.artists
         MusicTab.Genres -> shelves.genres
@@ -78,20 +79,24 @@ fun PhoneMusicScreen(state: AppState, view: Item) {
         MusicTab.Playlists -> shelves.playlists
     }
     val grid = rememberLazyGridState()
-    ReadOn(pages, grid)
+    if (pages != null) ReadOn(pages, grid)
     val listed = tab == MusicTab.Artists || tab == MusicTab.Songs
-    LazyVerticalGrid(GridCells.Fixed(coversAcross()), Modifier.fillMaxSize().background(Palette.canvas), state = grid,
+    LazyVerticalGrid(GridCells.Fixed(coversAcross()), Modifier.fillMaxSize().pageGround(), state = grid,
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 120.dp),
         horizontalArrangement = Arrangement.spacedBy(14.dp), verticalArrangement = Arrangement.spacedBy(if (listed) 0.dp else 18.dp)) {
         line { IosLargeTitle(view.name, 0.dp) }
         line { IosSegmented(MusicTab.entries.map { it.name }, tab.ordinal, { tab = MusicTab.entries[it] }, Modifier.padding(vertical = 6.dp)) }
         when (tab) {
+            MusicTab.Listen -> line { PhoneListen(state, server, view.id) }
             MusicTab.Albums -> {
-                line { PhoneTopArtists(state, server, view.id) }
+                line { TopOf(state, server, view.id, artists = false) }
                 items(shelves.albums.rows, key = { it.id }) { AlbumCard(it, server, it.albumArtist) { state.push(Screen.Album(it.id)) } }
             }
-            MusicTab.Artists -> items(shelves.artists.rows, key = { it.item.id }, span = { wholeLine() }) { g ->
-                ArtistRow(g, server) { state.push(Screen.Artist(g.item, view.id, g.ids, g.imageId, g.imageTag)) }
+            MusicTab.Artists -> {
+                line { TopOf(state, server, view.id, artists = true) }
+                items(shelves.artists.rows, key = { it.item.id }, span = { wholeLine() }) { g ->
+                    ArtistRow(g, server) { state.push(Screen.Artist(g.item, view.id, g.ids, g.imageId, g.imageTag)) }
+                }
             }
             MusicTab.Genres -> items(shelves.genres.rows, key = { it.id }) {
                 PhoneGenreCard(it, server) { state.push(Screen.MusicGenre(it.name, view.id)) }
@@ -115,7 +120,7 @@ fun PhoneMusicScreen(state: AppState, view: Item) {
                 AlbumCard(it, server, null) { state.push(Screen.Playlist(it.id, it.name)) }
             }
         }
-        line { Foot(pages) }
+        if (pages != null) line { Foot(pages) }
     }
 }
 

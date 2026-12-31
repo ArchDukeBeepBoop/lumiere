@@ -123,7 +123,7 @@ struct LocalFoldersCard: View {
             message = "That folder's location is no longer recorded. Add it again."
             return
         }
-        await scan(URL(fileURLWithPath: path))
+        await scan(URL(fileURLWithPath: path, isDirectory: true))
     }
 
     private func scan(_ url: URL) async {
@@ -159,6 +159,6 @@ struct LocalFoldersCard: View {
     private func reload() async {
         guard let repository = app.repository else { return }
         // A failed read keeps the list and says so, rather than "no folders".
-        do { folders = try await repository.localLibraries() } catch { app.report("Couldn't read this Mac's folders. \(error.localizedDescription)") }
+        do { folders = try await repository.localLibraries().filter { app.mayName(libraryId: $0.id) } } catch { app.report("Couldn't read this Mac's folders. \(error.localizedDescription)") }
     }
 }

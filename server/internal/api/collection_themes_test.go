@@ -19,7 +19,7 @@ func TestThemeCollectionsByRoomFollowTheLibraryAndSwitchOff(t *testing.T) {
 		s.DB.Exec(`INSERT INTO item (id, type, name, is_folder) VALUES (?, 'CollectionFolder', ?, 1)`, l[0], l[0])
 		s.DB.Exec(`INSERT INTO library_folder (view_id, folder_id) VALUES (?, ?)`, l[0], l[1])
 	}
-	s.SetMeta(metaPrivateLibraries, "vPriv")
+	s.SetMeta(store.MetaPrivateLibraries, "vPriv")
 	title := func(id, lib, tag string) {
 		s.DB.Exec(`INSERT INTO item (id, type, name, is_folder, library_id) VALUES (?, 'Movie', ?, 0, ?)`, id, id, lib)
 		s.AddTags(id, []string{tag})
@@ -31,9 +31,9 @@ func TestThemeCollectionsByRoomFollowTheLibraryAndSwitchOff(t *testing.T) {
 	h := CollectionSuggestHandler{Store: s, Log: slog.New(slog.NewTextHandler(io.Discard, nil))}
 
 	made, _ := h.ThemeCollections(context.Background(), 20)
-	rooms := s.LibraryRooms([]string{"vPriv"})
-	id := s.ThemeCollectionFor("time-loops", false, rooms)
-	if made != 1 || id == "" || s.ThemeCollectionFor("time-loops", true, rooms) != "" {
+	rooms := roomsOf(t, s)
+	id := themeIn(t, s, "time-loops", false, rooms)
+	if made != 1 || id == "" || themeIn(t, s, "time-loops", true, rooms) != "" {
 		t.Fatalf("made %d, main %q", made, id)
 	}
 
@@ -58,7 +58,7 @@ func TestThemeCollectionsByRoomFollowTheLibraryAndSwitchOff(t *testing.T) {
 	}
 	s.SaveThemes(themes)
 	h.ThemeCollections(context.Background(), 20)
-	if s.ThemeCollectionFor("time-loops", false, rooms) != "" {
+	if themeIn(t, s, "time-loops", false, rooms) != "" {
 		t.Fatal("still there after switching off")
 	}
 }
@@ -77,8 +77,8 @@ func TestAThemeCollectionIdentifiedAsASeriesIsPutBackAndGetsItsOwnArt(t *testing
 	}
 	h := CollectionSuggestHandler{Store: s, DataDir: dir, Log: slog.New(slog.NewTextHandler(io.Discard, nil))}
 	h.ThemeCollections(context.Background(), 20)
-	id := s.ThemeCollectionFor("time-loops", false, s.LibraryRooms(nil))
-	if s.ItemValue(id, "art:theme") == "" {
+	id := themeIn(t, s, "time-loops", false, roomsOf(t, s))
+	if valueOf(t, s, id, "art:theme") == "" {
 		t.Fatal("no artwork designed")
 	}
 	// Identified by mistake.
@@ -87,10 +87,10 @@ func TestAThemeCollectionIdentifiedAsASeriesIsPutBackAndGetsItsOwnArt(t *testing
 	h.ThemeCollections(context.Background(), 20)
 	var name string
 	s.DB.QueryRow(`SELECT name FROM item WHERE id = ?`, id).Scan(&name)
-	if name != "Time Loops" || s.ItemValue(id, "tmdb_collection") != "" || s.ItemValue(id, "art:theme") == "" {
+	if name != "Time Loops" || valueOf(t, s, id, "tmdb_collection") != "" || valueOf(t, s, id, "art:theme") == "" {
 		t.Fatalf("not put back: %q", name)
 	}
-	if s.CollectionHolding([]string{"a", "b", "c"}) == id {
+	if held, err := s.CollectionHolding([]string{"a", "b", "c"}, false, roomsOf(t, s)); held != "" || err != nil {
 		t.Fatal("a theme collection was offered for adoption as a series")
 	}
 }

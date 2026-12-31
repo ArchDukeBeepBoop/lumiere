@@ -17,7 +17,7 @@ final class RoomCollections {
     func load(repository: LibraryRepository) async {
         let asked = room
         guard let fresh = try? await repository.roomCollections(limit: Self.shelfLength), asked == room else { return }
-        entries = fresh
+        if entries != fresh { entries = fresh }
     }
 
     func clearForRoomChange() {
@@ -77,6 +77,7 @@ struct RoomCollectionsView: View {
             .padding(.vertical, Theme.Space.xl)
         }
         .polishedScrolling()
+        .keepsPlace("collections")
         .discreetNavigationTitle("Collections")
         .entryActions(entryActions, in: context)
         .task { await load() }

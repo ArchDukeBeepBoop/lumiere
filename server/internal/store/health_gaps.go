@@ -17,20 +17,17 @@ import (
 // more than twenty is a numbering scheme, not a missing download.
 func (s *Store) missingEpisodes() (HealthIssue, error) {
 	issue := HealthIssue{Kind: "MissingEpisodes", Samples: []HealthSample{}}
-	// The aired counts and the dismissed shows and seasons are read once, and
+	// The aired counts and the ignored seasons are read once, and
 	// the episodes unsorted, rather than looked up and sorted per row in SQL:
 	// this check alone took two seconds of a report run after every sync.
-	dismissedShows := s.dismissedKeys("MissingEpisodes")
-	dismissedSeasons := s.dismissedKeys("MissingEpisodesSeason")
-	airedBySeason := map[string]int{}
-	if aired, err := s.DB.Query(`SELECT item_id, CAST(value AS INTEGER) FROM item_value WHERE kind = 'tmdb:aired'`); err == nil {
-		for aired.Next() {
-			var id string
-			var n int
-			aired.Scan(&id, &n)
-			airedBySeason[id] = n
-		}
-		aired.Close()
+	all, err := s.ignored()
+	if err != nil {
+		return issue, err
+	}
+	ignored := all["MissingEpisodesSeason"]
+	airedBySeason, err := s.airedBySeason()
+	if err != nil {
+		return issue, err
 	}
 	rows, err := s.DB.Query(`
 		SELECT COALESCE(ep.season_id, ep.parent_id, ''), COALESCE(ep.series_id, ''),
@@ -59,7 +56,7 @@ func (s *Store) missingEpisodes() (HealthIssue, error) {
 		if err := rows.Scan(&id, &seriesID, &series, &number, &episode, &path); err != nil {
 			return issue, err
 		}
-		if dismissedShows[seriesID] || dismissedSeasons[id] {
+		if ignored[id] {
 			continue
 		}
 		aired := airedBySeason[id]
@@ -99,7 +96,6 @@ func (s *Store) missingEpisodes() (HealthIssue, error) {
 		if len(gaps) == 0 {
 			continue
 		}
-		issue.Count += len(gaps)
 		sh, ok := shows[sn.seriesID]
 		if !ok {
 			sh = &show{id: sn.seriesID, name: sn.series, folder: filepath.Dir(sn.folder)}
@@ -113,15 +109,13 @@ func (s *Store) missingEpisodes() (HealthIssue, error) {
 	}
 	sort.SliceStable(showOrder, func(a, b int) bool { return shows[showOrder[a]].count > shows[showOrder[b]].count })
 	for _, id := range showOrder {
-		if len(issue.Samples) >= healthSamples {
-			break
-		}
 		sh := shows[id]
 		issue.Samples = append(issue.Samples, HealthSample{
 			ID:    sh.id,
 			Name:  fmt.Sprintf("%s — %d missing: %s", sh.name, sh.count, strings.Join(sh.parts, "; ")),
 			Path:  sh.folder,
 			Parts: sh.seasons,
+			Of:    sh.count,
 		})
 	}
 	return issue, nil
@@ -215,4 +209,23 @@ func Ranges(numbers []int) string {
 		i = j + 1
 	}
 	return strings.Join(out, ", ")
+}
+
+// airedBySeason is how many episodes of each season have aired.
+func (s *Store) airedBySeason() (map[string]int, error) {
+	rows, err := s.DB.Query(`SELECT item_id, CAST(value AS INTEGER) FROM item_value WHERE kind = 'tmdb:aired'`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]int{}
+	for rows.Next() {
+		var id string
+		var n int
+		if err := rows.Scan(&id, &n); err != nil {
+			return nil, err
+		}
+		out[id] = n
+	}
+	return out, rows.Err()
 }

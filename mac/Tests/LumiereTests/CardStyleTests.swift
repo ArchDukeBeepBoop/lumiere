@@ -77,7 +77,7 @@ func registerCardStyleTests(_ t: TestRunner) async {
         t.test("drawings are bounded and dropped on a room change; the picker is not shown in the room") {
             t.expect(source("Sources/Lumiere/Design/Cards/CelCard.swift").contains("totalCostLimit"))
             t.expect(source("Sources/Lumiere/RoomShared.swift").contains("PencilDrawings.shared.clear()"))
-            t.expect(source("Sources/Lumiere/Settings/SettingsView+General.swift")
+            t.expect(source("Sources/Lumiere/Settings/SettingsPageView.swift")
                 .contains("if !app.isShowingPrivateLibraries { LibraryCardsCard("))
         }
     }

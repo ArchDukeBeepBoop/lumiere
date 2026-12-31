@@ -48,7 +48,7 @@ extension LibraryDatabase {
             // History, newest first: "watched recently" found ~26,000 watched
             // rows by `played` and sorted them all to keep 120, twice a home
             // rebuild (Continue Series and Because You Watched) — 0.18 s each on
-            // the real cache. With a date in the index it walks the newest
+            // the real cache. With both columns in the index it walks the newest
             // in order and stops. See `HomeProfileTests`.
             try db.create(index: "userData_on_played_recent", on: "userData",
                           columns: ["played", "lastPlayedDate"], ifNotExists: true)
@@ -92,6 +92,24 @@ extension LibraryDatabase {
                     year INTEGER, overall INTEGER, best INTEGER) WITHOUT ROWID;
                 CREATE TABLE factVersion (tag TEXT NOT NULL);
                 """)
+        }
+
+        migrator.registerMigration("v35_item_library_type") { db in
+            // A library's titles without reading its episodes: Anime was 27,000
+            // rows for 875 shows, at every shelf, card and count (2026-12-27).
+            try db.create(index: "item_on_library_type", on: "item",
+                          columns: ["libraryId", "type", "contentDate"], ifNotExists: true)
+            // One value covers nearly every row in both, and SQLite preferred
+            // them to the useful ones: a genre list read all 56,000 rows.
+            try db.execute(sql: "DROP INDEX IF EXISTS item_extra_type; DROP INDEX IF EXISTS item_on_serverId")
+            // The change feed stamped a show it touched with the show's own date
+            // instead of its newest episode's, which put it in the wrong place in
+            // Latest. The feed is right now; this mends the ones already stamped.
+            try LibraryRepository.refreshEveryShowDate(in: db)
+        }
+
+        migrator.registerMigration("v36_missing") { db in
+            try db.alter(table: "item") { $0.add(column: "missing", .text) }
         }
     }
 }

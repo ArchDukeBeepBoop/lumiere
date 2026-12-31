@@ -15,9 +15,7 @@ import (
 // and the answer to "where did episode twelve go" is usually "next door".
 func (s *Store) misfiledEpisodes() (HealthIssue, error) {
 	issue := HealthIssue{Kind: "MisfiledEpisodes", Samples: []HealthSample{}}
-	// Unsorted and without a per-row lookup: the folders are sorted here, and
-	// the dismissed ones read once. The report runs after every sync.
-	dismissed := s.dismissedKeys("MisfiledEpisodes")
+	// Unsorted: the folders are sorted here. The report runs after every sync.
 	rows, err := s.DB.Query(`
 		SELECT id, COALESCE(series_name, ''), path
 		FROM item
@@ -36,9 +34,6 @@ func (s *Store) misfiledEpisodes() (HealthIssue, error) {
 		var f file
 		if err := rows.Scan(&f.id, &f.series, &f.path); err != nil {
 			return issue, err
-		}
-		if dismissed[f.id] {
-			continue
 		}
 		if _, ok := FolderSeason(f.path); !ok {
 			continue
@@ -74,14 +69,11 @@ func (s *Store) misfiledEpisodes() (HealthIssue, error) {
 			if f.season == majority {
 				continue
 			}
-			issue.Count++
-			if len(issue.Samples) < healthSamples {
-				issue.Samples = append(issue.Samples, HealthSample{
-					ID:   f.id,
-					Name: fmt.Sprintf("%s — %s sits in the season %d folder among season %d files", f.series, f.named, folderSeason, majority),
-					Path: f.path,
-				})
-			}
+			issue.Samples = append(issue.Samples, HealthSample{
+				ID:   f.id,
+				Name: fmt.Sprintf("%s — %s sits in the season %d folder among season %d files", f.series, f.named, folderSeason, majority),
+				Path: f.path,
+			})
 		}
 	}
 	return issue, nil

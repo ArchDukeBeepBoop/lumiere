@@ -54,6 +54,7 @@ struct StorageView: View {
             .padding(.vertical, Theme.Space.xl)
         }
         .polishedScrolling()
+        .keepsPlace("storage", order: board.rawValue)
         .discreetNavigationTitle("Storage")
         .task(id: app.isShowingPrivateLibraries) { await load() }
         .onChange(of: app.isShowingPrivateLibraries) { stats = nil }

@@ -16,6 +16,7 @@ import app.lumiere.android.api.albums
 import app.lumiere.android.api.collections
 import app.lumiere.android.api.ifThere
 import app.lumiere.android.api.inWatchOrder
+import app.lumiere.android.api.newestCollections
 import app.lumiere.android.api.nextInCollection
 import app.lumiere.android.api.pictureFor
 import app.lumiere.android.api.similar
@@ -44,7 +45,8 @@ internal data class HomeExtras(
     val finish: List<Item> = emptyList(),
     /** A title watched lately, with others like it. */
     val because: List<Pair<Item, List<Item>>> = emptyList(),
-    val collections: List<Item> = emptyList(),
+    /** The newest collections, each with its titles. */
+    val collections: List<Pair<Item, List<Item>>> = emptyList(),
     /** The collections given a row of their own, each with its titles. */
     val pinned: List<Pair<Item, List<Item>>> = emptyList(),
     val franchise: NextIn? = null,
@@ -104,9 +106,9 @@ private suspend fun AppState.readExtras(titles: HomeTitles, old: HomeExtras): Pa
         }.awaitAll()
     }.takeIf { isTv }
     val collections = part(old.collections) {
-        wanted(server.collections(userId, 0, 60)).filter { it.backdropTag != null || it.primaryTag != null }.take(12)
-            .map { async { it.takeIf { allShown(server.children(userId, it.id)) } } }.awaitAll().filterNotNull()
-    }.takeIf { isTv }
+        enough(12) { server.newestCollections(userId, it) }.map { async { it to server.children(userId, it.id) } }.awaitAll()
+            .filter { (_, held) -> held.size > 1 && allShown(held) }
+    }
     val pinned = part(old.pinned) {
         settings.pinnedCollections.map { id ->
             async { ifThere { server.item(userId, id) }?.let { it to inWatchOrder(server.children(userId, id), server.watchOrder(id)) } }
@@ -120,7 +122,7 @@ private suspend fun AppState.readExtras(titles: HomeTitles, old: HomeExtras): Pa
         }
     }.takeIf { isTv }
     HomeExtras(films.await(), series.await(), cartoons.await(), genres.await(), pictures.await(), finish?.await().orEmpty(),
-        because?.await().orEmpty(), collections?.await().orEmpty(), pinned?.await().orEmpty(), franchise?.await()) to whole
+        because?.await().orEmpty(), collections.await(), pinned?.await().orEmpty(), franchise?.await()) to whole
 }
 
 /** Of a collection's titles: whether none is the other room's. One that is keeps the whole collection off Home. */

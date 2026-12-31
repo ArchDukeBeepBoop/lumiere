@@ -63,6 +63,7 @@ extension ServerBrowserView {
                     if scope == .albums { TopAlbumsRow(context: musicContext) } else { TopArtistsRow(context: musicContext) }
                 }
             }
+            .keepsPlace(placeKey, recording: appliedFilter.isEmpty)
         } else {
             // A reader wraps the list so the alphabet rail has something to scroll.
             ScrollViewReader { proxy in
@@ -103,6 +104,7 @@ extension ServerBrowserView {
                             .padding(.vertical, Theme.Space.lg)
                     }
                 }
+                .keepsPlace(placeKey, order: "\(trackSort)\(trackSortAscending)", recording: appliedFilter.isEmpty)
                 // Overlaid: a track list must not become narrower the moment it
                 // grows past thirty rows.
                 .overlay(alignment: .trailing) {
@@ -121,4 +123,6 @@ extension ServerBrowserView {
             }
         }
     }
+
+    var placeKey: String { "server:\(currentId):\(scope)" }
 }

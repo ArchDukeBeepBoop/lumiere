@@ -18,11 +18,15 @@ import (
 
 	"lumiere-server/internal/api"
 	"lumiere-server/internal/config"
+	"lumiere-server/internal/leaks"
 	"lumiere-server/internal/scanner"
 )
 
 func main() {
 	cfg := config.Load()
+	if cfg.FindPrivateNames {
+		os.Exit(findPrivateNames(cfg))
+	}
 	outliveTheController()
 	log := newLogger(cfg.DataDir)
 	background.SetLogger(log)
@@ -32,20 +36,8 @@ func main() {
 	db := openLibrary(&cfg, log)
 	hidePrivatePaths(db)
 	scanner.RepairIfNew(db, log)
-	// Collections and Playlists exist, and every collection is in one. See
-	// store.EnsureContainerLibraries.
-	if homed, err := db.EnsureContainerLibraries(); err != nil {
-		log.Error("could not ensure the Collections and Playlists libraries", "error", err)
-	} else if homed > 0 {
-		log.Info("collections filed into their library", "count", homed)
-	}
-	// Today's list of collections beside the backups, before anything else
-	// can go wrong. See store.WriteCollectionsExport.
-	if path, err := db.WriteCollectionsExport(cfg.BackupDir); err != nil {
-		log.Warn("collections list not written", "error", err)
-	} else {
-		log.Info("collections list written", "path", path)
-	}
+	scanner.KeepFilesChecked(db, log)
+	settleCollections(db, cfg, log)
 	defer db.Close()
 
 	identity, err := api.ResolveIdentity(cfg.DataDir, cfg.Addr)
@@ -61,6 +53,7 @@ func main() {
 	}
 	log.Info("identity", "id", identity.ServerID, "name", identity.ServerName)
 	keepWitness(db, cfg, identity.ServerID, log)
+	leaks.EveryNight(db, leaks.Places(home(), cfg.DataDir), log)
 
 	system := api.SystemHandler{Identity: identity}
 	auth := api.AuthHandler{Store: db, Identity: identity, Log: log, Throttle: api.NewThrottle()}
@@ -79,13 +72,9 @@ func main() {
 	mux.HandleFunc("POST /Lumiere/Setup/Account", auth.CreateAccount)
 
 	// Everything else needs a token.
-	imageCache := sweptImageCache(cfg, log)
-
 	items := api.ItemsHandler{Store: db, Identity: identity, Log: log}
-	images := api.ImagesHandler{
-		Store: db, Log: log,
-		Cache: imageCache,
-	}
+	pictures := &api.PictureKeeper{}
+	images := api.ImagesHandler{Store: db, Log: log, Cache: sweptImageCache(cfg, log), Lost: pictures.Lost}
 
 	authed := http.NewServeMux()
 	authed.HandleFunc("GET /Users/Me", auth.CurrentUser)
@@ -111,6 +100,7 @@ func main() {
 		ImageDir: filepath.Join(cfg.CacheDir, "images"),
 		Log:      log,
 	}
+	keepPictures(pictures, db, cfg, items, meta, log)
 	authed.HandleFunc("GET /Metadata/Status", meta.Status)
 	authed.HandleFunc("POST /Metadata/Key", meta.SetKey)
 
@@ -213,8 +203,7 @@ func main() {
 	edit := api.EditHandler{Store: db, Log: log}
 	authed.HandleFunc("POST /Items/{id}", edit.Edit)
 
-	registerContainers(authed, db, items, cfg.DataDir, log)
-	registerPrivate(authed, db)
+	registerPrivate(authed, db, registerContainers(authed, db, items, cfg.DataDir, log))
 
 	// Taking content out. See api.RemovalHandler.
 	removal := api.RemovalHandler{Store: db, Log: log}
@@ -224,6 +213,7 @@ func main() {
 	authed.HandleFunc("DELETE /Items/{id}", removal.Delete)
 	authed.HandleFunc("POST /Items/{id}/Restore", removal.Restore)
 	authed.HandleFunc("POST /Items/Untrash", removal.Untrash)
+	authed.HandleFunc("POST /Items/Trash", removal.Trash)
 	itemRefresh := api.ItemRefreshHandler{
 		Store: db, DataDir: cfg.DataDir,
 		ImageDir: filepath.Join(cfg.CacheDir, "images"), Log: log,

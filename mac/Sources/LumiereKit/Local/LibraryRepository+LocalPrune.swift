@@ -33,7 +33,7 @@ public extension LibraryRepository {
                              arguments: [LocalLibrary.serverId])
                 .map { (id: $0["id"] as String, path: $0["path"] as String) }
         }
-        let gone = rows.filter { LocalPresence.isGone($0.path, exists: exists) }.map(\.id)
+        let gone = await DiskQueue.read { rows.filter { LocalPresence.isGone($0.path, exists: exists) }.map(\.id) }
         guard !gone.isEmpty else { return 0 }
         try await database.writer.write { db in
             for id in gone {

@@ -27,7 +27,10 @@ public extension LibraryRepository {
     /// the library title it is. Files never opened are absent.
     func filePlaces(for urls: [URL]) async throws -> [URL: FilePlace] {
         let files = urls.filter(\.isFileURL)
-        let byId = Dictionary(files.map { (LocalLibrary.id(for: $0.path), $0) }, uniquingKeysWith: { a, _ in a })
+        // A file's id follows its links, which asks the disk about each one.
+        let byId = await DiskQueue.read {
+            Dictionary(files.map { (LocalLibrary.id(for: $0.path), $0) }, uniquingKeysWith: { a, _ in a })
+        }
         let byPath = Dictionary(files.map { ($0.path, $0) }, uniquingKeysWith: { a, _ in a })
         let privacy = privacyFilter()
         let server = serverId
@@ -66,17 +69,20 @@ public extension LibraryRepository {
         }
     }
 
-    /// The names directly inside a folder that hold only a private library's
-    /// files, so browsing with the room closed does not name them. Empty with
-    /// the room open.
+    /// The names directly inside a folder that hold only a private library's files, so
+    /// browsing with the room closed does not name them. Empty with the room open.
     func privateNames(in folder: URL) async throws -> Set<String> {
-        guard roomLibraryIds.isEmpty, let privacy = privacyFilter() else { return [] }
+        let ids = try await everyPrivateLibrary()
+        guard roomLibraryIds.isEmpty, !ids.isEmpty else { return [] }
+        let hidden = Self.inLibraries(ids)
         let root = folder.path.hasSuffix("/") ? folder.path : folder.path + "/"
         return try await database.writer.read { db in
             var seen: [String: Bool] = [:]
+            // Rows written for opened files say nothing here. See `PrivateFiles`.
             let rows = try Row.fetchCursor(db, sql: """
-                SELECT item.path AS path, (\(privacy)) AS shown FROM item WHERE item.path >= ? AND item.path < ?
-                """, arguments: [root, String(root.dropLast()) + "0"])
+                SELECT item.path AS path, NOT \(hidden) AS shown FROM item WHERE item.path >= ? AND item.path < ?
+                AND COALESCE(item.libraryId, '') NOT IN (?, ?)
+                """, arguments: [root, String(root.dropLast()) + "0", LocalLibrary.openedLibraryId, LocalLibrary.privateOpenedLibraryId])
             while let row = try rows.next() {
                 let path: String = row["path"]
                 let name = String(path.dropFirst(root.count).prefix { $0 != "/" })
@@ -87,22 +93,11 @@ public extension LibraryRepository {
         }
     }
 
-    /// Drops what is in a private library from files found by a search.
+    /// Drops what is in a private library from files found by a search or kept in a
+    /// list. Everything stays with the room open.
     func withoutPrivateFiles(_ items: [BrowseItem]) async throws -> [BrowseItem] {
-        var hidden: [URL: Set<String>] = [:]
-        var kept: [BrowseItem] = []
-        for item in items {
-            // Any folder on the way down may be the private one.
-            var step = item.url
-            var isHidden = false
-            while step.path != "/", !isHidden {
-                let parent = step.deletingLastPathComponent()
-                if hidden[parent] == nil { hidden[parent] = try await privateNames(in: parent) }
-                isHidden = hidden[parent]?.contains(step.lastPathComponent) == true
-                step = parent
-            }
-            if !isHidden { kept.append(item) }
-        }
-        return kept
+        guard roomLibraryIds.isEmpty else { return items }
+        let hidden = try await privateFiles(among: items.map(\.url))
+        return hidden.isEmpty ? items : items.filter { !hidden.contains($0.url) }
     }
 }

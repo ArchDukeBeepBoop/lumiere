@@ -36,12 +36,11 @@ func registerTitleSortTests(_ t: TestRunner) {
 @MainActor
 func registerFranchiseNamingTests(_ t: TestRunner) {
     t.test("franchise naming follows each library's title order") {
-        let defaults = UserDefaults(suiteName: "franchise-naming-test")!
-        defaults.removePersistentDomain(forName: "franchise-naming-test")
-        LibraryTitleOrder.set(.folderThenRomaji, for: "private", in: defaults)
+        let defaults = scratchDefaults()
+        LibraryTitleOrder.set(.folderThenRomaji, for: "shorts", in: defaults)
         LibraryTitleOrder.set(.romajiThenTitle, for: "anime", in: defaults)
         LibraryTitleOrder.set(.standard, for: "films", in: defaults)
-        t.expectEqual(LibraryTitleOrder.franchiseNaming(in: defaults), ["private": "folder", "anime": "romaji"])
+        t.expectEqual(LibraryTitleOrder.franchiseNaming(in: defaults), ["shorts": "folder", "anime": "romaji"])
     }
 }
 

@@ -7,7 +7,7 @@ import (
 
 func TestChangeLogFollowsAddEditWatchAndRemove(t *testing.T) {
 	s := testStore(t)
-	start := s.LatestChange()
+	start, _ := s.LatestChange()
 	if start < 1 {
 		t.Fatalf("the first token is 1, not %d", start)
 	}
@@ -44,7 +44,7 @@ func TestChangeLogFollowsAddEditWatchAndRemove(t *testing.T) {
 
 func TestChangesComeInPages(t *testing.T) {
 	s := testStore(t)
-	start := s.LatestChange()
+	start, _ := s.LatestChange()
 	for _, id := range []string{"a", "b", "c"} {
 		s.DB.Exec(`INSERT INTO item (id, type, name, is_folder) VALUES (?, 'Movie', ?, 0)`, id, id)
 	}
@@ -60,13 +60,14 @@ func TestChangesComeInPages(t *testing.T) {
 
 func TestWaitingReturnsWhenSomethingChanges(t *testing.T) {
 	s := testStore(t)
-	since := s.LatestChange()
+	since, _ := s.LatestChange()
 	go func() {
 		time.Sleep(200 * time.Millisecond)
 		s.DB.Exec(`INSERT INTO item (id, type, name, is_folder) VALUES ('x', 'Movie', 'X', 0)`)
 	}()
 	began := time.Now()
-	if got := s.WaitForChange(since, 10*time.Second, nil); got <= since {
+	s.WaitForChange(since, 10*time.Second, nil)
+	if got, _ := s.LatestChange(); got <= since {
 		t.Fatal("returned without a change")
 	}
 	if time.Since(began) > 3*time.Second {
@@ -76,13 +77,13 @@ func TestWaitingReturnsWhenSomethingChanges(t *testing.T) {
 
 func TestTrimmingKeepsTheCounterAndResetsOldTokens(t *testing.T) {
 	s := testStore(t)
-	old := s.LatestChange()
+	old, _ := s.LatestChange()
 	s.DB.Exec(`INSERT INTO item (id, type, name, is_folder) VALUES ('a', 'Movie', 'A', 0)`)
 	s.DB.Exec(`UPDATE change_log SET at = '2000-01-01T00:00:00Z'`)
 	if err := s.TrimChanges(); err != nil {
 		t.Fatal(err)
 	}
-	latest := s.LatestChange()
+	latest, _ := s.LatestChange()
 	if latest <= old {
 		t.Fatal("the counter went back")
 	}

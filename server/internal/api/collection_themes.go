@@ -24,10 +24,8 @@ const minThemeSize = 3
 // lookups caps the keyword requests: the whole backlog overnight, a few when
 // someone is waiting on a response.
 func (h CollectionSuggestHandler) ThemeCollections(ctx context.Context, lookups int) (made, changed int) {
-	rooms := h.Store.LibraryRooms(h.privateViews())
 	if token := metadata.ReadToken(h.DataDir); token != "" {
 		tmdb := metadata.NewTMDB(token)
-		skippedRaw, _ := h.Store.Meta(store.MetaLookupSkipped)
 		// The whole backlog, paced like the naming pass, within the run's
 		// time: 120 a day left a rebuilt library three weeks from its themes.
 		for _, t := range h.Store.UntaggedTitles(lookups) {
@@ -35,10 +33,6 @@ func (h CollectionSuggestHandler) ThemeCollections(ctx context.Context, lookups 
 				break
 			}
 			time.Sleep(250 * time.Millisecond)
-			if strings.Contains(","+skippedRaw+",", ","+rooms.View[h.Store.ItemLibrary(t[0])]+",") {
-				h.Store.SetItemValue(t[0], "keywords:checked", "1")
-				continue
-			}
 			words, err := tmdb.Keywords(ctx, t[1] == "Series", t[2])
 			if mark, stop := keywordOutcome(err); stop {
 				break
@@ -47,9 +41,18 @@ func (h CollectionSuggestHandler) ThemeCollections(ctx context.Context, lookups 
 				h.Store.SetItemValue(t[0], "keywords:checked", "1")
 				continue
 			}
-			h.Store.AddTags(t[0], words)
-			h.Store.SetItemValue(t[0], "keywords:checked", "1")
+			if h.Store.AddTags(t[0], words) == nil {
+				h.Store.SetItemValue(t[0], "keywords:checked", "1")
+			}
 		}
+	}
+	collecting.Lock()
+	defer collecting.Unlock()
+	// Read after the look-ups: a library can have been made private meanwhile.
+	rooms, err := h.Store.LibraryRooms()
+	if err != nil {
+		h.Log.Warn("collections: which libraries are private could not be read", "error", err)
+		return 0, 0
 	}
 	// Each room builds from its own list, from its own titles (2026-12-20).
 	for _, private := range []bool{false, true} {
@@ -86,7 +89,7 @@ func (h CollectionSuggestHandler) roomThemes(private bool, themes []store.Theme,
 	}
 	collectionOf := map[string]string{}
 	for _, c := range all {
-		if inRoom := c.Library != "" && rooms.Private[c.Library]; inRoom != private {
+		if !rooms.In(c.Library, private) {
 			continue
 		}
 		if !listed[c.Slug] {
@@ -111,7 +114,9 @@ func (h CollectionSuggestHandler) roomThemes(private bool, themes []store.Theme,
 		}
 		if existing != "" {
 			h.reclaim(existing, theme)
-			if a, r := h.Store.SyncLinks(existing, members); a+r > 0 {
+			if a, r, err := h.Store.SyncLinks(existing, members); err != nil {
+				continue
+			} else if a+r > 0 {
 				changed++
 			}
 			if theme.Rule != "" {
@@ -145,7 +150,7 @@ func roomMembers(s *store.Store, theme store.Theme, private bool, rooms store.Li
 	found, ok := s.ThemeMembers(theme)
 	for _, m := range found {
 		library := s.ItemLibrary(m)
-		if rooms.Excluded[library] || rooms.Private[library] != private {
+		if in, known := rooms.Room(library); !known || in != private || rooms.Excluded[library] {
 			continue
 		}
 		out = append(out, m)
@@ -165,7 +170,7 @@ type themeView struct {
 // Themes is GET /Lumiere/Collections/Themes: the main room's list, or the
 // private room's with ?private=1 (level 18), each with what it finds there.
 func (h CollectionSuggestHandler) Themes(w http.ResponseWriter, r *http.Request) {
-	private := r.URL.Query().Get("private") == "1"
+	private := inRoom(r)
 	themes, ok := h.Store.ThemesFor(private)
 	if !ok {
 		// Never the defaults in place of a list that failed to read: the app
@@ -173,10 +178,15 @@ func (h CollectionSuggestHandler) Themes(w http.ResponseWriter, r *http.Request)
 		writeJSON(w, http.StatusInternalServerError, errorBody{"could not read the themes"})
 		return
 	}
-	rooms := h.Store.LibraryRooms(h.privateViews())
+	rooms, err := h.Store.LibraryRooms()
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, errorBody{"could not read the library"})
+		return
+	}
 	out := []themeView{}
 	for _, t := range themes {
 		found, _ := roomMembers(h.Store, t, private, rooms)
+		t.Keywords, t.Genres = append([]string{}, t.Keywords...), append([]string{}, t.Genres...)
 		out = append(out, themeView{t, len(found)})
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"Themes": out})
@@ -198,7 +208,7 @@ func (h CollectionSuggestHandler) SetThemes(w http.ResponseWriter, r *http.Reque
 			t.Custom = true
 		}
 	}
-	if err := h.Store.SaveThemesFor(r.URL.Query().Get("private") == "1", body.Themes); err != nil {
+	if err := h.Store.SaveThemesFor(inRoom(r), body.Themes); err != nil {
 		writeJSON(w, http.StatusInternalServerError, errorBody{"could not save"})
 		return
 	}
@@ -207,6 +217,9 @@ func (h CollectionSuggestHandler) SetThemes(w http.ResponseWriter, r *http.Reque
 
 // RunThemes is POST /Lumiere/Collections/Themes/Run.
 func (h CollectionSuggestHandler) RunThemes(w http.ResponseWriter, r *http.Request) {
+	if _, err := h.Store.LibraryRooms(); unread(w, h.Log, err) {
+		return
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 	defer cancel()
 	made, changed := h.ThemeCollections(ctx, 20)

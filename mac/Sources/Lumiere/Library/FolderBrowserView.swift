@@ -41,14 +41,13 @@ struct FolderBrowserView: View {
     @State var deepResults: [LibraryEntry]?
     @State var selection = BatchSelection()
     @State var moving: [LibraryEntry] = []  // The Move sheet's items. See +Move.
-    @State var scrollPlace = ScrollPosition(edge: .top)  // See +Place.
-    @State var restoredPlace: String?
+    @State var loadedId: String?  // The folder `entries` is of. See +Place.
     /// One folder's listing per parent id, for the column layout. Kept across
     /// navigation on purpose: walking back up a path you already opened should not
     /// re-read every level above you.
     @State var columnCache: [String: [LibraryEntry]] = [:]
 
-    @Environment(\.displayScale) private var scale
+    @Environment(\.displayScale) var scale
     /// Same key as LibraryGridView's tile-size control — one preference for every
     /// grid, not a per-library setting.
     @AppStorage("gridTileWidth") var tileWidth: Double = Double(Theme.Art.posterWidth)
@@ -57,11 +56,20 @@ struct FolderBrowserView: View {
     @State var draftTileWidth: Double = Double(Theme.Art.posterWidth)
     /// The shared menu's state. See `EntryActionState`.
     @State var entryState = EntryActionState()
-    /// Portrait or landscape tiles, per library.
-    ///
-    /// Per library rather than global: a folder of films wants posters, a folder
-    /// of clips and home video wants frame grabs.
-    @AppStorage("folderTileShape") var tileShapeRaw = ""
+    /// What each folder on screen holds. See `FolderContents`.
+    @State var kept = FolderPageKept()
+    @State var contents: [String: FolderContents] = [:]
+    /// The folders beside the open one, for stepping to the next.
+    @State var siblings: [LibraryEntry] = []
+    /// What the open folder's file names have in common. See `SharedName`.
+    @State var shared = SharedName.none
+    @State var peek = FolderPeek()
+    /// What a jump led to, and which jump. See `FolderJumping`.
+    @State var pointedOut: String?
+    @State var followed: UUID?
+    /// How folders are drawn and in what order, each library its own.
+    @AppStorage(FolderCover.storageKey) var coverRaw = ""
+    @AppStorage(FolderArrangement.storageKey) var arrangementRaw = ""
     /// Icons, list or columns, remembered per library. See `FolderViewMode`.
     @AppStorage(FolderViewMode.storageKey) var viewModeRaw = ""
 
@@ -70,25 +78,12 @@ struct FolderBrowserView: View {
         FolderViewMode.mode(for: libraryId, in: viewModeRaw)
     }
 
-    // Not private: FolderBrowserView+Cells.swift draws with these.
-    var isLandscape: Bool {
-        tileShapeRaw.split(separator: ",").contains(Substring(libraryId))
-    }
+    var cover: FolderCover { PerLibrary.value(for: libraryId, in: coverRaw) ?? .prints }
+    var arrangement: FolderArrangement { PerLibrary.value(for: libraryId, in: arrangementRaw) ?? .name }
 
-    /// The shape a folder tile takes. Files no longer follow it — see `fileCell`.
-    ///
-    /// Square by default, which is what Finder's icon view is and what these walls
-    /// are for. A folder has no artwork to be a shape *of*: the tile is a glyph and a
-    /// name, and at 2:3 that glyph floated in the middle of a plate two-thirds of
-    /// which was empty — a column of tall grey rectangles standing in for the one
-    /// thing on this screen that has nothing to show.
-    var tileAspect: CGFloat {
-        isLandscape ? Theme.Art.thumbAspect : 1
-    }
-
-    /// One width for every tile, folder or file, so both flow in one grid. A
-    /// landscape tile is 1.6 times the poster width.
-    var cellWidth: CGFloat { CGFloat(tileWidth) * (isLandscape ? 1.6 : 1) }
+    /// A plain folder's own size. The other kind takes its width from what it holds.
+    var tileAspect: CGFloat { cover == .wide ? Theme.Art.thumbAspect : 1 }
+    var cellWidth: CGFloat { CGFloat(tileWidth) * (cover == .wide ? 1.6 : 1) }
 
     /// How wide a video file is drawn: exactly a Continue Watching card.
     ///
@@ -106,22 +101,12 @@ struct FolderBrowserView: View {
                             card: Theme.Art.continueCardWidth)
     }
 
-    /// The two shapes, kept apart. Sorted folders-first already, so splitting the
-    /// list preserves the order rather than inventing one.
-    var visibleFolders: [LibraryEntry] { visibleEntries.filter { $0.item.isFolder } }
-
-    /// Files, in the order of the names actually printed under them.
-    ///
-    /// Re-sorted rather than left in the repository's order, which is by the
-    /// item's metadata name — and a wall labelled with filenames but ordered by
-    /// something else is one you cannot scan, and one the A–Z rail cannot point
-    /// into honestly.
-    var visibleFiles: [LibraryEntry] {
-        visibleEntries
-            .filter { !$0.item.isFolder }
-            .sorted {
-                displayName($0).localizedStandardCompare(displayName($1)) == .orderedAscending
-            }
+    /// In the chosen order, folders before files, by the names printed on them.
+    var arranged: [LibraryEntry] {
+        let shown = visibleEntries
+        return kept.order.value(for: .init(entries: shown, contents: contents, arrangement: arrangement)) {
+            arrangement.sorted(shown, contents: contents, name: { displayName($0) })
+        }
     }
 
     var currentId: String { path.last?.id ?? libraryId }
@@ -135,23 +120,21 @@ struct FolderBrowserView: View {
         // filename here, so that has to match; the metadata name is kept as a
         // second key because it is sometimes the tidier of the two and someone
         // typing it should not come up empty.
-        let here = entries.filter {
-            displayName($0).lowercased().contains(needle)
-                || $0.item.name.lowercased().contains(needle)
+        return kept.found.value(for: .init(entries: entries, deep: deepResults, needle: needle)) {
+            withDeepResults(entries.filter {
+                displayName($0).lowercased().contains(needle) || $0.item.name.lowercased().contains(needle)
+            })
         }
-        return withDeepResults(here)
     }
 
     /// Folders and files share one rail. They are sorted folders-first, so the
     /// letters point at whichever comes first under each — which is what someone
     /// jumping to "S" in a folder of both actually wants.
     var railDestinations: [String: String] {
-        AlphabetIndex.firstIds(
-            in: visibleFolders + visibleFiles,
-            id: { $0.id },
-            sortKey: { displayName($0) },
-            name: { displayName($0) }
-        )
+        let arranged = arranged
+        return kept.rail.value(for: .init(entries: arranged, shared: shared, isSearch: deepResults != nil)) {
+            AlphabetIndex.firstIds(in: arranged, id: { $0.id }, sortKey: { shownName($0) }, name: { shownName($0) })
+        }
     }
 
     var body: some View {
@@ -175,25 +158,31 @@ struct FolderBrowserView: View {
                     onMarkWatched: { await batchWatched($0) },
                     onAddToCollection: nil,
                     onAddToPlaylist: nil,
-                    onMove: app?.client == nil ? nil : { beginBatchMove() }
+                    onMove: app?.client == nil ? nil : { beginBatchMove() }, quickMove: quickMove(chosen),
+                    onShowInFinder: app?.showInFinder(chosen.map(\.item))
                 )
                 .transition(.move(edge: .bottom))
             }
         }
         .animation(Theme.Motion.transition, value: selection.isActive)
         .task(id: currentId) { await load() }
+        .onChange(of: currentId) {
+            peek.entry = nil
+            if currentId != app?.folderJump?.folderId { pointedOut = nil }
+        }
         .stepsBack(while: !path.isEmpty) { path = path.dropLast() }
         .onChange(of: path.map(\.id), initial: true) { old, new in pathChanged(initial: old == new && new.isEmpty) }
+        // After the line above, which puts back the folder this library was left in.
+        .onChange(of: app?.folderJump, initial: true) { followJump() }
         .task(id: shelfFilter + "\u{1}" + currentId) { await searchBelow() }
         // A whole reload, unlike the paged grids: this is one folder's listing,
         // it does not page, and the tick on a file is the thing most likely to
         // have changed while the player was over this view.
-        // Every change, including a sync of this library: a folder wall is one
-        // listing rather than a paged grid, so reloading it costs nothing to
-        // reload and is the only way new files appear.
+        // Every change, a sync of this library included: it is the only way new
+        // files appear.
         .onLibraryChange { _ in
             await load()
-            columnCache.removeAll()
+            await refreshColumns()
         }
     }
 
@@ -237,16 +226,13 @@ struct FolderBrowserView: View {
             .labelledHelp("Select several files and act on all of them")
 
             viewModeControl
-            // The tile controls only mean something to the wall: a list has no
-            // tiles to shape or resize, and a column pane is a fixed width by
-            // definition. Showing them disabled would be three dead controls.
+            arrangementControl
+            // A list and a column have no tiles.
             if viewMode == .icon {
-                shapeControl
+                coverControl
                 tileSizeControl
             }
-            Text("\(visibleEntries.count) items")
-                .font(Theme.Font.caption)
-                .foregroundStyle(Theme.Palette.textMuted)
+            if let countText { Text(countText).font(Theme.Font.caption).foregroundStyle(Theme.Palette.textMuted) }
         }
         .font(Theme.Font.body)
         .lineLimit(1)
@@ -256,24 +242,7 @@ struct FolderBrowserView: View {
 
     private func batchWatched(_ played: Bool) async {
         await selection.run { await repository.setPlayed(itemId: $0, played: played) }
-        await load()
-    }
-
-    // Not private: FolderBrowserView+Cells.swift re-reads the folder after a
-    // right-click command changes something in it.
-    func load() async {
-        isLoading = true
-        shelfFilter = ""
-        // Navigation ends a selection. Carrying one into another folder means
-        // acting on things you can no longer see.
         selection.end()
-        defer { isLoading = false }
-        // At the top of a library the id to ask for is *not* the library's own —
-        // that is a view id and nothing is filed under it. See libraryRootChildren.
-        entries = (try? await (path.isEmpty
-            ? repository.libraryRootChildren(libraryId: libraryId)
-            : repository.folderChildren(parentId: currentId))) ?? []
-        // Only meaningful at the root: an empty subfolder really is empty.
-        neverSynced = entries.isEmpty && path.isEmpty
+        await load()
     }
 }

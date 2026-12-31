@@ -67,8 +67,33 @@ do
 done
 echo "    season shelves are referenced"
 
+# Side by side, as a run is mostly waiting: ten seconds instead of seventy. Each
+# part has a name of its own, because macOS keeps preferences by process name.
 echo "==> Testing"
-swift run LumiereTests
-
-echo "==> Testing the server controls"
-swift run ControlTests
+BIN="$(swift build --show-bin-path)"
+LOGS="$ROOT/.build/test-logs"
+mkdir -p "$LOGS"
+PARTS=4
+RUNS=""
+# Every name before any start: macOS scans a program by name as it starts, and kills
+# it if the file can't be opened because a name is being replaced just then.
+for part in $(seq 1 $PARTS); do ln -f "$BIN/LumiereTests" "$BIN/LumiereTests$part"; done
+for part in $(seq 1 $PARTS); do
+	LUMIERE_PART="$part/$PARTS" "$BIN/LumiereTests$part" > "$LOGS/part$part.log" 2>&1 &
+	RUNS="$RUNS part$part:$!"
+done
+"$BIN/ControlTests" > "$LOGS/controls.log" 2>&1 &
+RUNS="$RUNS controls:$!"
+FAILED=0
+for run in $RUNS; do
+	name="${run%%:*}"
+	# A part that stopped halfway has no last line, whatever it returned.
+	if wait "${run##*:}" && grep -iE "(tests|all) passed" "$LOGS/$name.log" > /dev/null; then
+		echo "    $name: $(tail -1 "$LOGS/$name.log")"
+	else
+		echo "    FAIL: $name" >&2
+		cat "$LOGS/$name.log" >&2
+		FAILED=1
+	fi
+done
+exit $FAILED

@@ -4,7 +4,7 @@ import LumiereKit
 /// Light from the artwork, spilling in from the window's edges — the way
 /// visionOS lets a film light the room around it. Shown only in the Private
 /// Room's dark theme, where there is darkness for it to fall on, and only
-/// while Settings › Privacy › "Glow from the artwork" is on.
+/// while Settings › Private Room › "Glow from the artwork" is on.
 ///
 /// The colours come from an 8-point decode of the backdrop: two averages,
 /// top and bottom, so a sunset reads warm above and dark below. No full

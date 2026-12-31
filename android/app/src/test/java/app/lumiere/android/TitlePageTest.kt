@@ -38,6 +38,13 @@ class TitlePageTest {
         assertEquals(0, opensAt(all.map { it.copy(played = true) }, null))
     }
 
+    @Test fun `regression - a show goes on where it was left, though nothing before it was watched`() {
+        val all = (1..4).map { episode("$it", n = it).copy(parentIndexNumber = 1) }
+        val left = all.map { if (it.id == "3") it.copy(positionTicks = 9, lastPlayed = "2026-12-29") else if (it.id == "2") it.copy(positionTicks = 9, lastPlayed = "2026-12-01") else it }
+        assertEquals("the one left last", "3", startOf(left)?.id)
+        assertEquals("one watched again to its end is not left", "1", startOf(all.map { if (it.id == "3") it.copy(positionTicks = 9, played = true) else it })?.id)
+    }
+
     /** The Mac names no next episode of a show nobody has started, and lists its specials first: 159 shows opened with one. */
     @Test fun `regression - a new show starts with its first episode, not a special`() {
         val special = episode("special").copy(parentIndexNumber = 0)

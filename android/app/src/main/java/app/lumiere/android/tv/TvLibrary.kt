@@ -19,15 +19,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.PlaylistPlay
-import androidx.compose.material.icons.filled.Download
-import androidx.compose.material.icons.filled.Folder
-import androidx.compose.material.icons.filled.Movie
-import androidx.compose.material.icons.filled.Star
-import androidx.compose.material.icons.filled.Tv
-import androidx.compose.material.icons.filled.VideoLibrary
-import androidx.compose.material.icons.filled.ViewInAr
+import androidx.compose.material.icons.filled.History
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -57,14 +49,15 @@ import androidx.tv.material3.Surface
 import app.lumiere.android.AppState
 import app.lumiere.android.Flavor
 import app.lumiere.android.api.Item
-import app.lumiere.android.api.LibraryOrder
-import app.lumiere.android.api.genres
+import app.lumiere.android.api.Seen
 import app.lumiere.android.downloads.DownloadsScreen
 import app.lumiere.android.ui.CollectionsScreen
 import app.lumiere.android.ui.FavouritesScreen
+import app.lumiere.android.ui.HistoryScreen
 import app.lumiere.android.ui.LibraryShelf
 import app.lumiere.android.ui.LocalInTvLibrary
 import app.lumiere.android.ui.Mark
+import app.lumiere.android.ui.Marks
 import app.lumiere.android.ui.OnPage
 import app.lumiere.android.ui.Palette
 import app.lumiere.android.ui.PlaylistsScreen
@@ -73,10 +66,11 @@ import app.lumiere.android.ui.Symbols
 import app.lumiere.android.ui.TvPill
 import app.lumiere.android.ui.TvSpace
 import app.lumiere.android.ui.TvType
-import app.lumiere.android.ui.answer
+import app.lumiere.android.ui.counted
 import app.lumiere.android.ui.hoverFocuses
 import app.lumiere.android.ui.kept
 import app.lumiere.android.ui.leftSideways
+import app.lumiere.android.ui.pageGround
 import app.lumiere.android.ui.shelfOf
 import app.lumiere.android.ui.shuffle
 import app.lumiere.android.videoLibraries
@@ -84,23 +78,16 @@ import kotlinx.coroutines.delay
 
 /** What the Library page can be on, [key] telling one from another whatever joins or leaves the list. */
 private sealed class Shelf(val key: String, val name: String, val icon: ImageVector) {
-    class Library(val view: Item) : Shelf(view.id, view.name, when {
-        view.collectionType == "movies" -> Icons.Default.Movie
-        view.collectionType == "tvshows" -> Icons.Default.Tv
-        view.name.contains("3D", ignoreCase = true) -> Icons.Default.ViewInAr
-        view.collectionType.isNullOrEmpty() -> Icons.Default.Folder
-        else -> Icons.Default.VideoLibrary
-    }) {
+    class Library(val view: Item, cards: String) : Shelf(view.id, view.name, Marks.of(view, cards)) {
         /** One of no kind, such as 3D or My Videos, is folders on disk, and is browsed as folders. */
         val inFolders: Boolean get() = view.collectionType.isNullOrEmpty()
     }
-    data object Favourites : Shelf("favourites", "Favourites", Icons.Default.Star)
-    data object Collections : Shelf("collections", "Collections", Icons.Default.VideoLibrary)
-    data object Playlists : Shelf("playlists", "Playlists", Icons.AutoMirrored.Filled.PlaylistPlay)
-    data object Downloads : Shelf("downloads", "Downloaded", Icons.Default.Download)
+    data object Favourites : Shelf("favourites", "Favourites", Symbols.starOutline)
+    data object History : Shelf("history", "History", Marks.stub)
+    data object Collections : Shelf("collections", "Collections", Marks.boxSet)
+    data object Playlists : Shelf("playlists", "Playlists", Marks.runningOrder)
+    data object Downloads : Shelf("downloads", "Downloaded", Symbols.download)
 }
-
-private enum class Choosing { Order, Genre, Letter }
 
 /**
  * The Library page: which library, in a slim capsule at the left that opens when the remote reaches it; its name, order and
@@ -111,7 +98,7 @@ fun TvLibraryScreen(state: AppState, first: String? = null) {
     val server = state.server ?: return
     val userId = state.session?.userId ?: return
     val shelves by remember(state) { derivedStateOf {
-        state.videoLibraries.map { Shelf.Library(it) } + listOf(Shelf.Favourites, Shelf.Collections, Shelf.Playlists, Shelf.Downloads)
+        state.videoLibraries.map { Shelf.Library(it, state.settings.cardStyles) } + listOf(Shelf.Favourites, Shelf.History, Shelf.Collections, Shelf.Playlists, Shelf.Downloads)
     } }
     var at by kept("at") { mutableStateOf(first) }
     val current = shelves.firstOrNull { it.key == at } ?: shelves.first()
@@ -120,15 +107,14 @@ fun TvLibraryScreen(state: AppState, first: String? = null) {
     val shelf = library?.let { key(it.id) { shelfOf(state, server, userId, it.id) } }
     val page = remember { FocusRequester() }
 
-    BoxWithConstraints(Modifier.fillMaxSize().background(Palette.ground)) {
+    BoxWithConstraints(Modifier.fillMaxSize().pageGround()) {
         val band = maxHeight * TvSpace.strip
-        var choosing by remember(current.key) { mutableStateOf<Choosing?>(null) }
-        val genres = library?.let { key(it.id) { answer("genres ${it.id}") { server.genres(userId, it.id) }.value } }.orEmpty()
+        var letters by remember(current.key) { mutableStateOf(false) }
         Column(Modifier.fillMaxSize()) {
             Row(Modifier.fillMaxWidth().height(band).padding(start = TvSpace.margin, end = TvSpace.margin, bottom = 12.dp),
                 verticalAlignment = Alignment.Bottom) {
                 Text(current.name, style = TvType.title, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-                if (library != null && shelf != null) Filters(shelf, genres.isNotEmpty(), { choosing = it }) { state.shuffle(library) }
+                if (library != null && shelf != null) Filters(shelf, { state.filtering = shelf }, { letters = true }) { state.shuffle(library) }
             }
             Box(Modifier.fillMaxSize().focusRequester(page).focusGroup()) {
                 CompositionLocalProvider(LocalInTvLibrary provides true) {
@@ -137,6 +123,7 @@ fun TvLibraryScreen(state: AppState, first: String? = null) {
                             if (shelf == null) TvFolderBrowser(state, current.view) else TvLibraryGrid(state, current.view, shelf) { strip = it }
                         }
                         Shelf.Favourites -> FavouritesScreen(state)
+                        Shelf.History -> HistoryScreen(state)
                         Shelf.Collections -> CollectionsScreen(state)
                         Shelf.Playlists -> PlaylistsScreen(state)
                         Shelf.Downloads -> DownloadsScreen(state)
@@ -147,38 +134,27 @@ fun TvLibraryScreen(state: AppState, first: String? = null) {
         // Deep in the grid the band tells of the chosen title instead. It covers the band, never the posters.
         StripOverlay(strip, server, Modifier.fillMaxWidth().height(band))
         LibrarySwitcher(state, shelves, current.key, page, Modifier.align(Alignment.CenterStart)) { at = it }
-        if (shelf != null) choosing?.let { Chooser(it, shelf, genres) { choosing = null } }
+        if (shelf != null && letters) TvChooser("Starting From", ('A'..'Z').map { it.toString() }, shelf.query.from, onPick = { shelf.ask(shelf.query.copy(from = it)) }, onClose = { letters = false })
     }
 }
 
 @Composable
-private fun Filters(shelf: LibraryShelf, hasGenres: Boolean, choose: (Choosing) -> Unit, shuffle: () -> Unit) {
+private fun Filters(shelf: LibraryShelf, more: () -> Unit, letter: () -> Unit, shuffle: () -> Unit) {
     val q = shelf.query
     @Composable fun Pill(label: String, on: Boolean = false, onClick: () -> Unit) =
         TvPill(onClick, selected = on) { Text(label, style = MaterialTheme.typography.titleSmall) }
-    Row(Modifier.clip(RoundedCornerShape(50)).background(Palette.surface.copy(alpha = 0.72f)).padding(5.dp),
+    Row(Modifier.clip(RoundedCornerShape(50)).background(Palette.surface).padding(5.dp),
         horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-        TvPill({ choose(Choosing.Order) }) {
+        TvPill(more, selected = q.count > 0) {
             Mark(Symbols.sort, size = 14.dp)
             Spacer(Modifier.width(6.dp))
-            Text(q.sorted.label, style = MaterialTheme.typography.titleSmall)
+            Text(q.sorted.label + if (q.count > 0) ", ${counted(q.count, "filter")}" else "", style = MaterialTheme.typography.titleSmall)
         }
-        Pill("Unwatched", q.unwatched) { shelf.ask(q.copy(unwatched = !q.unwatched)) }
+        if (q.count > 0) Pill("Clear") { shelf.ask(q.widened()) }
+        Pill("Unwatched", q.seen == Seen.Unwatched) { shelf.ask(q.copy(seen = Seen.Unwatched.takeIf { q.seen != it })) }
         Pill("Favourites", q.starred) { shelf.ask(q.copy(starred = !q.starred)) }
-        if (hasGenres) Pill(q.genre ?: "Genre", q.genre != null) { choose(Choosing.Genre) }
-        Pill(q.from?.let { "From $it" } ?: "Letter", q.from != null) { choose(Choosing.Letter) }
+        Pill(q.from?.let { "From $it" } ?: "Letter", q.from != null, letter)
         Pill("Shuffle", onClick = shuffle)
-    }
-}
-
-@Composable
-private fun Chooser(choosing: Choosing, shelf: LibraryShelf, genres: List<String>, close: () -> Unit) {
-    val q = shelf.query
-    when (choosing) {
-        Choosing.Order -> TvChooser("Sort", LibraryOrder.entries.map { it.label }, q.sorted.label, allLabel = null,
-            onPick = { label -> shelf.ask(q.copy(order = LibraryOrder.entries.first { it.label == label }, from = null)) }, onClose = close)
-        Choosing.Genre -> TvChooser("Genre", genres, q.genre, onPick = { shelf.ask(q.copy(genre = it)) }, onClose = close)
-        Choosing.Letter -> TvChooser("Starting From", ('A'..'Z').map { it.toString() }, q.from, onPick = { shelf.ask(q.copy(from = it)) }, onClose = close)
     }
 }
 

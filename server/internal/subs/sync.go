@@ -100,8 +100,6 @@ func AudioSpeech(ctx context.Context, ffmpeg, video string, audioTrack int) ([]b
 	if err := command.Start(); err != nil {
 		return nil, 0, err
 	}
-	defer command.Wait()
-
 	const perBucket = 8000 / sampleRate
 	reader := bufio.NewReaderSize(output, 1<<20)
 	var peaks []float64
@@ -122,6 +120,13 @@ func AudioSpeech(ctx context.Context, ffmpeg, video string, audioTrack int) ([]b
 		if err != nil {
 			break
 		}
+	}
+	// Half the sound fits a shift too, and a wrong one.
+	if err := command.Wait(); err != nil {
+		if ctx.Err() != nil {
+			return nil, 0, ctx.Err()
+		}
+		return nil, 0, fmt.Errorf("the sound could not be read to its end")
 	}
 	if len(peaks) == 0 {
 		return nil, 0, fmt.Errorf("no audio decoded")

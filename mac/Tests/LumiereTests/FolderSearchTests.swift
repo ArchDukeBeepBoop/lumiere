@@ -56,7 +56,7 @@ func registerFolderSearchTests(_ t: TestRunner) async {
         }
         t.test("the folder view searches below, in every view mode") {
             let view = source("Sources/Lumiere/Library/FolderBrowserView.swift")
-            t.expect(view.contains("return withDeepResults(here)") && view.contains("await searchBelow()"))
+            t.expect(view.contains("withDeepResults(entries.filter {") && view.contains("await searchBelow()"))
             t.expect(source("Sources/Lumiere/Library/FolderBrowserView+Wall.swift")
                 .contains("case .column: if deepResults == nil { columnContent } else { emptyOr(listContent) }"),
                      "columns never applied the filter at all")

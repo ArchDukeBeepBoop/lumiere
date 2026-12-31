@@ -87,10 +87,7 @@ func registerSpotlightMixTests(_ t: TestRunner) {
         }
 
         t.test("each launch gets a new session number, and keeps it") {
-            // Its own defaults suite so the real one is untouched by a test.
-            let defaults = UserDefaults(suiteName: "lumiere.tests.spotlight")!
-            defaults.removeObject(forKey: "s")
-
+            let defaults = scratchDefaults()
             let first = Spotlight.beginSession(in: defaults, key: "s")
             let second = Spotlight.beginSession(in: defaults, key: "s")
             t.expectEqual(second, first + 1)

@@ -4,7 +4,7 @@ import LumiereKit
 /// The first-run guide: from an empty server to something to watch.
 ///
 /// Opens by itself on a new server (no libraries, or an account just made),
-/// and again from Settings › Your Setup. Every step writes the same settings
+/// and again from Settings › At a Glance. Every step writes the same settings
 /// Settings shows, so nothing set here is hidden anywhere afterwards — and
 /// every step can be skipped.
 struct SetupGuide: View {

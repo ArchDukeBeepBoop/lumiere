@@ -27,4 +27,13 @@ class PlaybackRulesTest {
         assertTrue(Playback.connectionLost(PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED))
         assertTrue(Playback.connectionLost(PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT))
     }
+
+    /** regression: a file that was empty, or on a disk that was asleep, was blamed on the sign-in. */
+    @Test fun `regression - a file the Mac can't send is not a sign-in gone wrong`() {
+        assertTrue(Playback.refused(401).contains("signing out"))
+        assertTrue(Playback.refused(null).contains("signing out"))
+        assertTrue(Playback.refused(422).contains("empty"))
+        assertTrue(Playback.refused(503).contains("disk"))
+        listOf(404, 422, 503).forEach { assertFalse(Playback.refused(it).contains("signing out")) }
+    }
 }

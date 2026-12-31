@@ -3,7 +3,10 @@ package scanner
 import (
 	"database/sql"
 	"log/slog"
-	"os"
+	"strings"
+
+	"lumiere-server/internal/safefs"
+	"lumiere-server/internal/store"
 )
 
 // dropGoneImages removes image rows whose files no longer exist.
@@ -14,7 +17,12 @@ import (
 // deleted 328 such originals before it learnt to leave them alone. With the
 // row gone the item simply has no picture, which the frame pass and the
 // artwork fetch both know how to fix.
+//
+// Only pictures kept elsewhere: one in this server's own folder is brought back
+// from where it came from, and its record is what says where. See
+// api.PictureKeeper.
 func dropGoneImages(db *sql.DB, log *slog.Logger) (int, error) {
+	own := (&store.Store{DB: db}).CacheRoot("")
 	rows, err := db.Query(`SELECT item_id, kind, idx, path FROM image`)
 	if err != nil {
 		return 0, err
@@ -27,10 +35,14 @@ func dropGoneImages(db *sql.DB, log *slog.Logger) (int, error) {
 	for rows.Next() {
 		var k key
 		var path string
-		if rows.Scan(&k.item, &k.kind, &k.idx, &path) != nil {
+		if err := rows.Scan(&k.item, &k.kind, &k.idx, &path); err != nil {
+			rows.Close()
+			return 0, err
+		}
+		if own != "" && strings.HasPrefix(path, own+"/") {
 			continue
 		}
-		if _, err := os.Stat(path); os.IsNotExist(err) {
+		if safefs.Gone(path) {
 			gone = append(gone, k)
 		}
 	}

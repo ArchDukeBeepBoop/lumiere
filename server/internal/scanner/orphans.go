@@ -6,6 +6,7 @@ import (
 	"sort"
 	"strings"
 
+	"lumiere-server/internal/safefs"
 	"lumiere-server/internal/store"
 )
 
@@ -65,6 +66,9 @@ func AdoptOrphanFiles(db *store.Store, roots []Root, log *slog.Logger) (adopted,
 				adopted++
 			}
 			continue
+		}
+		if !safefs.Gone(o.path) {
+			continue // could not be looked at
 		}
 		if _, err := db.Remove(o.id); err == nil {
 			removed++

@@ -75,7 +75,12 @@ class StageWiringTest {
 
     // A private film went on for whoever put the headset on next.
     @Test fun `regression - a private film closes as the headset comes off, and one not yet known counts as private`() {
-        val off = Sources.body(space, "override fun onHMDUnmounted()")
+        // Told by the headset, by its lying still where it can't tell, or by its going to sleep.
+        assertTrue(Sources.body(space, "override fun onHMDUnmounted()").contains("closePrivate("))
+        assertTrue(Sources.body(space, "private fun watchForStillness()").contains("closePrivate("))
+        assertTrue("it is watched", space.contains("runCatching { watchForStillness() }"))
+        assertTrue(Sources.body(space, "override fun onStop()").contains("isInteractive) closePrivate("))
+        val off = Sources.body(space, "private fun closePrivate(why: String)")
         assertTrue(off.contains("if (!closes || !Theater.isPrivate()) return"))
         assertTrue("the room behind it too", off.contains("Front.app.takenOff()"))
         assertTrue("its place kept", off.contains("Theater.leave?.invoke() ?: finishAndRemoveTask()"))

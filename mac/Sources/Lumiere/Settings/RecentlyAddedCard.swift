@@ -12,7 +12,7 @@ struct RecentlyAddedCard: View {
     @AppStorage(RecentlyAddedPolicy.storageKey) private var stored = ""
 
     private var candidates: [LibraryRecord] {
-        app.libraries.filter(\.holdsPlayableVideo)
+        app.nameableLibraries.filter(\.holdsPlayableVideo)
     }
 
     var body: some View {

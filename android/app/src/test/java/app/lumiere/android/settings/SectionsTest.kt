@@ -4,6 +4,7 @@ import androidx.compose.runtime.snapshots.Snapshot
 import app.lumiere.android.FakeStore
 import app.lumiere.android.Flavor
 import app.lumiere.android.PrefNames
+import app.lumiere.android.PrefStore
 import app.lumiere.android.Prefs
 import app.lumiere.android.QuestPlaces
 import app.lumiere.android.Sources
@@ -20,7 +21,7 @@ class SectionsTest {
     private val titles = all.map { it.title }
 
     /** Set elsewhere: from a player, a menu or a remote. */
-    private val elsewhere = setOf("fillsScreen", "roomBlursCovers", "tvBlursCovers", "phoneUpNextMerged", "tvUpNextMerged")
+    private val elsewhere = setOf("fillsScreen", "roomBlursCovers", "tvBlursCovers", "phoneUpNextMerged", "tvUpNextMerged", "cardStyles")
 
     @Test fun `no setting is listed twice, and none is without a name`() {
         assertEquals(titles.toSet().size, titles.size)
@@ -29,7 +30,7 @@ class SectionsTest {
 
     @Test fun `regression - every preference can be set on the app that goes by it`() {
         val headsetOnly = setOf("questArtBackdrop", "questGlowFollows", "questTouchSounds", "questLightsOnPause", "questScreenGlow", "questFilmLight", "questClosesPrivate")
-        val phoneOnly = setOf("videoInBackground", "subtitleLift", "keepAwake", "remoteTouchpad")
+        val phoneOnly = setOf("videoInBackground", "subtitleLift", "keepAwake", "remoteTouchpad", "phonePosters")
         val tvOnly = setOf("pictureTone", "filmsWarm", "lampBright", "showsClock", "screensaverMinutes", "focusSound", "homeRows", "phoneRemote")
         val notPhone = setOf("skipCountdown", "episodesOpenPage", "bannerPreviews", "libraryColumns")
         val others = when {
@@ -38,7 +39,7 @@ class SectionsTest {
             Flavor.phone -> headsetOnly + tvOnly + notPhone + "wallpaperColours"
             else -> headsetOnly + phoneOnly + "wallpaperColours"
         }
-        assertEquals(others.sorted(), (prefs.keys - Prefs.INTERNAL - elsewhere - all.mapNotNull { it.key }.toSet()).sorted())
+        assertEquals(others.sorted(), (prefs.keys - PrefStore.INTERNAL - elsewhere - all.mapNotNull { it.key }.toSet()).sorted())
     }
 
     @Test fun `the room's look and Up Next are set for the app that is open`() {
@@ -61,7 +62,7 @@ class SectionsTest {
             assertEquals(toggle.title, !was, toggle.on)
             prefs.reset(toggle.key)
         }
-        assertEquals("a choice taken and given back is not a change", emptyList<Prefs.Change>(), prefs.changes())
+        assertEquals("a choice taken and given back is not a change", emptyList<PrefStore.Change>(), prefs.changes())
     }
 
     /** Whether a page that has [read] something is drawn again after [change], as Compose decides it. */
@@ -129,6 +130,35 @@ class SectionsTest {
         assertEquals("en", prefs.subtitleLanguage)
     }
 
+    @Test fun `what few look for waits to be asked for, and one that was changed never hides`() {
+        val home = sections.single { it.name == "Home & Library" }
+        val (shown, more) = home.split(false, prefs)
+        assertTrue("there is something to ask for", more >= 2)
+        assertEquals(home.options.size, shown.size + more)
+        val away = home.options.filterIsInstance<Opt.Toggle>().first { it !in shown }
+        away.turn()
+        assertTrue(away.title, away in home.split(false, prefs).first)
+        assertEquals(home.options.size to 0, home.split(true, prefs).let { it.first.size to it.second })
+        assertEquals("one alone is just shown", 2 to 0, Section("Two", home.icon, "", listOf(shown[0], away.also { prefs.reset(it.key) })).split(false, prefs).let { it.first.size to it.second })
+    }
+
+    @Test fun `a search knows a setting by its name, its note, its section and what others call it`() {
+        assertEquals("Incomplete words, any order", emptyList<Opt>(), sections.find("  "))
+        assertTrue(sections.find("cards rating").any { it.key == "ratingsOnCards" })
+        assertTrue(sections.find("oled").any { it.key == "background" })
+        assertTrue(sections.find("home warm quartz").isEmpty())
+        assertTrue("the one so named leads", sections.find("ratings").first().title.contains("rating", true))
+    }
+
+    @Test fun `a setting that does nothing says what would make it work, by the name on the screen`() {
+        prefs.playsNext = false
+        val clips = all.single { it.key == "nextAfterClips" }
+        assertEquals("Works when “${PrefNames.of("playsNext")}” is On.", clips.blocked())
+        prefs.playsNext = true
+        assertEquals(null, clips.blocked())
+        all.forEach { o -> o.key?.let { prefs.reset(it) } }
+    }
+
     @Test fun `on screen it is said plainly`() {
         val said = all.flatMap { listOf(it.title, it.note) }
         assertEquals(emptyList<String>(), said.filter { " \u2014 " in it || " \u2013 " in it || " · " in it || "Apple" in it || "Google" in it })
@@ -136,7 +166,7 @@ class SectionsTest {
     }
 
     @Test fun `the headset leads with itself and leaves the Mac's work to the Mac`() {
-        assertEquals(if (Flavor.quest) "Headset" else "Your Setup", sections.first().name)
+        assertEquals(if (Flavor.quest) "Headset" else "At a Glance", sections.first().name)
         assertEquals(!Flavor.quest, "Libraries & Folders" in titles)
         assertEquals(!Flavor.quest, "Send diagnostics to the Mac" in titles)
         assertTrue("Your Changes" in titles)
@@ -150,6 +180,24 @@ class SectionsTest {
         listOf("Dim at Night", "Phone Remote", "Diagnostics").forEach { name ->
             assertTrue("$name is the TV's", ".takeIf { Flavor.tv }" in quick.substringAfter("Switch(\"$name\"").substringBefore("Switch(\""))
         }
+    }
+
+    /** regression: on a phone every section ran down one page, and what was looked for was far down it. */
+    @Test fun `regression - each section has a page of its own, and the first page only lists them`() {
+        assertEquals("none is left out of the list, or twice in it", sections.map { it.name }.toSet() to sections.size, inGroups(sections).flatten().let { all -> all.map { it.name }.toSet() to all.size })
+        sections.forEach { assertTrue("${it.name} says what is in it", it.about.length in 10..60) }
+        val first = Sources.main("settings/PhoneSettings.kt").substringAfter("fun PhoneSettings(").substringBefore("fun PhoneSettingsPage(")
+        assertTrue("state.push(Screen.SettingsPage(section.name))" in first)
+        assertFalse("a section's settings are on the first page", "split(" in first)
+        assertTrue("is Screen.SettingsPage -> PhoneSettingsPage(state, screen.section)" in Sources.main("App.kt"))
+    }
+
+    @Test fun `the list says how many of a section were changed`() {
+        val playback = sections.single { it.name == "Playback" }
+        assertEquals(0, playback.changed(prefs))
+        prefs.playsNext = false; prefs.stillWatchingAfter = 0
+        assertEquals(2 to 0, playback.changed(prefs) to sections.single { it.name == "Appearance" }.changed(prefs))
+        prefs.reset("playsNext"); prefs.reset("stillWatchingAfter")
     }
 
     @Test fun `regression - one list, and each page draws it`() {

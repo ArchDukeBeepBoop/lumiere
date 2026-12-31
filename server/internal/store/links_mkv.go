@@ -2,6 +2,7 @@ package store
 
 import (
 	"database/sql"
+	"errors"
 	"time"
 
 	"lumiere-server/internal/media"
@@ -83,15 +84,17 @@ type PlayRange struct {
 // to the item that carries it. Nil where the file has no ordered edition.
 func (s *Store) LinkedChapters(itemID string) ([]PlayRange, error) {
 	var ordered int
-	if err := s.DB.QueryRow(`SELECT ordered FROM mkv_segment WHERE item_id = ?`, itemID).Scan(&ordered); err != nil || ordered == 0 {
+	if err := s.DB.QueryRow(`SELECT ordered FROM mkv_segment WHERE item_id = ?`, itemID).Scan(&ordered); err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return nil, err
+	}
+	if ordered == 0 {
 		return nil, nil
 	}
 	rows, err := s.DB.Query(`
 		SELECT l.start_ns, l.end_ns, COALESCE(l.link_uid, ''), COALESCE(l.title, ''),
-		       COALESCE(m.item_id, ''), COALESCE(i.path, '')
+		       COALESCE(i.id, ''), COALESCE(i.path, '')
 		FROM mkv_link l
-		LEFT JOIN mkv_segment m ON m.uid = l.link_uid
-		LEFT JOIN item i ON i.id = m.item_id
+		LEFT JOIN item i ON i.id = (SELECT h.id FROM mkv_segment m JOIN item h ON h.id = m.item_id WHERE m.uid = l.link_uid ORDER BY h.id LIMIT 1)
 		WHERE l.item_id = ? ORDER BY l.position`, itemID)
 	if err != nil {
 		return nil, err
@@ -129,9 +132,7 @@ func (s *Store) UnresolvedLinks() (int, error) {
 	err := s.DB.QueryRow(`
 		SELECT COUNT(DISTINCT l.item_id) FROM mkv_link l
 		WHERE l.link_uid IS NOT NULL
-		  AND NOT EXISTS (SELECT 1 FROM mkv_segment m WHERE m.uid = l.link_uid)
+		  AND NOT EXISTS (SELECT 1 FROM mkv_segment m JOIN item h ON h.id = m.item_id WHERE m.uid = l.link_uid)
 		  AND EXISTS (SELECT 1 FROM item i WHERE i.id = l.item_id)`).Scan(&n)
 	return n, err
 }
-
-var _ = sql.ErrNoRows

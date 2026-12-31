@@ -146,6 +146,7 @@ extension ServerBrowserView {
                         .font(Theme.Glyph.sm())
                         .foregroundStyle(Theme.Palette.accent)
                 }
+                IncompleteMark(item: entry.item, style: .inRow)
                 if let runtime = runtimeText(entry) {
                     Text(runtime)
                         .font(Theme.Font.caption)

@@ -26,7 +26,8 @@ struct LumiereApp: App {
 
     var body: some Scene {
         Window("Lumiere", id: "main") {
-            RootView(app: app, bridge: bridge)
+            // Built once the window is meant to be there. See `ClientState`.
+            ClientGate { RootView(app: app, bridge: bridge)
                 // Also in the environment, not only down the initialiser chain.
                 //
                 // Most views take it as a property, which is fine where the parent
@@ -45,12 +46,15 @@ struct LumiereApp: App {
                 // menus, panels and AppKit-hosted video chrome agree with it.
                 .onAppear {
                     appearance.apply()
+                    // After `recoverAtLaunch`, so what it put back is not taken for a choice.
+                    SettingsJournal.shared.start()
                     // Installed here rather than in applicationDidFinishLaunching:
                     // SwiftUI builds the main menu after launch, so inserting any
                     // earlier means the menus are replaced out from under us.
                     appDelegate.installPlaybackMenus(bridge: bridge)
                 }
                 .onChange(of: appearance) { appearance.apply() }
+            }
         }
         .defaultSize(width: 1280, height: 800)
         // No title bar: the traffic lights float over the page. See `WindowChrome`.
@@ -62,11 +66,11 @@ struct LumiereApp: App {
 
         // Lumiere Server's switch, folded in from LumiereControl. The icon stays
         // whether or not a window is open; see `DockPresence`.
-        MenuBarExtra {
+        MenuBarExtra(isInserted: .constant(!UnseenCopy.isOn)) {
             let server = ServerStartup.shared
-            MenuView(server: server.server, backups: server.backups, monitor: server.monitor)
+            MenuView(app: app, server: server.server, backups: server.backups, monitor: server.monitor)
         } label: {
-            Image(nsImage: ServerGlyph.image(running: ServerStartup.shared.server.state == .running))
+            MenuIcon(app: app)
         }
         .menuBarExtraStyle(.window)
 
@@ -74,12 +78,6 @@ struct LumiereApp: App {
             BackupBrowser(backups: ServerStartup.shared.backups, server: ServerStartup.shared.server)
         }
         .windowResizability(.contentMinSize)
-        .defaultLaunchBehavior(.suppressed)
-
-        Window("Server Settings", id: ServerSettingsView.windowID) {
-            ServerSettingsView(loginItem: ServerStartup.shared.loginItem, server: ServerStartup.shared.server)
-        }
-        .windowResizability(.contentSize)
         .defaultLaunchBehavior(.suppressed)
     }
 }
@@ -89,16 +87,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// letting this go would leave every playback menu item firing into nothing.
     @MainActor private var playbackMenus: PlaybackMenuController?
 
+    func applicationWillFinishLaunching(_ notification: Notification) {
+        MainActor.assumeIsolated { if UnseenCopy.isOn { NSApp.setActivationPolicy(.prohibited) } }
+    }
+
     func applicationDidFinishLaunching(_ notification: Notification) {
         // Running from a .app bundle, SwiftPM binaries still launch as a
         // background-only process unless the activation policy is set.
         MainActor.assumeIsolated {
+            StallWatch.start()
             // Finder › Services › Play in Lumiere. See `FinderService`.
             NSApp.servicesProvider = finderService
             NSUpdateDynamicServices()
-            NSApp.setActivationPolicy(DockPresence.policy(showInDock: DockPresence.showInDock))
             let windowless = DockPresence.opensWindowless(
                 arguments: CommandLine.arguments, launchedAsLoginItem: DockPresence.launchedAsLoginItem)
+            // To the menu bar only: no Dock icon either, until the window opens.
+            if !UnseenCopy.isOn {
+                NSApp.setActivationPolicy(windowless ? .accessory : DockPresence.policy(showInDock: DockPresence.showInDock))
+            }
+            ClientState.shared.launched(windowless: windowless)
             if windowless {
                 // SwiftUI opens the main window at launch; at login only the
                 // menu icon should appear.
@@ -107,8 +114,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                     for window in NSApp.windows where window.identifier?.rawValue.hasPrefix("main") == true {
                         window.close()
                     }
+                    ClientState.shared.launchWindowClosed()
                 }
-            } else {
+            } else if !UnseenCopy.isOn {
                 NSApp.activate(ignoringOtherApps: true)
             }
             ServerStartup.shared.start()
@@ -133,7 +141,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// Finder's Open With, a double-click once Lumiere is the default player,
     /// and a drop on the Dock icon.
     func application(_ application: NSApplication, open urls: [URL]) {
-        MainActor.assumeIsolated { OpenInbox.shared.receive(urls) }
+        MainActor.assumeIsolated {
+            OpenInbox.shared.receive(urls)
+            if !ClientState.shared.isOpen { ClientState.shared.show() }
+        }
     }
 
     @MainActor

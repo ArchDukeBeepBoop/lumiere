@@ -63,10 +63,11 @@ func registerFolderMoveTests(_ t: TestRunner) {
     }
 
     t.suite("Moving in the folder view") { t in
-        t.test("a real file or folder moves; a stand-in folder or a merged file does not") {
+        t.test("a file or folder moves, one without a row by its path; a merged file does not") {
             t.expect(FolderMove.canMove(record("a", "Episode", path: "/m/a.mkv")))
             t.expect(FolderMove.canMove(record("f", "Folder", path: "/m/F", folder: true)))
-            t.expect(!FolderMove.canMove(record("/m/G", "Folder", path: "/m/G", folder: true)))
+            t.expect(FolderMove.canMove(record("/m/G", "Folder", path: "/m/G", folder: true)))
+            t.expect(!FolderMove.canMove(.mergedFile(version: .init(itemId: "a", sourceId: "m", path: "/m/b.mkv", name: "b"), libraryId: nil)))
             t.expect(!FolderMove.canMove(record("x", "Video", path: nil)))
         }
         t.test("never into itself, below itself, or where everything already is") {
@@ -79,7 +80,7 @@ func registerFolderMoveTests(_ t: TestRunner) {
             t.expect(!FolderMove.canReceive(show, moving: [file]))
             t.expect(FolderMove.canReceive(inner, moving: [file]))
             t.expect(FolderMove.canReceive(other, moving: [show, file]))
-            t.expect(!FolderMove.canReceive(record("/m/Stand", "Folder", path: "/m/Stand", folder: true), moving: [file]))
+            t.expect(FolderMove.canReceive(record("/m/Stand", "Folder", path: "/m/Stand", folder: true), moving: [file]))
         }
         t.test("Show Details opens a title's page, a merged file its owner's, a plain folder none") {
             t.expectEqual(FolderMove.detailTarget(record("e", "Episode", path: "/m/e.mkv")), "e")
@@ -88,15 +89,15 @@ func registerFolderMoveTests(_ t: TestRunner) {
         t.test("regression: a file in the icon view has a right-click menu, with its page and Move") {
             // A file click goes straight to the player, and its tile carried no menu at all.
             let cells = source("Sources/Lumiere/Library/FolderBrowserView+Cells.swift")
-            t.expect(cells.contains("Button { play(entry) } label: {\n                fileCell(entry)\n            }\n            .buttonStyle(.plain)\n            // Its page and Move live here"))
+            t.expect(cells.contains("Button { play(entry) } label: {\n                fileCell(entry, height: height)\n            }\n            .buttonStyle(.plain)\n            // Its page and Move live here"))
             t.expect(cells.contains("showDetails: FolderMove.detailTarget(entry.item) == nil ? nil"))
             t.expect(cells.contains("moveTo: app?.client == nil || !FolderMove.canMove(entry.item) ? nil"))
-            t.expect(source("Sources/Lumiere/Design/FolderCommands.swift").contains("Button(\"Move To…\""))
+            t.expect(source("Sources/Lumiere/Design/FolderCommands.swift").contains("QuickMoveMenu(quick: actions.quickMove, choose: moveTo)"))
         }
         t.test("a selection moves together, through the server's all-or-nothing route") {
             t.expect(source("Sources/Lumiere/Library/FolderBrowserView.swift").contains("onMove: app?.client == nil ? nil : { beginBatchMove() }"))
             t.expect(source("Sources/LumiereKit/Jellyfin/JellyfinClient+Health.swift").contains("path: \"Lumiere/Items/Move\""))
-            t.expect(ServerCompatibility.requiredLevel >= 16)
+            t.expect(ServerCompatibility.requiredLevel >= 32)
         }
     }
 
@@ -127,8 +128,8 @@ func registerFolderMoveTests(_ t: TestRunner) {
         // regression: column view came back on the right folder but every pane at its top (2026-12-16).
         t.test("regression: column view keeps each pane's place, and how far across") {
             let columns = source("Sources/Lumiere/Library/FolderBrowserView+Columns.swift")
-            t.expect(columns.contains("KeepsScrollPlace(key: columnKey(parentId), axis: .vertical"))
-            t.expect(columns.contains("KeepsScrollPlace(key: columnKey(Self.acrossKey), axis: .horizontal"))
+            t.expect(columns.contains(".keepsPlace(columnKey(parentId),"))
+            t.expect(columns.contains(".keepsPlace(columnKey(Self.acrossKey), axis: .horizontal"))
             t.expect(FolderPlaceMemory.key(library: "lib", folder: "b", layout: "column")
                      != FolderPlaceMemory.key(library: "lib", folder: "b", layout: "list"))
         }

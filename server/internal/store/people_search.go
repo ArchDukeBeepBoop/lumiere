@@ -19,13 +19,16 @@ func (s *Store) SearchPeople(term string, limit int, scope PeopleScope) ([]Perso
 	if len(term) < 2 {
 		return nil, nil
 	}
-	where, args := scope.clause()
+	where, args, err := s.peopleClause(scope)
+	if err != nil {
+		return nil, err
+	}
 	rows, err := s.DB.Query(`
 		SELECT p.person_id, p.name, count(DISTINCT p.item_id) AS n FROM person p
-		LEFT JOIN item i ON i.id = p.item_id
-		WHERE p.name LIKE ? AND COALESCE(p.type, '') <> 'GuestStar' AND `+where+`
+		JOIN item i ON i.id = p.item_id
+		WHERE p.name LIKE ? ESCAPE '\' AND COALESCE(p.type, '') <> 'GuestStar' AND `+where+`
 		GROUP BY p.person_id ORDER BY n DESC, p.name LIMIT ?`,
-		append(append([]any{"%" + term + "%"}, args...), limit)...)
+		append(append([]any{"%" + likeEscape(term) + "%"}, args...), limit)...)
 	if err != nil {
 		return nil, err
 	}
@@ -33,9 +36,10 @@ func (s *Store) SearchPeople(term string, limit int, scope PeopleScope) ([]Perso
 	var out []PersonMatch
 	for rows.Next() {
 		var p PersonMatch
-		if rows.Scan(&p.ID, &p.Name, &p.Credits) == nil {
-			out = append(out, p)
+		if err := rows.Scan(&p.ID, &p.Name, &p.Credits); err != nil {
+			return nil, err
 		}
+		out = append(out, p)
 	}
 	return out, rows.Err()
 }
@@ -44,12 +48,15 @@ func (s *Store) SearchPeople(term string, limit int, scope PeopleScope) ([]Perso
 // credited first, each with their photo's tag where there is one — the
 // Favourites page's Cast & Crew row.
 func (s *Store) FavoritePeople(scope PeopleScope) ([]PersonMatch, error) {
-	where, args := scope.clause()
+	where, args, err := s.peopleClause(scope)
+	if err != nil {
+		return nil, err
+	}
 	rows, err := s.DB.Query(`
 		SELECT p.person_id, MIN(p.name), count(DISTINCT p.item_id) AS n,
 		       COALESCE((SELECT tag FROM image m WHERE m.item_id = p.person_id AND m.kind = 'Primary' LIMIT 1), '')
 		FROM person p JOIN user_data u ON u.item_id = p.person_id AND u.is_favorite = 1
-		LEFT JOIN item i ON i.id = p.item_id
+		JOIN item i ON i.id = p.item_id
 		WHERE `+where+`
 		GROUP BY p.person_id ORDER BY n DESC, MIN(p.name)`, args...)
 	if err != nil {
@@ -59,9 +66,10 @@ func (s *Store) FavoritePeople(scope PeopleScope) ([]PersonMatch, error) {
 	var out []PersonMatch
 	for rows.Next() {
 		var p PersonMatch
-		if rows.Scan(&p.ID, &p.Name, &p.Credits, &p.Tag) == nil {
-			out = append(out, p)
+		if err := rows.Scan(&p.ID, &p.Name, &p.Credits, &p.Tag); err != nil {
+			return nil, err
 		}
+		out = append(out, p)
 	}
 	return out, rows.Err()
 }

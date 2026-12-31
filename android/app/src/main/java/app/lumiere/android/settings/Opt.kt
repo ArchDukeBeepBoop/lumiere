@@ -13,9 +13,14 @@ internal sealed class Opt(val title: String, val note: String) {
     /** Its name and its line, where they change while they are looked at. */
     open val live: (@Composable () -> Pair<String, String>)? get() = null
 
-    /** The name and the line to show now. */
+    /** See `seldom`, `alsoCalled` and `needs`. */
+    var everyday = true
+    var words = ""
+    var blocked: () -> String? = { null }
+
+    /** The name and the line to show now: what would make it work, while it does nothing. */
     @Composable
-    fun words(): Pair<String, String> = live?.invoke() ?: (title to note)
+    fun shown(): Pair<String, String> = (live?.invoke() ?: (title to note)).let { (name, line) -> name to (blocked() ?: line) }
 
     /** On or off. [then]: what has to know at once. */
     class Toggle(
@@ -46,7 +51,8 @@ internal sealed class Opt(val title: String, val note: String) {
 /** What a choice is shown on as it changes. */
 internal enum class Sample { Subtitles, Tone }
 
-internal class Section(val name: String, val icon: ImageVector, val options: List<Opt>)
+/** [about]: the line under its name where the sections are listed. */
+internal class Section(val name: String, val icon: ImageVector, val about: String, val options: List<Opt>)
 
 /** A choice among [values] of a preference, each in the words Your Changes has for it. */
 internal fun <T : Any> choice(of: KMutableProperty0<T>, values: List<T>, note: String = "", title: String = PrefNames.of(of.name), sample: Sample? = null): Opt.Pick {

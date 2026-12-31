@@ -46,7 +46,10 @@ func (h ContainerHandler) SeriesNext(w http.ResponseWriter, r *http.Request) {
 // collection's id so an app can follow an order arranged on it instead.
 // 204 when there is none.
 func (h ContainerHandler) NextAfter(w http.ResponseWriter, r *http.Request) {
-	next, name, collection := h.Store.NextInCollection(store.NormalizeID(r.PathValue("id")))
+	next, name, collection, err := h.Store.NextInCollection(store.NormalizeID(r.PathValue("id")))
+	if unread(w, h.Log, err) {
+		return
+	}
 	if next == "" {
 		w.WriteHeader(http.StatusNoContent)
 		return

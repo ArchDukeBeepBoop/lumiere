@@ -31,6 +31,10 @@ type MetadataHandler struct {
 	ImageDir string
 	Log      *slog.Logger
 
+	// Pictures says how many pictures are still to come back, of how many. See
+	// PictureKeeper.
+	Pictures func() (left, of int)
+
 	mu       sync.Mutex
 	running  bool
 	progress MetadataProgress
@@ -53,6 +57,10 @@ type MetadataProgress struct {
 	// HasKey says whether a pass can run at all, so the client can offer the
 	// field rather than a button that fails.
 	HasKey bool `json:"HasKey"`
+	// PicturesLeft of PicturesOf are missing from the picture folder and being brought
+	// back.
+	PicturesLeft int `json:"PicturesLeft,omitempty"`
+	PicturesOf   int `json:"PicturesOf,omitempty"`
 }
 
 // betweenRequests is the pause between lookups.
@@ -94,7 +102,10 @@ func (h *MetadataHandler) Start() bool {
 	h.progress = MetadataProgress{Running: true}
 	h.mu.Unlock()
 
-	background.Go("naming", func() { h.run(token) })
+	background.Go("naming", func() {
+		defer background.Working("Finding names and pictures")()
+		h.run(token)
+	})
 	return true
 }
 
@@ -109,6 +120,7 @@ func (h *MetadataHandler) FramesOnly() {
 	h.running = true
 	h.mu.Unlock()
 	background.Go("naming", func() {
+		defer background.Working("Taking pictures from videos")()
 		defer func() {
 			h.mu.Lock()
 			h.running = false
@@ -127,10 +139,16 @@ func (h *MetadataHandler) Status(w http.ResponseWriter, r *http.Request) {
 	h.mu.Unlock()
 
 	progress.HasKey = metadata.ReadToken(h.DataDir) != ""
-	if pending, err := h.pendingCount(); err == nil {
-		progress.Pending = pending
+	var err error
+	if progress.Pending, err = h.pendingCount(); err == nil {
+		err = h.Store.DB.QueryRow(`SELECT count(*) FROM item WHERE ` + metadata.UnmatchedClause).Scan(&progress.Unmatched)
 	}
-	h.Store.DB.QueryRow(`SELECT count(*) FROM item WHERE ` + metadata.UnmatchedClause).Scan(&progress.Unmatched)
+	if unread(w, h.Log, err) {
+		return
+	}
+	if h.Pictures != nil {
+		progress.PicturesLeft, progress.PicturesOf = h.Pictures()
+	}
 	writeJSON(w, http.StatusOK, progress)
 }
 

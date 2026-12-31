@@ -43,18 +43,13 @@ extension LibraryRepository {
 
     /// The payload and when it was fetched.
     func cachedDetailRow(id: String, maxAge: TimeInterval) async throws -> (JellyfinItem, Date)? {
-        // Annotated because GRDB's `read` has overloads that otherwise infer Void
-        // here, silently discarding the row.
-        let row: Row? = try database.writer.read { db -> Row? in
-            try Row.fetchOne(
-                db,
-                sql: "SELECT json, fetchedAt FROM itemDetail WHERE itemId = ?",
-                arguments: [id]
-            )
+        let kept: (json: String, fetchedAt: Date)? = try await database.writer.read { db in
+            guard let row = try Row.fetchOne(
+                db, sql: "SELECT json, fetchedAt FROM itemDetail WHERE itemId = ?", arguments: [id]
+            ), let json: String = row["json"], let fetchedAt: Date = row["fetchedAt"] else { return nil }
+            return (json, fetchedAt)
         }
-        guard let row,
-              let json: String = row["json"],
-              let fetchedAt: Date = row["fetchedAt"] else { return nil }
+        guard let (json, fetchedAt) = kept else { return nil }
 
         guard maxAge.isInfinite || Date().timeIntervalSince(fetchedAt) < maxAge else { return nil }
         guard let item = try? JellyfinClient.decoder.decode(JellyfinItem.self, from: Data(json.utf8))
@@ -194,57 +189,5 @@ extension LibraryRepository {
 
         guard !populated.isEmpty else { return seasons }
         return seasons.filter { populated.contains($0.id) }
-    }
-
-    /// Writes freshly fetched items into the cache so a second visit is instant.
-    /// Caches items fetched outside the ordinary library sync — extras, similar
-    /// titles, a collection's members.
-    ///
-    /// Preserves `parentId`/`libraryId` from whatever is already cached for each
-    /// item. Neither ever comes from the item's own JSON — `libraryId` is stamped
-    /// from the *request* during a real sync, and is not present here at all — so
-    /// building a fresh `ItemRecord` and saving it were silently wiping both to nil
-    /// on every call. That surfaced as collection members grouping under "Other"
-    /// no matter which library they actually lived in: opening the collection page
-    /// re-cached each member and erased the very column their shelf was grouped by.
-    func cache(items: [JellyfinItem]) async throws {
-        let now = Date()
-        let serverId = self.serverId
-        try await database.writer.write { db in
-            for item in items {
-                let existing = try ItemRecord.fetchOne(db, key: item.id)
-                var record = ItemRecord(from: item, serverId: serverId, syncedAt: now)
-                // parentId can arrive in this JSON, so a fresh value wins; libraryId
-                // never does, so the cached one is the only one that ever exists.
-                record.parentId = record.parentId ?? existing?.parentId
-                record.libraryId = existing?.libraryId
-                // The Latest shelf's ranking, which no server payload carries.
-                record.carryContentDate(from: existing)
-                try record.save(db)
-                if let userData = item.userData {
-                    try UserDataRecord(itemId: item.id, from: userData, updatedAt: now).save(db)
-                }
-            }
-        }
-    }
-}
-
-public extension LibraryRepository {
-    /// A series' specials, whether or not the server gave them a season of their own.
-    ///
-    /// Jellyfin numbers a specials season 0, but not every library has one — specials
-    /// dropped loose in a series folder end up as episodes with parentIndexNumber 0
-    /// and no season row at all. Querying the flag rather than the season means they
-    /// are grouped either way, which is the point of grouping them.
-    func specials(seriesId: String) async throws -> [LibraryEntry] {
-        try await database.writer.read { db in
-            let request = ItemRecord
-                .filter(Column("seriesId") == seriesId)
-                .filter(Column("type") == "Episode")
-                .filter(Column("parentIndexNumber") == 0)
-                .including(optional: ItemRecord.userDataAssociation)
-                .order(Column("sortName"))
-            return try LibraryEntry.fetchAll(db, request)
-        }
     }
 }

@@ -112,7 +112,7 @@ func (h ItemsHandler) SpecialFeatures(w http.ResponseWriter, r *http.Request) {
 	items, err := h.Store.Extras(id)
 	if err != nil {
 		h.Log.Error("special features failed", "error", err, "item", id)
-		writeJSON(w, http.StatusOK, []jellyfin.BaseItem{})
+		writeJSON(w, http.StatusInternalServerError, errorBody{"query failed"})
 		return
 	}
 	writeJSON(w, http.StatusOK, h.wire(items))

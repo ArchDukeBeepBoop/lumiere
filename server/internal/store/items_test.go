@@ -185,6 +185,7 @@ func TestATrackWithoutACoverBorrowsItsAlbums(t *testing.T) {
 
 func TestPeopleAreFoundByNameMostCreditedFirst(t *testing.T) {
 	s := testStore(t)
+	s.DB.Exec(`INSERT INTO item (id, type, name) VALUES ('a', 'Movie', 'A'), ('b', 'Movie', 'B'), ('c', 'Movie', 'C'), ('d', 'Movie', 'D')`)
 	s.DB.Exec(`INSERT INTO person (item_id, person_id, name, role, type) VALUES
 		('a', 'hz', 'Hans Zimmer', '', 'Composer'), ('b', 'hz', 'Hans Zimmer', '', 'Composer'),
 		('c', 'hb', 'Hans Brahm', '', 'Writer'), ('d', 'g', 'Hans Guest', '', 'GuestStar')`)
@@ -198,7 +199,7 @@ func TestTheOverviewCountsWhatIsThere(t *testing.T) {
 	s := testStore(t)
 	s.DB.Exec(`INSERT INTO item (id, type, name, is_folder, size) VALUES ('m', 'Movie', 'M', 0, 1000), ('e', 'Episode', 'E', 0, 50)`)
 	s.DB.Exec(`INSERT INTO user_data (item_id, played, play_count, position_ticks, is_favorite, updated_at) VALUES ('m', 1, 1, 0, 0, 'x')`)
-	o, err := s.LibraryOverview()
+	o, err := s.LibraryOverview(false)
 	if err != nil || o.Films != 1 || o.Episodes != 1 || o.Bytes != 1050 || o.WatchedFilms != 1 || o.Largest[0].Name != "M" {
 		t.Fatalf("got %+v (%v)", o, err)
 	}
