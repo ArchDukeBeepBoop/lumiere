@@ -72,6 +72,7 @@ import app.lumiere.android.ui.endsAtRight
 import app.lumiere.android.ui.entered
 import app.lumiere.android.ui.focusCard
 import app.lumiere.android.ui.iosClick
+import app.lumiere.android.ui.iosHold
 import app.lumiere.android.ui.kept
 import app.lumiere.android.ui.wayIn
 import kotlinx.coroutines.coroutineScope
@@ -187,7 +188,7 @@ internal fun PhoneShelf(name: String, note: String?, cards: LazyListScope.() -> 
 @Composable
 private fun PhoneRecords(state: AppState, server: Server, name: String, note: String?, albums: List<Item>) {
     if (albums.isNotEmpty()) PhoneShelf(name, note) {
-        items(albums, key = { it.id }) { album -> Record(album, server, 132.dp, state.settings.variedShelves, IosType.footnote, Modifier.iosClick { state.push(Screen.Album(album.id)) }) }
+        items(albums, key = { it.id }) { album -> Record(album, server, 132.dp, state.settings.variedShelves, IosType.footnote, Modifier.iosHold({ state.hold(album) }) { state.push(Screen.Album(album.id)) }) }
     }
 }
 

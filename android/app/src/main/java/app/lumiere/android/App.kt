@@ -72,6 +72,7 @@ import app.lumiere.android.ui.HistoryScreen
 import app.lumiere.android.ui.HomeScreen
 import app.lumiere.android.ui.LibraryFilters
 import app.lumiere.android.ui.LibraryScreen
+import app.lumiere.android.music.hold
 import app.lumiere.android.ui.LocalCardMenu
 import app.lumiere.android.ui.LocalChanges
 import app.lumiere.android.ui.LocalFormFactor
@@ -124,7 +125,7 @@ internal fun App(state: AppState, theater: Boolean, onExit: () -> Unit) {
     @Suppress("DEPRECATION")
     CompositionLocalProvider(
         LocalImageLoader provides remember(server) { Artwork.loader(activity, server, tv) },
-        LocalCardMenu provides { item: Item -> state.actionsFor = item },
+        LocalCardMenu provides { item: Item -> state.hold(item) },
         LocalBringIntoViewSpec provides if (tv) rememberTvScroll() else LocalBringIntoViewSpec.current,
         LocalLedger provides state.ledger,
         LocalChanges provides state.changes,

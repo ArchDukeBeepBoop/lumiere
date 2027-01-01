@@ -132,7 +132,7 @@ fun PhoneArtistScreen(state: AppState, artist: Item, libraryId: String, ids: Lis
             Heading("Albums")
             LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                 items(albums, key = { it.id }) { album ->
-                    Box(Modifier.width(150.dp)) { AlbumCard(album, server, album.year?.toString()) { state.push(Screen.Album(album.id)) } }
+                    Box(Modifier.width(150.dp)) { AlbumCard(state, album, server, album.year?.toString()) { state.push(Screen.Album(album.id)) } }
                 }
             }
         }

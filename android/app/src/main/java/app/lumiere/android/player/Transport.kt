@@ -139,7 +139,7 @@ internal class Transport(private val film: Film) {
         return true
     }
 
-    private fun at() = TvRemote.At(visible, zone, scrubbing != null, buttons.size, offered = film.offer != null, unseen = Theater.enabled)
+    private fun at() = TvRemote.At(visible, zone, scrubbing != null, buttons.size, offered = film.offer != null, refusing = film.refusing, unseen = Theater.enabled)
 
     private fun act(act: Act, repeat: Int = 0) {
         when (act) {
@@ -155,6 +155,7 @@ internal class Transport(private val film: Film) {
             is Act.Zone -> zone = act.zone
             Act.Take -> film.take()
             Act.TurnDown -> film.turnDown()
+            is Act.Choose -> film.refusing = act.no
             Act.Leave -> film.leave()
             Act.Tabs -> film.over = Over.Tabs()
             Act.Menu -> film.over = Over.Menu("More")

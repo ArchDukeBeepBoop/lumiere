@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -68,6 +69,8 @@ import app.lumiere.android.downloads.letGo
 import app.lumiere.android.downloads.save
 import app.lumiere.android.list
 import app.lumiere.android.mark
+import app.lumiere.android.music.MusicMenu
+import app.lumiere.android.music.isMusic
 import app.lumiere.android.notInterested
 import app.lumiere.android.playSeries
 import app.lumiere.android.remote.RemoteClient
@@ -95,6 +98,7 @@ fun PhoneActions(state: AppState) {
 
 @Composable
 private fun Menu(state: AppState, item: Item) {
+    if (item.isMusic) return MusicMenu(state, item)
     val server = state.server ?: return
     val userId = state.session?.userId ?: return
     val context = LocalContext.current
@@ -146,14 +150,20 @@ private fun Menu(state: AppState, item: Item) {
                 close(); state.notInterested(item)
             })
         })
-    }.filter { it.isNotEmpty() }
+    }
 
-    Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().verticalScroll(rememberScrollState()).padding(24.dp),
+    MenuList(groups) { Preview(state, item) }
+}
+
+/** What is held, drawn by [above], and what can be done with it. */
+@Composable
+internal fun MenuList(groups: List<List<MenuEntry>>, above: @Composable () -> Unit) {
+    Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding().verticalScroll(rememberScrollState()).padding(24.dp),
         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-        Preview(state, item)
-        Spacer(Modifier.height(14.dp))
+        above()
+        if (groups.isNotEmpty()) Spacer(Modifier.height(14.dp))
         Column(Modifier.width(270.dp).clip(RoundedCornerShape(14.dp)).background(Palette.surfaceRaised)) {
-            groups.forEachIndexed { g, entries ->
+            groups.filter { it.isNotEmpty() }.forEachIndexed { g, entries ->
                 if (g > 0) Box(Modifier.fillMaxWidth().height(7.dp).background(Color.Black.copy(alpha = 0.35f)))
                 entries.forEachIndexed { i, e ->
                     if (i > 0) Box(Modifier.fillMaxWidth().height(0.5.dp).background(Color.White.copy(alpha = 0.12f)))

@@ -24,7 +24,7 @@ class WiringTest {
         for (step in listOf("timesShut++", "actionsFor = null", "Notice.clear()")) assertTrue(step, step in shut)
         val shown = Sources.main("App.kt").substringAfter("key(state.timesShut) {\n").substringBefore("\n            }\n")
         for (part in listOf("Shell(state)", "TvActions(state)", "PhoneActions(state)", "Notice.Host()", "Asking(it)")) assertTrue(part, part in shown)
-        holds("App.kt", "LocalCardMenu provides { item: Item -> state.actionsFor = item }")
+        holds("App.kt", "LocalCardMenu provides { item: Item -> state.hold(item) }")
         // Android's own picture of the app, which is what it shows first on the way back.
         holds("App.kt", "LaunchedEffect(open) { if (Build.VERSION.SDK_INT >= 33) activity.setRecentsScreenshotEnabled(!open) }")
     }
@@ -126,6 +126,13 @@ class WiringTest {
     /** regression: while the next episode loaded, its title stood in the middle and at the foot of a TV's screen at once. */
     @Test fun `regression - the TV's transport waits for the picture`() =
         holds("player/Controls.kt", "AnimatedVisibility(transport.up && (film.seen || !film.waiting),")
+
+    /** regression: the TV's menu counted Home's rows, "Row 12 of 18", over the places to go. */
+    @Test fun `regression - the menu says no row number`() {
+        val menu = Sources.main("tv/TvMenu.kt").substringAfter("internal fun TvMenu(").substringBefore("tabs.forEach")
+        assertFalse("nothing but the time over the first place", Regex("""\bText\(""").containsMatchIn(menu))
+        assertFalse("Row ${'$'}{" in Sources.main("ui/TvHome.kt"))
+    }
 
     /** regression: Down from the story in Edit Details landed on Cancel: a plain row that is no group is never asked where it is entered. */
     @Test fun `regression - a plain row that says where it is entered is a group`() {

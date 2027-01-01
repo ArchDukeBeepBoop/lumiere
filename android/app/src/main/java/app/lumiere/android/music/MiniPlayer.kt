@@ -31,7 +31,7 @@ import app.lumiere.android.Screen
 import app.lumiere.android.ui.IosType
 import app.lumiere.android.ui.Palette
 import app.lumiere.android.ui.byWhom
-import app.lumiere.android.ui.iosClick
+import app.lumiere.android.ui.iosHold
 import kotlin.math.abs
 import kotlinx.coroutines.launch
 
@@ -58,7 +58,7 @@ fun MiniPlayer(state: AppState) {
                     onDragCancel = { scope.launch { slide.animateTo(0f) } },
                 ) { change, dx -> change.consume(); scope.launch { slide.snapTo(slide.value + dx) } }
             }
-            .clip(RoundedCornerShape(12.dp)).background(Palette.surfaceRaised).iosClick { state.push(Screen.NowPlaying) }.padding(8.dp).height(48.dp),
+            .clip(RoundedCornerShape(12.dp)).background(Palette.surfaceRaised).iosHold({ state.hold(song, HeldFrom(queueAt = Music.queue.at)) }) { state.push(Screen.NowPlaying) }.padding(8.dp).height(48.dp),
             verticalAlignment = Alignment.CenterVertically) {
             AlbumArt(cover(song, state.server, 120), Modifier, 6.dp)
             Column(Modifier.weight(1f).padding(horizontal = 10.dp)) {

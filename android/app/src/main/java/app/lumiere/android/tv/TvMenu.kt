@@ -78,9 +78,6 @@ internal fun TvMenu(state: AppState, tabs: List<Tab>) {
         Column(Modifier.width(220.dp).clip(RoundedCornerShape(28.dp))
             .background(lerp(Palette.surface, Ambient.colour ?: Palette.surface, 0.35f)).padding(10.dp), Arrangement.spacedBy(4.dp)) {
             if (state.settings.showsClock) TimeNow(Modifier.padding(start = 14.dp, top = 4.dp, bottom = 8.dp))
-            state.homePosition?.takeIf { top == Screen.Home }?.let {
-                Text(it, Modifier.padding(start = 14.dp, bottom = 6.dp), color = Palette.textMuted, style = MaterialTheme.typography.labelMedium)
-            }
             tabs.forEach { tab -> Item(tab.label, tab.icon, if (tab == here) Modifier.focusRequester(first) else Modifier, tab.owns(top), tab.go) }
             Spacer(Modifier.padding(vertical = 6.dp).fillMaxWidth().height(1.dp).background(Color.White.copy(alpha = 0.1f)))
             if (Music.current != null) Item("Now Playing", Symbols.note) { state.push(Screen.NowPlaying) }

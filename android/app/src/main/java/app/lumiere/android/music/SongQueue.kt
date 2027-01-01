@@ -47,14 +47,20 @@ class SongQueue private constructor(private val entries: List<Entry>, val at: In
     /** [songs] after everything else, shuffled or not. Those already in it stay where they are. */
     fun append(songs: List<Item>): SongQueue {
         val held = entries.map { it.song.id }.toSet()
-        val last = entries.maxOfOrNull { it.place } ?: return SongQueue(songs)
-        return SongQueue(entries + songs.filter { it.id !in held }.mapIndexed { i, s -> Entry(s, last + 1 + i) }, at, isShuffled)
+        return last(songs.filter { it.id !in held })
     }
 
-    /** [song] after the one that is on, and there still once a shuffle ends. */
-    fun next(song: Item): SongQueue {
-        val on = entries.getOrNull(at)?.place ?: return SongQueue(listOf(song))
+    /** [songs] at the very end, those already in it once more. */
+    fun last(songs: List<Item>): SongQueue {
+        val last = entries.maxOfOrNull { it.place } ?: return SongQueue(songs)
+        return SongQueue(entries + songs.mapIndexed { i, s -> Entry(s, last + 1 + i) }, at, isShuffled)
+    }
+
+    /** [songs] in their order after the one that is on, and there still once a shuffle ends. */
+    fun next(songs: List<Item>): SongQueue {
+        val on = entries.getOrNull(at)?.place ?: return SongQueue(songs)
         val after = entries.map { it.place }.filter { it > on }.minOrNull() ?: (on + 1)
-        return SongQueue(entries.take(at + 1) + Entry(song, (on + after) / 2) + entries.drop(at + 1), at, isShuffled)
+        val step = (after - on) / (songs.size + 1)
+        return SongQueue(entries.take(at + 1) + songs.mapIndexed { i, s -> Entry(s, on + step * (i + 1)) } + entries.drop(at + 1), at, isShuffled)
     }
 }

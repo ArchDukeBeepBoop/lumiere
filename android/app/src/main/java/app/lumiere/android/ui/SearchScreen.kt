@@ -180,7 +180,7 @@ private fun People(people: List<Item>, server: Server, onOpen: (Item) -> Unit) {
 private fun Result(title: Item, server: Server, onClick: () -> Unit) {
     val music = title.isAlbum || title.isAudio
     val menu = LocalCardMenu.current
-    Column(Modifier.fillMaxWidth().combinedClickable(onLongClick = { if (!music) menu?.invoke(title) }, onClick = onClick).padding(start = 16.dp)) {
+    Column(Modifier.fillMaxWidth().combinedClickable(onLongClick = { menu?.invoke(title) }, onClick = onClick).padding(start = 16.dp)) {
         Row(Modifier.padding(vertical = 8.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
             Cover(if (music) server.imageUrl(title.albumId ?: title.id, "Primary", null, 160) else imageFor(title, server, CardShape.Poster, 160), title.name,
                 Modifier.width(54.dp).aspectRatio(if (music) 1f else CardShape.Poster.ratio).clip(RoundedCornerShape(6.dp)).background(Palette.surfaceRaised))

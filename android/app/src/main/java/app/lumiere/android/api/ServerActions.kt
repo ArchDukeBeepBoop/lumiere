@@ -37,15 +37,20 @@ suspend fun Server.deleteFile(itemId: String) {
     call(Request.Builder().url(url("Items/$itemId", mapOf("permanent" to "true"))).delete().build())
 }
 
-suspend fun Server.addToPlaylist(playlistId: String, ids: List<String>) {
-    post("Playlists/$playlistId/Items", null, mapOf("Ids" to ids.joinToString(",")))
+/** An artist's songs are hundreds: some at a time, or the address is too long. */
+suspend fun Server.addToPlaylist(playlistId: String, ids: List<String>) = ids.chunked(100).forEach {
+    post("Playlists/$playlistId/Items", null, mapOf("Ids" to it.joinToString(",")))
 }
+
+suspend fun Server.removeFromPlaylist(playlistId: String, id: String) { delete("Playlists/$playlistId/Items", mapOf("EntryIds" to id)) }
 
 /** Whose a new list is. Without it, one made in the private room is kept outside it. */
 private fun roomOf(private: Boolean) = mapOf("Room" to if (private) "private" else null)
 
-suspend fun Server.newPlaylist(name: String, ids: List<String>, userId: String, private: Boolean) {
-    post("Playlists", JSONObject().put("Name", name).put("Ids", JSONArray(ids)).put("UserId", userId), roomOf(private))
+suspend fun Server.newPlaylist(name: String, ids: List<String>, private: Boolean) {
+    // In the address, where the Mac reads them. What it is made with says which room it is in.
+    val made = JSONObject(post("Playlists", null, mapOf("Name" to name, "Ids" to ids.take(100).joinToString(",")) + roomOf(private)))
+    if (ids.size > 100) addToPlaylist(made.getString("Id"), ids.drop(100))
 }
 
 suspend fun Server.addToCollection(collectionId: String, ids: List<String>) {

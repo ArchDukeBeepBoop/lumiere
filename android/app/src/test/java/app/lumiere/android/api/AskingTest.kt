@@ -49,11 +49,11 @@ class AskingTest {
     }
 
     /** regression: a playlist or collection made in the private room was kept outside it. */
-    @Test fun `regression - a new list says whose room it is made in`() = FakeMac().use { mac ->
+    @Test fun `regression - a new list says whose room it is made in`() = FakeMac { """{"Id":"n"}""" }.use { mac ->
         runBlocking {
-            mac.server.newPlaylist("Later", listOf("a"), "me", private = true)
+            mac.server.newPlaylist("Later", listOf("a"), private = true)
             mac.server.newCollection("Kept", listOf("a"), private = true)
-            mac.server.newPlaylist("Later", listOf("a"), "me", private = false)
+            mac.server.newPlaylist("Later", listOf("a"), private = false)
             mac.server.newCollection("Kept", listOf("a"), private = false)
         }
         assertEquals(listOf(true, true, false, false), mac.asked.map { it.contains("Room=private") })

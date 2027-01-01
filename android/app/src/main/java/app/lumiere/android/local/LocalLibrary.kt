@@ -53,6 +53,8 @@ import app.lumiere.android.AppState
 import app.lumiere.android.api.Item
 import app.lumiere.android.api.clock
 import app.lumiere.android.music.AlbumArt
+import app.lumiere.android.music.HeldFrom
+import app.lumiere.android.music.hold
 import app.lumiere.android.music.PlayAndShuffle
 import app.lumiere.android.music.SongRow
 import app.lumiere.android.music.listen
@@ -69,6 +71,7 @@ import app.lumiere.android.ui.Unanswered
 import app.lumiere.android.ui.answer
 import app.lumiere.android.ui.counted
 import app.lumiere.android.ui.iosClick
+import app.lumiere.android.ui.iosHold
 import app.lumiere.android.ui.kept
 import app.lumiere.android.ui.line
 import app.lumiere.android.ui.pageGround
@@ -122,7 +125,7 @@ fun OnThisPhoneScreen(state: AppState) {
                 }
             }
             items(recent, key = { "recent " + it.uri }, span = { wholeLine() }) { file ->
-                Line(file.name, if (file.video) "Video" else "Song") { state.play(file) }
+                Line(file.name, if (file.video) "Video" else "Song", hold = null) { state.play(file) }
             }
         }
     }
@@ -161,11 +164,12 @@ private fun LazyGridScope.songs(state: AppState, songs: Answer<List<Item>>, by: 
     }
     when (by) {
         0 -> items(all.groupBy { it.albumId }.values.sortedBy { it.first().album?.lowercase() }, key = { "album " + it.first().albumId }) { album ->
-            AlbumTile(album.first()) { onOpen(album.first().album.orEmpty() to album.sortedBy { it.indexNumber }) }
+            AlbumTile(album.first(), { state.hold(album.first().copy(name = album.first().album.orEmpty(), type = "MusicAlbum"), HeldFrom(songs = album.sortedBy { it.indexNumber })) }) { onOpen(album.first().album.orEmpty() to album.sortedBy { it.indexNumber }) }
         }
         1 -> items(all.groupBy { it.artistLine }.entries.sortedBy { it.key.lowercase() }, key = { "artist " + it.key },
             span = { wholeLine() }) { (artist, list) ->
-            Line(artist, counted(list.size, "song")) { onOpen(artist to list.sortedWith(compareBy({ it.album }, { it.indexNumber }))) }
+            val theirs = list.sortedWith(compareBy({ it.album }, { it.indexNumber }))
+            Line(artist, counted(list.size, "song"), { state.hold(list.first().copy(name = artist, type = "MusicArtist"), HeldFrom(songs = theirs)) }) { onOpen(artist to theirs) }
         }
         else -> {
             line { PlayAndShuffle({ state.listen(all) }, { state.listen(all.shuffled()) }) }
@@ -191,8 +195,8 @@ private fun VideoTile(v: PhoneVideo, onClick: () -> Unit) {
 
 /** An album, by the first of its songs. */
 @Composable
-private fun AlbumTile(first: Item, onClick: () -> Unit) {
-    Column(Modifier.iosClick(onClick)) {
+private fun AlbumTile(first: Item, hold: () -> Unit, onClick: () -> Unit) {
+    Column(Modifier.iosHold(hold, onClick)) {
         AlbumArt(PhonePicture(first.id), Modifier.fillMaxWidth())
         Spacer(Modifier.height(4.dp))
         Text(first.album.orEmpty(), style = IosType.footnote, color = Palette.textPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -201,8 +205,8 @@ private fun AlbumTile(first: Item, onClick: () -> Unit) {
 }
 
 @Composable
-private fun Line(title: String, sub: String, onClick: () -> Unit) {
-    Column(Modifier.fillMaxWidth().clickable(onClick = onClick)) {
+private fun Line(title: String, sub: String, hold: (() -> Unit)?, onClick: () -> Unit) {
+    Column(Modifier.fillMaxWidth().then(if (hold != null) Modifier.iosHold(hold, onClick) else Modifier.iosClick(onClick))) {
         Column(Modifier.padding(vertical = 9.dp)) {
             Text(title, style = IosType.body, color = Palette.textPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(sub, style = IosType.footnote, color = Palette.textSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)

@@ -3,7 +3,9 @@ package app.lumiere.android.ui
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -104,6 +106,15 @@ fun Modifier.pressScale(): Modifier = composed {
 fun Modifier.iosClick(onClick: () -> Unit): Modifier = composed {
     val haptic = LocalHapticFeedback.current
     this.pressScale().clickable(remember { MutableInteractionSource() }, indication = null) {
+        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove); onClick()
+    }
+}
+
+/** [iosClick], and [hold] on a long press. */
+@OptIn(ExperimentalFoundationApi::class)
+fun Modifier.iosHold(hold: () -> Unit, onClick: () -> Unit): Modifier = composed {
+    val haptic = LocalHapticFeedback.current
+    this.pressScale().combinedClickable(remember { MutableInteractionSource() }, indication = null, onLongClickLabel = "Options", onLongClick = hold) {
         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove); onClick()
     }
 }

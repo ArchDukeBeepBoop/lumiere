@@ -104,13 +104,13 @@ fun PhoneNowPlaying(state: AppState) {
                 .background(Color.White.copy(alpha = 0.35f)).iosClick { state.pop() })
             if (showing == Showing.Cover) {
                 BoxWithConstraints(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-                    AlbumArt(art, Modifier.widthIn(max = minOf(maxWidth, maxHeight)).fillMaxWidth().graphicsLayer { scaleX = sink; scaleY = sink }
+                    AlbumArt(art, Modifier.held(state, song).widthIn(max = minOf(maxWidth, maxHeight)).fillMaxWidth().graphicsLayer { scaleX = sink; scaleY = sink }
                         .shadow((28 * sink).dp, RoundedCornerShape(12.dp)), 12.dp, song.album, open = true)
                 }
                 Spacer(Modifier.height(22.dp))
-                Titles(song)
+                Titles(song, Modifier.held(state, song))
             } else {
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.fillMaxWidth().held(state, song), verticalAlignment = Alignment.CenterVertically) {
                     AlbumArt(art, Modifier.size(62.dp).shadow(8.dp, RoundedCornerShape(6.dp)), 6.dp, open = true)
                     Spacer(Modifier.width(14.dp))
                     Titles(song, Modifier.weight(1f))
@@ -139,6 +139,11 @@ fun PhoneNowPlaying(state: AppState) {
     }
 }
 
+/** The song that is on, held: its menu. */
+private fun Modifier.held(state: AppState, song: Item) = pointerInput(song.id) {
+    detectTapGestures(onLongPress = { state.hold(song, HeldFrom(queueAt = Music.queue.at)) })
+}
+
 @Composable
 private fun Titles(song: Item, modifier: Modifier = Modifier) {
     Column(modifier.fillMaxWidth()) {
@@ -160,7 +165,7 @@ private fun Queue(state: AppState) {
                 IconButton({ Music.move(i, i + 1) }, enabled = i < queue.songs.lastIndex) { Icon(Icons.Default.KeyboardArrowDown, "Move down", tint = faint) }
                 IconButton({ Music.remove(i) }) { Icon(Icons.Default.Close, "Remove", tint = faint) }
             }
-            SongRow(state, song, art = true, ways.takeIf { i != queue.at }) { Music.jump(i) }
+            SongRow(state, song, art = true, ways.takeIf { i != queue.at }, HeldFrom(queueAt = i)) { Music.jump(i) }
         }
     }
 }

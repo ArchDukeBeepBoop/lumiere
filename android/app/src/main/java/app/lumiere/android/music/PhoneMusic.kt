@@ -50,12 +50,11 @@ import app.lumiere.android.ui.IosLargeTitle
 import app.lumiere.android.ui.IosSegmented
 import app.lumiere.android.ui.IosTintedButton
 import app.lumiere.android.ui.IosType
-import app.lumiere.android.ui.Notice
 import app.lumiere.android.ui.Pages
 import app.lumiere.android.ui.Palette
 import app.lumiere.android.ui.Portrait
 import app.lumiere.android.ui.ReadOn
-import app.lumiere.android.ui.iosClick
+import app.lumiere.android.ui.iosHold
 import app.lumiere.android.ui.kept
 import app.lumiere.android.ui.line
 import app.lumiere.android.ui.pageGround
@@ -90,16 +89,16 @@ fun PhoneMusicScreen(state: AppState, view: Item) {
             MusicTab.Listen -> line { PhoneListen(state, server, view.id) }
             MusicTab.Albums -> {
                 line { TopOf(state, server, view.id, artists = false) }
-                items(shelves.albums().rows, key = { it.id }) { AlbumCard(it, server, it.albumArtist) { state.push(Screen.Album(it.id)) } }
+                items(shelves.albums().rows, key = { it.id }) { AlbumCard(state, it, server, it.albumArtist) { state.push(Screen.Album(it.id)) } }
             }
             MusicTab.Artists -> {
                 line { TopOf(state, server, view.id, artists = true) }
                 items(shelves.artists.rows, key = { it.item.id }, span = { wholeLine() }) { g ->
-                    ArtistRow(g, server) { state.push(Screen.Artist(g.item, view.id, g.ids, g.imageId, g.imageTag)) }
+                    ArtistRow(g, server, { state.hold(g.item, HeldFrom(view.id, g.ids, picture = g.imageId?.let { server.imageUrl(it, "Primary", g.imageTag, 500) })) }) { state.push(Screen.Artist(g.item, view.id, g.ids, g.imageId, g.imageTag)) }
                 }
             }
             MusicTab.Genres -> items(shelves.genres.rows, key = { it.id }) {
-                PhoneGenreCard(it, server) { state.push(Screen.MusicGenre(it.name, view.id)) }
+                PhoneGenreCard(it, server, { state.hold(it, HeldFrom(view.id)) }) { state.push(Screen.MusicGenre(it.name, view.id)) }
             }
             MusicTab.Songs -> {
                 val songs = shelves.songs(order).rows
@@ -116,8 +115,8 @@ fun PhoneMusicScreen(state: AppState, view: Item) {
                     SongRow(state, song, art = true) { state.listen(songs.toList(), i) }
                 }
             }
-            MusicTab.Playlists -> items(shelves.playlists.rows, key = { it.id }) {
-                AlbumCard(it, server, null) { state.push(Screen.Playlist(it.id, it.name)) }
+            MusicTab.Playlists -> items(state.visible(shelves.playlists.rows), key = { it.id }) {
+                AlbumCard(state, it, server, null) { state.push(Screen.Playlist(it.id, it.name)) }
             }
         }
         if (pages != null) line { Foot(pages) }
@@ -138,8 +137,8 @@ fun PlayAndShuffle(play: () -> Unit, shuffle: () -> Unit, modifier: Modifier = M
 
 /** An album or a playlist: its cover, its name, and who it is [by], or else its year. */
 @Composable
-internal fun AlbumCard(item: Item, server: Server, by: String?, onClick: () -> Unit) {
-    Column(Modifier.iosClick(onClick)) {
+internal fun AlbumCard(state: AppState, item: Item, server: Server, by: String?, onClick: () -> Unit) {
+    Column(Modifier.iosHold({ state.hold(item) }, onClick)) {
         AlbumArt(server.imageUrl(item.id, "Primary", item.primaryTag, 500), Modifier.fillMaxWidth(), name = item.name)
         Spacer(Modifier.height(6.dp))
         Text(item.name, style = IosType.footnote.copy(fontWeight = FontWeight.Medium), color = Palette.textPrimary, maxLines = 1,
@@ -149,8 +148,8 @@ internal fun AlbumCard(item: Item, server: Server, by: String?, onClick: () -> U
 }
 
 @Composable
-private fun ArtistRow(g: ArtistGroup, server: Server, onClick: () -> Unit) {
-    Column(Modifier.fillMaxWidth().iosClick(onClick)) {
+private fun ArtistRow(g: ArtistGroup, server: Server, hold: () -> Unit, onClick: () -> Unit) {
+    Column(Modifier.fillMaxWidth().iosHold(hold, onClick)) {
         Row(Modifier.padding(vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
             Portrait(g.item.name, g.imageId?.let { server.imageUrl(it, "Primary", g.imageTag, 160) }, Modifier.size(50.dp), IosType.headline)
             Spacer(Modifier.width(12.dp))
@@ -161,12 +160,11 @@ private fun ArtistRow(g: ArtistGroup, server: Server, onClick: () -> Unit) {
     }
 }
 
-/** A song by its cover, or by its number on its own album's page. Its name is lit while it is on, and held, it plays next. [end] stands in place of its length. */
+/** A song by its cover, or by its number on its own album's page. Its name is lit while it is on, and held, it opens its menu. [end] stands in place of its length. */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-fun SongRow(state: AppState, song: Item, art: Boolean, end: (@Composable RowScope.() -> Unit)? = null, onClick: () -> Unit) {
-    val hold = { Music.playNext(state.app, state.server, song, state.roomOpen); Notice.show("Playing Next") }
-    Column(Modifier.fillMaxWidth().combinedClickable(onLongClickLabel = "Play Next", onLongClick = hold, onClick = onClick)) {
+fun SongRow(state: AppState, song: Item, art: Boolean, end: (@Composable RowScope.() -> Unit)? = null, from: HeldFrom = HeldFrom(), onClick: () -> Unit) {
+    Column(Modifier.fillMaxWidth().combinedClickable(onLongClickLabel = "Options", onLongClick = { state.hold(song, from) }, onClick = onClick)) {
         Row(Modifier.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             if (art) {
                 AlbumArt(cover(song, state.server, 120), Modifier.size(46.dp), 5.dp)

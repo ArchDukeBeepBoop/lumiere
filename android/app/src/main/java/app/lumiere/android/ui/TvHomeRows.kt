@@ -77,29 +77,34 @@ internal fun HomeRow.Look.pictureWidth(screen: Dp): Dp = when (this) {
 internal fun TvRow(state: AppState, server: Server, row: HomeRow, screen: Dp, at: OnHome) {
     val width = row.look.cardWidth(screen)
     val sizes = remember(screen) { ShelfSizes(tv = true, screen) }
+    // Not the nearest: cards differ in width from row to row, and that was often the second.
+    val first = remember { WayIn() }
+    val comesTo = at.wayInto(row)
     Column(Modifier.fillMaxWidth().padding(top = 6.dp).glassBand()) {
         RowHeading(row, Modifier.padding(start = TvSpace.margin)) {
             Text(row.title, Modifier.alignByBaseline(), style = TvType.row)
             if (row.look == HomeRow.Look.Ranked) Text("By community rating", Modifier.alignByBaseline(), style = MaterialTheme.typography.labelMedium)
         }
-        LazyRow(Modifier.onPreviewKeyEvent { e ->
-            val key = e.nativeKeyEvent
-            when {
-                key.action != KeyEvent.ACTION_DOWN -> false
-                // The headset has no menu at the side.
-                key.keyCode == KeyEvent.KEYCODE_DPAD_LEFT && at.along == 0 && !Flavor.quest -> { if (key.repeatCount == 0) state.tvMenuOpen = true; true }
-                else -> false
-            }
-        }.entered(), contentPadding = PaddingValues(start = TvSpace.margin, end = TvSpace.margin, top = 10.dp, bottom = 8.dp),
-            horizontalArrangement = Arrangement.spacedBy(TvSpace.cardGap)) {
-            itemsIndexed(row.cards, key = { _, card -> card.key }) { i, card ->
-                Box(Modifier.onFocusChanged { if (it.hasFocus) at.on(row, i) }.focusRequester(at.spot(row.key, i))) {
-                    val open = { state.push(card.to()) }
-                    when {
-                        card.item == null -> PictureCard(card.name, card.picture, server, Modifier.width(width), onClick = open)
-                        row.look == HomeRow.Look.Poster || row.look == HomeRow.Look.Ranked -> PosterCard(card, card.item, server, width, (i + 1).takeIf { row.look == HomeRow.Look.Ranked }, open)
-                        row.look == HomeRow.Look.Wide -> WideCard(card.item, server, width, open)
-                        else -> ShelfCard(state, server, row, card, card.item, sizes, open)
+        Numbered(row.look == HomeRow.Look.Ranked) {
+            LazyRow(Modifier.onPreviewKeyEvent { e ->
+                val key = e.nativeKeyEvent
+                when {
+                    key.action != KeyEvent.ACTION_DOWN -> false
+                    // The headset has no menu at the side.
+                    key.keyCode == KeyEvent.KEYCODE_DPAD_LEFT && at.along == 0 && !Flavor.quest -> { if (key.repeatCount == 0) state.tvMenuOpen = true; true }
+                    else -> false
+                }
+            }.entered(first), contentPadding = PaddingValues(start = TvSpace.margin, end = TvSpace.margin, top = 10.dp, bottom = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(TvSpace.cardGap)) {
+                itemsIndexed(row.cards, key = { _, card -> card.key }) { i, card ->
+                    Box(Modifier.onFocusChanged { if (it.hasFocus) at.on(row, i) }.focusRequester(at.spot(row.key, i)).then(if (i == comesTo) Modifier.wayIn(first) else Modifier)) {
+                        val open = { state.push(card.to()) }
+                        when {
+                            card.item == null -> PictureCard(card.name, card.picture, server, Modifier.width(width), onClick = open)
+                            row.look == HomeRow.Look.Poster || row.look == HomeRow.Look.Ranked -> PosterCard(card, card.item, server, width, (i + 1).takeIf { row.look == HomeRow.Look.Ranked }, open)
+                            row.look == HomeRow.Look.Wide -> WideCard(card.item, server, width, open)
+                            else -> ShelfCard(state, server, row, card, card.item, sizes, open)
+                        }
                     }
                 }
             }

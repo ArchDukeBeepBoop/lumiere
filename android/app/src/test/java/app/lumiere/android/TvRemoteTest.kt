@@ -54,7 +54,20 @@ class TvRemoteTest {
         assertEquals("with the transport up as well", Act.TurnDown, TvRemote.back(bar.copy(offered = true)))
         assertEquals("OK is the transport's while it shows", Act.Toggle, TvRemote.down(KEYCODE_DPAD_CENTER, 0, bar.copy(offered = true)))
         assertEquals("a scrub comes first", Act.Cancel, TvRemote.back(scrub.copy(offered = true)))
-        assertEquals("left and right still skip", Act.Skip(10), TvRemote.down(KEYCODE_DPAD_RIGHT, 0, offered))
+        assertEquals("with the transport up, left and right are still the film's", Act.Scrub(true), TvRemote.down(KEYCODE_DPAD_RIGHT, 0, bar.copy(offered = true)))
+        assertEquals("in the Quest's theater too", Act.Skip(10), TvRemote.down(KEYCODE_DPAD_RIGHT, 0, offered.copy(unseen = true)))
+    }
+
+    /** regression: Skip Intro counted down with no Cancel, and "keep watching" on the next episode's card was words that no button reached. */
+    @Test fun `regression - an offer has a button for no, and the remote reaches it`() {
+        val offered = clean.copy(offered = true)
+        assertEquals(Act.Choose(no = true), TvRemote.down(KEYCODE_DPAD_RIGHT, 0, offered))
+        assertEquals(Act.TurnDown, TvRemote.down(KEYCODE_DPAD_CENTER, 0, offered.copy(refusing = true)))
+        assertEquals(Act.Choose(no = false), TvRemote.down(KEYCODE_DPAD_LEFT, 0, offered.copy(refusing = true)))
+        assertEquals("a long press moves once", Act.Nothing, TvRemote.down(KEYCODE_DPAD_RIGHT, 1, offered))
+        holds("player/Offers.kt", "is Skip -> \"Cancel\"; is Next -> \"Keep Watching\"", "Answer(film, offer.no,")
+        // It waits while the remote is on no, and the next offer begins on yes.
+        holds("player/Film.kt", "if (player.isPlaying && !refusing) counting = left - 1", "refusing = false\n        counting = secondsFor(")
     }
 
     /** regression: in the Quest's theater a second push of the stick began a scrub that nobody could see, and the film stood still. */

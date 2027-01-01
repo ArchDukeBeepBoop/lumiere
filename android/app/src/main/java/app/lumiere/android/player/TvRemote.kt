@@ -5,11 +5,11 @@ import android.view.KeyEvent
 /** The TV player's remote as a table: where the player is and which key went down give what happens. Pure, so every row is tested; [Transport] carries it out. */
 internal object TvRemote {
     /**
-     * Whether the transport shows, what of it the remote is on ([zone]: -1 the bar, else one of the [buttons]), and whether it
-     * is [scrubbing]. [offered]: Skip Intro or Up Next is on the picture. [unseen]: the Quest's theater, where the transport's
-     * window is out of sight and nothing shows a scrub.
+     * Whether the transport shows, what of it the remote is on ([zone]: -1 the bar, else one of the [buttons]), and whether it is
+     * [scrubbing]. [offered]: Skip Intro or Up Next is on the picture, and [refusing], the remote is on its no. [unseen]: the
+     * Quest's theater, where the transport's window is out of sight and nothing shows a scrub.
      */
-    data class At(val visible: Boolean, val zone: Int, val scrubbing: Boolean, val buttons: Int, val offered: Boolean = false, val unseen: Boolean = false)
+    data class At(val visible: Boolean, val zone: Int, val scrubbing: Boolean, val buttons: Int, val offered: Boolean = false, val refusing: Boolean = false, val unseen: Boolean = false)
 
     sealed interface Act {
         data object Show : Act
@@ -25,6 +25,8 @@ internal object TvRemote {
         /** What is offered: taken, or turned down. */
         data object Take : Act
         data object TurnDown : Act
+        /** From one of an offer's two buttons to the other. */
+        data class Choose(val no: Boolean) : Act
         data object Leave : Act
         data object Tabs : Act
         data object Menu : Act
@@ -49,7 +51,7 @@ internal object TvRemote {
         KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER -> when {
             repeat > 0 -> Act.Nothing
             at.scrubbing -> Act.Commit
-            !at.visible -> if (at.offered) Act.Take else Act.PauseAndShow
+            !at.visible -> if (!at.offered) Act.PauseAndShow else if (at.refusing) Act.TurnDown else Act.Take
             at.zone >= 0 -> Act.Press(at.zone)
             else -> Act.Toggle
         }
@@ -62,6 +64,8 @@ internal object TvRemote {
             val forward = code == KeyEvent.KEYCODE_DPAD_RIGHT
             when {
                 at.zone >= 0 -> Act.Zone((at.zone + if (forward) 1 else -1).coerceIn(0, (at.buttons - 1).coerceAtLeast(0)))
+                // Held, it goes no further: a button was being chosen, and not a place in the film.
+                at.offered && !at.visible && !at.scrubbing && !at.unseen -> if (repeat > 0) Act.Nothing else Act.Choose(no = forward)
                 !at.unseen && (at.scrubbing || at.visible || repeat > 0) -> Act.Scrub(forward)
                 // A tap with nothing showing: ten seconds, marked beside the playhead.
                 else -> Act.Skip(if (forward) 10 else -10)

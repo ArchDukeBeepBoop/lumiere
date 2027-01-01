@@ -15,7 +15,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.PlayArrow
@@ -44,11 +43,14 @@ import app.lumiere.android.ui.StartOn
 import app.lumiere.android.ui.TvSpace
 import app.lumiere.android.ui.TvType
 import app.lumiere.android.ui.Unanswered
+import app.lumiere.android.ui.WayIn
 import app.lumiere.android.ui.answer
 import app.lumiere.android.ui.counted
+import app.lumiere.android.ui.entered
 import app.lumiere.android.ui.leftSideways
 import app.lumiere.android.ui.pageGround
 import app.lumiere.android.ui.rememberTvScroll
+import app.lumiere.android.ui.wayIn
 
 /** An album on a TV: the cover, title and buttons held on the left, the songs on the right. */
 @OptIn(ExperimentalFoundationApi::class)
@@ -125,9 +127,10 @@ fun ArtistScreen(state: AppState, artist: Item, libraryId: String, ids: List<Str
             songs(top, "top ")
             if (albums.isNotEmpty()) item {
                 Heading("Albums")
-                LazyRow(contentPadding = PaddingValues(horizontal = TvSpace.margin, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(24.dp)) {
-                    items(albums, key = { it.id }) { album ->
-                        Box(Modifier.width(140.dp)) { SquareCard(album, server) { state.push(Screen.Album(album.id)) } }
+                val first = remember { WayIn() }
+                LazyRow(Modifier.entered(first), contentPadding = PaddingValues(horizontal = TvSpace.margin, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(24.dp)) {
+                    itemsIndexed(albums, key = { _, it -> it.id }) { i, album ->
+                        Box(Modifier.width(140.dp).then(if (i == 0) Modifier.wayIn(first) else Modifier)) { SquareCard(album, server) { state.push(Screen.Album(album.id)) } }
                     }
                 }
             }

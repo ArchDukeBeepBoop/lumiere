@@ -49,6 +49,7 @@ import app.lumiere.android.ui.Cover
 import app.lumiere.android.ui.IosLargeTitle
 import app.lumiere.android.ui.IosType
 import app.lumiere.android.ui.LocalFormFactor
+import app.lumiere.android.ui.Numbered
 import app.lumiere.android.ui.Palette
 import app.lumiere.android.ui.Portrait
 import app.lumiere.android.ui.TvSpace
@@ -60,14 +61,14 @@ import app.lumiere.android.ui.answer
 import app.lumiere.android.ui.entered
 import app.lumiere.android.ui.focusCard
 import app.lumiere.android.ui.initials
-import app.lumiere.android.ui.iosClick
+import app.lumiere.android.ui.iosHold
 import app.lumiere.android.ui.line
 import app.lumiere.android.ui.wayIn
 
 // The Top 10s, and the genres: their cards and their pages. A TV's and a phone's, side by side.
 
 /** The picture an artist or a genre stands for: its own photo, else the album the Mac named for it. */
-private fun faceOf(item: Item, server: Server, size: Int): String? =
+internal fun faceOf(item: Item, server: Server, size: Int): String? =
     if (item.primaryTag != null) server.imageUrl(item.id, "Primary", item.primaryTag, size)
     else item.albumId?.let { server.imageUrl(it, "Primary", null, size) }
 
@@ -108,19 +109,21 @@ private fun TvTop(name: String, by: String, held: List<Item>, server: Server, on
     val first = remember { WayIn() }
     Column(Modifier.acrossThePage()) {
         ShelfName(name, by)
-        LazyRow(Modifier.entered(first), horizontalArrangement = Arrangement.spacedBy(20.dp), contentPadding = PaddingValues(TvSpace.margin, 16.dp)) {
-            itemsIndexed(held, key = { _, it -> it.id }) { i, it ->
-                Ranked(i + 1, it, server, sizes, picture = (if (i == 0) Modifier.wayIn(first) else Modifier)
-                    .focusCard(onHere, { open(it) }, if (it.type == ALBUM) RoundedCornerShape(8.dp) else CircleShape, null))
+        Numbered {
+            LazyRow(Modifier.entered(first), horizontalArrangement = Arrangement.spacedBy(20.dp), contentPadding = PaddingValues(TvSpace.margin, 16.dp)) {
+                itemsIndexed(held, key = { _, it -> it.id }) { i, it ->
+                    Ranked(i + 1, it, server, sizes, picture = (if (i == 0) Modifier.wayIn(first) else Modifier)
+                        .focusCard(onHere, { open(it) }, if (it.type == ALBUM) RoundedCornerShape(8.dp) else CircleShape, null))
+                }
             }
         }
     }
 }
 
 @Composable
-private fun PhoneTop(name: String, by: String, held: List<Item>, server: Server, open: (Item) -> Unit) {
+private fun PhoneTop(state: AppState, name: String, by: String, held: List<Item>, server: Server, library: String?, open: (Item) -> Unit) {
     if (held.isNotEmpty()) PhoneShelf(name, by) {
-        itemsIndexed(held, key = { _, it -> it.id }) { i, it -> Ranked(i + 1, it, server, phoneRank, row = Modifier.iosClick { open(it) }) }
+        itemsIndexed(held, key = { _, it -> it.id }) { i, it -> Ranked(i + 1, it, server, phoneRank, row = Modifier.iosHold({ state.hold(it, HeldFrom(library)) }) { open(it) }) }
     }
 }
 
@@ -134,11 +137,11 @@ internal fun TvTopAlbums(state: AppState, server: Server, albums: List<Item>, on
 
 @Composable
 internal fun PhoneTopArtists(state: AppState, server: Server, library: String, artists: List<Item>) =
-    PhoneTop("Top 10 Artists", ARTISTS_BY, artists, server) { state.openRanked(it, library) }
+    PhoneTop(state, "Top 10 Artists", ARTISTS_BY, artists, server, library) { state.openRanked(it, library) }
 
 @Composable
 internal fun PhoneTopAlbums(state: AppState, server: Server, albums: List<Item>) =
-    PhoneTop("Top 10 Albums", ALBUMS_BY, albums, server) { state.push(Screen.Album(it.id)) }
+    PhoneTop(state, "Top 10 Albums", ALBUMS_BY, albums, server, null) { state.push(Screen.Album(it.id)) }
 
 /** What heads a tab of all of them: its own Top 10, unanswered nothing, then the name of what follows. */
 @Composable
@@ -173,7 +176,7 @@ fun GenreCard(genre: Item, server: Server, onClick: () -> Unit) =
     Genre(genre, server, TextStyle(fontSize = 22.sp, fontWeight = FontWeight.Bold), Modifier.focusCard(onClick))
 
 @Composable
-fun PhoneGenreCard(genre: Item, server: Server, onClick: () -> Unit) = Genre(genre, server, IosType.headline, Modifier.iosClick(onClick))
+fun PhoneGenreCard(genre: Item, server: Server, hold: () -> Unit, onClick: () -> Unit) = Genre(genre, server, IosType.headline, Modifier.iosHold(hold, onClick))
 
 /** One genre's albums. */
 @Composable
@@ -191,7 +194,7 @@ fun MusicGenreScreen(state: AppState, name: String, libraryId: String, tv: Boole
         if (albums.value?.isEmpty() == true) line { Text("No albums in $name.", color = Palette.textSecondary) }
         items(albums.value.orEmpty(), key = { it.id }) { album ->
             val open = { state.push(Screen.Album(album.id)) }
-            if (tv) SquareCard(album, server, open) else AlbumCard(album, server, album.albumArtist, open)
+            if (tv) SquareCard(album, server, open) else AlbumCard(state, album, server, album.albumArtist, open)
         }
     }
 }

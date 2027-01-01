@@ -55,9 +55,14 @@ internal class OnHome {
     var title by mutableStateOf<String?>(null)
 
     private val spots = mutableMapOf<String, FocusRequester>()
+    private val left = mutableMapOf<String, Int>()
+
+    /** The card of [row] the remote comes to: the one it left, or the first of a row it has not been in. */
+    fun wayInto(row: HomeRow): Int = minOf(left[row.key] ?: 0, row.cards.lastIndex)
+
     fun spot(row: String, along: Int): FocusRequester = spots.getOrPut("$row $along") { FocusRequester() }
 
-    fun on(row: HomeRow, along: Int) { this.row = row.key; card = row.cards.getOrNull(along); this.along = along }
+    fun on(row: HomeRow, along: Int) { this.row = row.key; card = row.cards.getOrNull(along); this.along = along; left[row.key] = along }
     fun atTop() { row = null; card = null }
 }
 
@@ -151,11 +156,7 @@ private fun Told(state: AppState, server: Server, page: HomePage, at: OnHome, sp
         state.focusedItem = chosen
         onDispose { if (state.focusedItem === chosen) state.focusedItem = null }
     }
-    val row = page.rows.indexOfFirst { it.key == at.row }
-    SideEffect {
-        state.homePosition = if (row < 0) null else "Row ${row + 1} of ${page.rows.size}"
-        state.upNextTop = page.rows.firstOrNull { it.look == HomeRow.Look.UpNext }?.cards?.first()?.item
-    }
+    SideEffect { state.upNextTop = page.rows.firstOrNull { it.look == HomeRow.Look.UpNext }?.cards?.first()?.item }
 }
 
 /** Fetches the first pictures of the row below, which is still off the screen. Two rows show under the spotlight, so from there it is the third. */

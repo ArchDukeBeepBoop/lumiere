@@ -85,8 +85,6 @@ class AppState(context: Context, val scope: CoroutineScope) {
     var hasRemote by mutableStateOf(false)
     /** The TV's menu, opened with Back, or with Left from the page's first card. */
     var tvMenuOpen by mutableStateOf(false)
-    /** "Row 3 of 9" of Home, for the menu. */
-    var homePosition by mutableStateOf<String?>(null)
     /** Set at start: this is the TV layout, whose blur setting is its own. */
     var isTv = false
     /** Home's quick toggles (hold Menu on Home). */

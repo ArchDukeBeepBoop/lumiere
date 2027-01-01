@@ -152,7 +152,7 @@ fun TvActions(state: AppState) {
                     ))
                     Page.Playlist -> Picker(state, "Add to Playlist", newLabel = "New Playlist", load = { server.playlists(userId) },
                         onPick = { to -> act { server.addToPlaylist(to.id, listOf(item.id)); Notice.show("Added to ${to.name}") } },
-                        onNew = { name -> act { server.newPlaylist(name, listOf(item.id), userId, state.roomOpen); Notice.show("Added to $name") } })
+                        onNew = { name -> act { server.newPlaylist(name, listOf(item.id), state.roomOpen); Notice.show("Added to $name") } })
                     Page.Collection -> Picker(state, "Add to Collection", newLabel = "New Collection", load = { server.collections(userId) },
                         onPick = { to -> act { server.addToCollection(to.id, listOf(item.id)); Notice.show("Added to ${to.name}") } },
                         onNew = { name -> act { server.newCollection(name, listOf(item.id), state.roomOpen); Notice.show("Added to $name") } })

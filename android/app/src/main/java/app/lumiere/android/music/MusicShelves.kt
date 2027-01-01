@@ -89,11 +89,14 @@ class MusicShelves(private val server: Server, private val userId: String, priva
         server.tracks(userId, library, 0, 500, order?.sortBy ?: listOf("Random"), order?.descending ?: false, narrowed = choice.asked)
 }
 
+/** An album's own order. */
+internal val BY_DISC = listOf("ParentIndexNumber", "IndexNumber", "SortName")
+
 /** An album, and its songs by disc and number. */
 class AlbumPage(val album: Item, val songs: List<Item>)
 
 suspend fun Server.albumPage(userId: String, id: String): AlbumPage = coroutineScope {
-    val songs = async { tracks(userId, id, 0, 500, listOf("ParentIndexNumber", "IndexNumber", "SortName")) }
+    val songs = async { tracks(userId, id, 0, 500, BY_DISC) }
     AlbumPage(item(userId, id), songs.await())
 }
 

@@ -1,5 +1,8 @@
 package app.lumiere.android
 
+import app.lumiere.android.ui.HomeCard
+import app.lumiere.android.ui.HomeRow
+import app.lumiere.android.ui.OnHome
 import app.lumiere.android.ui.Pages
 import java.io.IOException
 import kotlinx.coroutines.runBlocking
@@ -94,6 +97,21 @@ class PagesTest {
             assertFalse(page, Sources.main(page).contains("term.isBlank()"))
         }
         assertTrue(Sources.main("ui/Finder.kt").contains("if (idle) { titles = emptyList()"))
+    }
+
+    /** regression: going down Home, the remote came to the second card of a row whose cards are narrower than those above. */
+    @Test fun `regression - Home's rows are come into at the first card, or the one that was left`() {
+        val rows = Sources.main("ui/TvHomeRows.kt")
+        assertTrue(rows.contains(".entered(first)") && rows.contains("if (i == comesTo) Modifier.wayIn(first)"))
+        assertTrue(Sources.main("music/AlbumScreen.kt").contains("LazyRow(Modifier.entered(first)"))
+        fun row(key: String, cards: Int) = HomeRow(key, key, HomeRow.Look.Poster, (1..cards).map { HomeCard("$key$it", "$it", null) { Screen.Home } })
+        val at = OnHome()
+        val films = row("films", 8)
+        assertEquals(0, at.wayInto(films))
+        at.on(films, 5)
+        assertEquals("another row still begins at its first", 0, at.wayInto(row("shows", 8)))
+        assertEquals(5, at.wayInto(films))
+        assertEquals("fewer since", 2, at.wayInto(row("films", 3)))
     }
 
     @Test fun `regression - the remote comes into a row at its first card`() {

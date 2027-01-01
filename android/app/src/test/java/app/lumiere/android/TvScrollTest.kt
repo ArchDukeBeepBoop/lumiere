@@ -37,6 +37,15 @@ class TvScrollTest {
         assertEquals(300f, scroll(Follow.Reach, 300f, size = 900f), 0.01f)
     }
 
+    /** regression: the big 1 of a Top 10 went off the screen as the remote came to the first card. */
+    @Test fun `regression - a Top 10's first number stays on the screen`() {
+        val numbered = TvScroll(1920f, 1080f, Follow.Never, before = 116f)
+        assertTrue("where the first card stands", numbered.calculateScrollDistance(227f, 240f, 1920f) <= 1f)
+        assertTrue("without it the row moved", scroll(Follow.Never, 227f, 240f, 1920f) > 100f)
+        holds("ui/TvHomeRows.kt", "Numbered(row.look == HomeRow.Look.Ranked)")
+        holds("music/MusicTop.kt", "        Numbered {")
+    }
+
     @Test fun `a page puts what is chosen on one line, and a row slides under the page's margin`() {
         assertEquals(500f - 108f, scroll(Follow.Line, 500f, shown = 1080f), 0.01f)
         assertEquals(0f, scroll(Follow.Never, 500f, shown = 1080f), 0.01f)

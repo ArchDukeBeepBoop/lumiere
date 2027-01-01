@@ -108,6 +108,7 @@ internal class Film(
     }
 
     fun turnDown() { turnedDown = offer }
+    var refusing by mutableStateOf(false) // A TV's remote is on the offer's no.
 
     /** Seconds until [offer] is taken by itself. Null when it waits to be asked. */
     var counting by mutableStateOf<Int?>(null)
@@ -115,13 +116,14 @@ internal class Film(
 
     /** Counts [offer] down, where Settings asks, and takes it. */
     suspend fun countDown(offer: Offer?) {
+        refusing = false
         counting = secondsFor(offer, isTv, prefs.playsNext, prefs.skipCountdown)
         while (true) {
             val left = counting ?: return
             if (left == 0) return take()
             delay(1_000)
-            // Only while the picture plays: a slow start would spend it before the intro was on screen.
-            if (player.isPlaying) counting = left - 1
+            // Only while the picture plays, or a slow start would spend it; and not from under someone about to say no.
+            if (player.isPlaying && !refusing) counting = left - 1
         }
     }
 
@@ -323,9 +325,7 @@ internal class Film(
     fun chooseAudio(choice: TrackChoice) = tracks.chooseAudio(choice, item)
     /** Null for none. */
     fun chooseSubtitles(choice: TrackChoice?) = tracks.chooseSubtitles(choice, item)
-
-    private companion object {
-        /** Seconds before another try is offered. */
-        const val LONG_WAIT = 15
-    }
 }
+
+/** Seconds before another try is offered. */
+private const val LONG_WAIT = 15

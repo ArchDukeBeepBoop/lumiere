@@ -61,7 +61,7 @@ private fun playback(p: Prefs) = listOfNotNull(
     Opt.Toggle(p::nextAfterClips, "Off, no card counts down over a home video. Play All still goes on to the next.").needs(p::playsNext).seldom().alsoCalled("clips loose countdown card"),
     choice(p::stillWatchingAfter, listOf(0, 2, 3, 4, 5, 8), "After this many in a row with nobody pressing anything."),
     Opt.Toggle(p::skipsIntros, "When off, a button offers it."),
-    Opt.Toggle(p::skipCountdown, "The button waits six seconds, then skips. Back keeps the intro.").needs(p::skipsIntros, false).takeUnless { Flavor.phone },
+    Opt.Toggle(p::skipCountdown, "The button waits six seconds, then skips. Cancel keeps the intro.").needs(p::skipsIntros, false).takeUnless { Flavor.phone },
     Opt.Toggle(p::goesOnHere, "What another of your devices sends here plays at the same second. It asks first when something is on, or when the title is private.").alsoCalled("handoff continue cast send phone tv"),
     Opt.Toggle(p::animeJapanese, "With English subtitles, in any library named Anime."),
     Opt.Toggle(p::videoInBackground, "A video goes on as sound when you lock the phone or leave the app.").alsoCalled("background audio").takeIf { Flavor.phone },

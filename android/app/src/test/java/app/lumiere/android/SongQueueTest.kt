@@ -29,12 +29,23 @@ class SongQueueTest {
 
     /** regression: a song put next in a shuffle was lost, or at the end, once the shuffle was over. */
     @Test fun `regression - what is put next plays next, shuffled or not`() {
-        assertEquals("abcXde", queue.next(song("X")).order)
-        val mixed = queue.shuffled(Random(4)).next(song("X"))
+        assertEquals("abcXde", queue.next(listOf(song("X"))).order)
+        val mixed = queue.shuffled(Random(4)).next(listOf(song("X")))
         assertEquals("X", mixed.songs[1].id)
         assertEquals("abcXde", mixed.inOrder().order)
-        assertEquals("of two, the last asked for comes first", "abcYXde", queue.next(song("X")).next(song("Y")).order)
-        assertEquals("X", SongQueue().next(song("X")).current?.id)
+        assertEquals("of two, the last asked for comes first", "abcYXde", queue.next(listOf(song("X"))).next(listOf(song("Y"))).order)
+        assertEquals("X", SongQueue().next(listOf(song("X"))).current?.id)
+    }
+
+    /** An album held and put next: hundreds of songs, each with a place of its own for the end of a shuffle to go back to. */
+    @Test fun `an album put next or last keeps its own order`() {
+        val album = (1..400).map { song("n$it") }
+        val given = listOf("a", "b", "c") + album.map { it.id } + listOf("d", "e")
+        assertEquals(given, queue.next(album).songs.map { it.id })
+        assertEquals("abcxyde", queue.shuffled(Random(4)).next(listOf(song("x"), song("y"))).inOrder().order)
+        assertEquals(given, queue.shuffled(Random(4)).next(album).inOrder().songs.map { it.id })
+        assertEquals("asked for by hand, one already in it comes again", "abcdeab", queue.last(listOf(song("a"), song("b"))).order)
+        assertEquals("what follows by itself does not", "abcdeX", queue.append(listOf(song("a"), song("X"))).order)
     }
 
     @Test fun `moving and removing keep the song that is on`() {

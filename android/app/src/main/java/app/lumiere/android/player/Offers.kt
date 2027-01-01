@@ -32,6 +32,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.text.TextStyle
@@ -51,7 +52,6 @@ import app.lumiere.android.ui.AlertButton
 import app.lumiere.android.ui.AlertOver
 import app.lumiere.android.ui.CardShape
 import app.lumiere.android.ui.ItemCard
-import app.lumiere.android.ui.LButton
 import app.lumiere.android.ui.Palette
 import app.lumiere.android.ui.Symbols
 import app.lumiere.android.ui.TvType
@@ -93,9 +93,11 @@ internal sealed interface Offer {
     data object Again : Offer
 
     val label: String get() = when (this) { is Skip -> part.skipLabel; is Next -> "Next Episode"; Again -> "Try Again" }
+    /** What turns it down. */
+    val no: String get() = when (this) { is Skip -> "Cancel"; is Next -> "Keep Watching"; Again -> "Keep Waiting" }
 }
 
-/** What is offered over the picture. On a TV the remote stays with the player, whose OK takes it while [lit] and whose Back turns it down. */
+/** What is offered over the picture. On a TV the remote stays with the player: while [lit], Left and Right choose between its two buttons, and Back turns it down. */
 @Composable
 internal fun BoxScope.OfferCard(film: Film, lit: Boolean) {
     val offer = film.offer
@@ -108,18 +110,24 @@ internal fun BoxScope.OfferCard(film: Film, lit: Boolean) {
     // Above the phone's bar, never under it.
     val place = Modifier.align(Alignment.BottomEnd).padding(end = if (film.isTv) 56.dp else 32.dp, bottom = if (film.isTv) 56.dp else 132.dp)
     if (offer is Offer.Next) UpNext(film, offer.item, counting, lit, place)
-    else Take(film, offer.label + (counting?.let { " · $it" } ?: ""), lit, place)
+    else Answers(film, offer, offer.label + (counting?.let { " · $it" } ?: ""), lit, place)
+}
+
+/** Yes and no. A phone is asked for no only where it would go on by itself. */
+@Composable
+private fun Answers(film: Film, offer: Offer, yes: String, lit: Boolean, modifier: Modifier) = Row(modifier, Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
+    Answer(film, yes, if (offer is Offer.Skip) Symbols.next else Symbols.play, !film.isTv || lit && !film.refusing, film::take)
+    if (film.isTv || offer is Offer.Next || film.counting != null) Answer(film, offer.no, null, film.isTv && lit && film.refusing, film::turnDown)
 }
 
 @Composable
-private fun Take(film: Film, label: String, lit: Boolean, modifier: Modifier) {
+private fun Answer(film: Film, label: String, icon: ImageVector?, warm: Boolean, press: () -> Unit) {
     // Lit, it is the one warm light in a dark room. The phone's is always there to press.
-    val warm = lit || !film.isTv
     val ink = if (warm) Palette.onAccent else Color.White
-    Row((if (film.isTv) modifier.pointerTap(onClick = film::take) else modifier.clickable(onClick = film::take))
+    Row((if (film.isTv) Modifier.pointerTap(onClick = press) else Modifier.clickable(onClick = press))
         .background(if (warm) Palette.accent else Palette.overFilm, RoundedCornerShape(12.dp))
         .padding(horizontal = 18.dp, vertical = 11.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Icon(if (film.offer is Offer.Skip) Symbols.next else Symbols.play, null, Modifier.size(16.dp), tint = ink)
+        icon?.let { Icon(it, null, Modifier.size(16.dp), tint = ink) }
         Text(label, style = TextStyle(fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = ink, fontFeatureSettings = "tnum"))
     }
 }
@@ -135,13 +143,10 @@ private fun UpNext(film: Film, next: Item, counting: Int?, lit: Boolean, modifie
         // Headed as Home heads what comes next.
         Text("NEXT", style = TvType.meta.copy(fontSize = 11.sp, letterSpacing = 1.4.sp, fontWeight = FontWeight.SemiBold, color = Palette.accent))
         Text(film.nameOf(next), style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-            Take(film, if (counting == null) "Play" else "Play · $counting", lit, Modifier)
-            if (film.isTv) Text("Back to keep watching", style = TvType.meta) else LButton(film::turnDown, primary = false) { Text("Keep Watching") }
-        }
+        Answers(film, Offer.Next(next), if (counting == null) "Play" else "Play · $counting", lit, Modifier)
     }
     val card = modifier.background(Palette.surface, RoundedCornerShape(14.dp)).padding(12.dp)
-    if (standsUpright(LocalConfiguration.current.screenHeightDp)) Column(card.width(296.dp), Arrangement.spacedBy(8.dp)) { picture(Modifier.fillMaxWidth()); words() }
+    if (standsUpright(LocalConfiguration.current.screenHeightDp)) Column(card.width(324.dp), Arrangement.spacedBy(8.dp)) { picture(Modifier.fillMaxWidth()); words() }
     else Row(card, Arrangement.spacedBy(14.dp), Alignment.CenterVertically) {
         picture(Modifier.width(176.dp))
         Column(Modifier.width(280.dp), Arrangement.spacedBy(8.dp)) { words() }

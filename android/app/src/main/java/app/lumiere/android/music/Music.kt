@@ -124,11 +124,12 @@ object Music {
         queue = queue.remove(index)
     }
 
-    fun playNext(context: Context, server: Server?, song: Item, fromRoom: Boolean) {
-        if (player == null || queue.songs.isEmpty()) return play(context, server, listOf(song), fromRoom = fromRoom)
-        if (fromRoom) roomSongs = roomSongs + song.id
-        queue = queue.next(song)
-        player?.addMediaItem(queue.at + 1, mediaItem(song))
+    /** [songs] after the one that is on, or after all the rest. */
+    fun add(context: Context, server: Server?, songs: List<Item>, fromRoom: Boolean, next: Boolean) {
+        if (player == null || queue.songs.isEmpty()) return play(context, server, songs, fromRoom = fromRoom)
+        if (fromRoom) roomSongs = roomSongs + songs.map { it.id }
+        player?.addMediaItems(if (next) queue.at + 1 else queue.songs.size, songs.map(::mediaItem))
+        queue = if (next) queue.next(songs) else queue.last(songs)
     }
 
     /** Songs that go with those in the queue, after the last of them. */
